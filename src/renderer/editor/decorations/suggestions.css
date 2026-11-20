@@ -1,0 +1,17 @@
+/* Suggestion marks in the editor (decorations/suggestions.ts). The author's color arrives as --sugg-color. */
+.sugg-del, .sugg-del-block { text-decoration: line-through; text-decoration-color: var(--sugg-color); text-decoration-thickness: 2px; }
+.sugg-del-block { opacity: 0.7; }
+.sugg-ins, .sugg-ins-block { text-decoration: underline; text-decoration-color: var(--sugg-color); text-decoration-thickness: 2px; text-underline-offset: 3px; user-select: none; }
+.sugg-ins.plain, .sugg-ins-block.plain { text-decoration: none; }
+.sugg-ins-block p { margin: 0 0 0.6em; }
+.sugg-hide, .sugg-hide-block { display: none; }
+/* Simple markup: a bar in the margin beside what changed. */
+.sugg-bar { box-shadow: -7px 0 0 -3px var(--sugg-color); }
+.sugg-gap { height: 8px; }
+.sugg-del.current, .sugg-ins.current, .sugg-del-block.current, .sugg-ins-block.current, .sugg-gap.current { outline: 1px dashed var(--sugg-color); outline-offset: 2px; }
+
+.sugg-pop { display: grid; gap: 6px; padding: 8px 10px; border-top: 3px solid var(--sugg-color); min-width: 200px; }
+.sugg-pop[hidden] { display: none; }
+.sugg-pop .who { color: var(--fg); font-size: 12px; }
+.sugg-pop .note { color: var(--muted); font-size: 12px; }
+.sugg-pop .acts { display: flex; gap: 6px; }

@@ -1,0 +1,24 @@
+The golden fixture: Bifrost Studio's user guide and its tools, copied byte for byte.
+
+Repository:  github.com/TheRealCongo/bifrost-studio (local checkout ../bifrost-studio)
+Commit:      8c67469ed21e306b8e1dd805d5aaa3436f1fc3f2  "App icon; version 0.1.4"
+Commit date: 2026-10-15 08:14:10 -0400
+Copied:      2026-10-15, with `git show 8c67469:docs/user-guide/<file>`; every file's git blob id was checked
+             against the commit's tree (no .gitattributes, no line-ending conversion).
+
+docs/user-guide/ -> tests/fixtures/studio-guide/   git blob id                                sha256
+Bifrost Studio User Guide.md                       2db120f39b5d1811e22adf06c51fdf2a9b296189   0055843e1006c15a7b30ecee615cac31b7c541bda06a594769f638da8dcebe5a
+Bifrost Studio User Guide.pdf                      c0f29a2229a4814c14d356a78b7035cf00b8f949   0f154e06df4322b6c69e712e6bd1ac463fa52ba5ffb53eef00773574a1ff8a02
+figures/page-audio.png                             e1cdc02a60773c87786c256db76bab918afea471
+figures/page-color.png                             86132a28df52d8926991744abdbfe9260505bcf6
+figures/page-cut.png                               738071e509e7decc40aaa37dc5406622f23a448a
+figures/page-deliver.png                           7ff6e5d8ed889ad5e2b126495c21d4ccbe6cd372
+figures/page-edit.png                              011ac2f9f4765f2dcd8f7111375d2faeaac93051
+figures/page-graphics.png                          4d0e71f362ace2b49da16c78fe9d58bc9c101953
+figures/page-media.png                             800a1284ae4bcfa308d80942d7abb928698b54a7   45ac8d1f4e562b01b014630249a61ac5f920bfbe9cb3aa7c4b40d7dd6bb4e722
+figures/page-photo.png                             a240116824879af4241213b750022f94422c3e40
+tools/build_guide.py                               b1b679d49ed288677e0c3a386bd8393c66656493   38e12affc047a7835dd66791ea376c542298148f400db4dabdd6b64572d7afa0
+tools/check_guide.py                               dfd474589fe187fe25aa3d784f8a43fa1d69e104   72ce2d2f3461af06278ddec382294ad78bfb9a0ca7e9be7224c029ede71f8753
+
+The guide is UTF-8 without a BOM, LF line endings, with a final newline (93,367 bytes, 1,293 lines).
+Do not edit these files; update them only by copying a newer Studio commit and recording it here.

@@ -1,0 +1,48 @@
+/* The Proof page: the pages frame, the issue list and the Export pane. Theme variables only. */
+.pane-body:has(> .pages-frame) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.pages-frame { flex: 1; min-height: 0; width: 100%; border: 0; background: #4a4f55; }
+.pane-note { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+.issue-list { list-style: none; margin: 0; padding: 4px 0; }
+.issue {
+  display: grid;
+  grid-template-columns: 10px 1fr;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 12px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule-soft);
+  color: var(--fg);
+  font: 400 12.5px/1.35 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.issue:hover:not(:disabled) { background: var(--hover); }
+.issue:disabled { cursor: default; }
+.issue .sev { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: var(--accent); }
+.issue.error .sev { background: var(--off); }
+.issue.info .sev { background: var(--dim); }
+.issue .where { grid-column: 2; color: var(--dim); font-size: 11px; }
+
+.export-pane { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.export-pane .kv { display: block; margin: 0; }
+.export-pane .kv > div { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-bottom: 1px solid var(--rule-soft); }
+.export-pane .kv dt { color: var(--dim); }
+.export-pane .kv dd { margin: 0; color: var(--fg); text-align: right; overflow-wrap: anywhere; }
+.export-pane .btn.primary { align-self: flex-start; }
+.export-pane .package-section { display: flex; flex-direction: column; gap: 10px; }
+.export-pane .package-section .btn, .export-pane .package-section .chip-group { align-self: flex-start; }
+.export-last .path { color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+
+.progress-chip { display: inline-flex; align-items: center; gap: 8px; padding: 0 8px; color: var(--muted); font-size: 12px; }
+.progress-chip .spinner {
+  width: 12px;
+  height: 12px;
+  border: 2px solid var(--rule);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: press-spin 0.8s linear infinite;
+}
+@keyframes press-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .progress-chip .spinner { animation: none; } }

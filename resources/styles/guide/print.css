@@ -1,0 +1,230 @@
+/*
+ * Guide: the Pages view and the PDF. Paginated by Paged.js (src/renderer/paged/paginate.ts) and printed
+ * by Chromium. Every value is taken from CutWorks docs/user-guide/tools/build_guide.py, in points, so the
+ * export lands where check_guide.py looks: Letter, text block x 69.36 to 554.64, top margin 72, bottom 56.4.
+ *
+ * The running footer's title comes from the document (footerCss in src/shared/styles/footer.ts adds one rule).
+ * The fonts are resources/fonts/; the render window maps the font URLs below to that folder.
+ */
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-BoldItalic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: 'Guide Narrow'; src: url('press-res://fonts/LiberationSansNarrow-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Guide Mono'; src: url('press-res://fonts/LiberationMono-Regular.ttf'); font-weight: 400; font-style: normal; }
+
+.doc {
+  --ink: #12161b;
+  --amber: #d9892b;
+  --wash: #f4dcbf;
+  --dim: #6c7884;
+  --line: #d3d8dd;
+  --zebra: #f6f4f1;
+  --caption: #5b6570;
+  --subtle: #5b5b5b;
+  --link: #1f4e9c;
+}
+
+@page {
+  size: 612pt 792pt;
+  margin: 72pt 57.36pt 56.4pt 69.36pt;
+  /* The footer rule: 0.5 at 40 from the bottom, across the text block. */
+  background: linear-gradient(#d3d8dd, #d3d8dd) no-repeat 69.36pt calc(100% - 40.25pt) / 485.28pt 0.5pt;
+  @bottom-left {
+    content: none;
+    vertical-align: bottom;
+    padding-bottom: 25.5pt;
+    font: 700 7.5pt/7.5pt 'Guide Narrow', sans-serif;
+    letter-spacing: 0.75pt;
+    text-transform: uppercase;
+    white-space: pre;
+    color: #6c7884;
+  }
+  @bottom-right {
+    content: counter(page);
+    vertical-align: bottom;
+    padding-bottom: 25.5pt;
+    font: 400 8.5pt/8.5pt 'Guide Mono', monospace;
+    color: #12161b;
+    text-align: right;
+  }
+}
+@page :first {
+  background: none;
+  @bottom-left { content: none; }
+  @bottom-right { content: none; }
+}
+
+.doc {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font: 400 10.5pt/14.2pt 'Guide Sans', Arial, sans-serif;
+  color: #000000;
+  /* Left here, justified on the text blocks below. Paged.js gives a justified element that runs over a page break
+     text-align-last: justify, and children inherit it: on the article itself every last line would be stretched. */
+  text-align: left;
+  hyphens: manual;
+  font-kerning: normal;
+}
+.doc p, .doc h1, .doc h2, .doc h3, .doc ul, .doc figure, .doc aside { margin: 0; padding: 0; }
+.doc p.para, .doc ul.bullets li, .doc aside p { text-align: justify; }
+/* The label is followed by one plain space in the HTML; the wider gap after it is this margin. */
+.doc .label { margin-right: 3pt; }
+.doc strong { font-weight: 700; }
+.doc em { font-style: italic; }
+.doc a { color: var(--link); text-decoration: none; }
+.doc a.ref { color: inherit; }
+
+/* ---------------------------------------------------------------- body */
+.doc p.para { margin-bottom: 8pt; orphans: 2; widows: 2; }
+.doc p.para.lead-in { break-after: avoid; }
+.doc p.deck { font-size: 10.6pt; line-height: 14pt; margin: 7pt 0 16pt; break-after: avoid; }
+.doc h3.subhead { font-weight: 700; text-align: left; margin: 4pt 0; break-after: avoid; }
+.doc aside.note { margin: 0 18pt 8pt; }
+.doc ul.bullets { list-style: none; margin: 0 0 8pt; }
+.doc ul.bullets li { position: relative; margin-bottom: 3pt; padding-left: 24pt; }
+.doc ul.bullets li.l2 { padding-left: 42pt; }
+.doc ul.bullets li::before { content: '\2022'; position: absolute; left: 10pt; }
+.doc ul.bullets li.l2::before { left: 28pt; }
+.doc ul.bullets li:last-child { margin-bottom: 0; }
+/* A list of 7 items or fewer doesn't split. */
+.doc ul.bullets.fits:not(:has(> li:nth-child(8))) { break-inside: avoid; }
+
+/* ---------------------------------------------------------------- headings and bands */
+.doc section.front h1 {
+  font: 700 22pt/26pt 'Guide Narrow', sans-serif;
+  color: var(--ink);
+  text-align: center;
+  text-transform: uppercase;
+  margin-bottom: 22pt;
+}
+.doc .part-header {
+  font: 700 34pt/39pt 'Guide Narrow', sans-serif;
+  color: var(--ink);
+  text-align: center;
+  text-transform: uppercase;
+  margin: 14.4pt 0 8pt;
+  break-after: avoid;
+}
+/* Bands are drawn like pane heads: an amber wash fading out by 70%, a 3 pt amber edge, tracked CAPS. */
+.doc .band,
+.doc .cover-band {
+  height: 23pt;
+  box-sizing: border-box;
+  padding: 0 12pt 0 9pt;
+  border-left: 3pt solid var(--amber);
+  background: linear-gradient(to right, var(--wash), #ffffff 70%);
+  font: 700 13pt/23pt 'Guide Narrow', sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  break-after: avoid;
+  break-inside: avoid;
+}
+.doc .band.band-part { height: 30pt; font-size: 17pt; line-height: 30pt; }
+.doc .band .part-id { display: none; }
+
+/* ---------------------------------------------------------------- tables */
+.doc figure.table { margin: 0; }
+.doc figure.table.fits { break-inside: avoid; }
+.doc figure.table table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 8pt; }
+.doc figure.table th,
+.doc figure.table td { padding: 3.5pt 4pt 3.5pt 5pt; vertical-align: middle; text-align: left; overflow-wrap: anywhere; }
+.doc figure.table th {
+  background: var(--ink);
+  color: #ffffff;
+  font: 700 8.4pt/9.7pt 'Guide Narrow', sans-serif;
+  text-transform: uppercase;
+  border-bottom: 1.5pt solid var(--amber);
+}
+.doc figure.table td { font-size: 7.8pt; line-height: 9.3pt; border-bottom: 0.4pt solid var(--line); background: #ffffff; }
+.doc figure.table tbody tr:nth-child(even) td { background: var(--zebra); }
+.doc figure.table thead { display: table-header-group; }
+.doc figure.table tr { break-inside: avoid; }
+.doc figure.table figcaption {
+  font: italic 400 8.5pt/10.5pt 'Guide Sans', sans-serif;
+  color: var(--caption);
+  text-align: center;
+  margin-bottom: 10pt;
+}
+
+/* ---------------------------------------------------------------- figures */
+.doc figure.figure { text-align: center; break-inside: avoid; }
+.doc figure.figure img { display: block; width: var(--w, 100%); margin: 0 auto; }
+.doc figure.figure figcaption { font-size: 9pt; line-height: 11pt; color: var(--caption); text-align: center; margin: 6pt 0 8pt; }
+
+/* ---------------------------------------------------------------- breaks */
+/* paginate() wraps a block that must stay with the next one (and that next one) in .keep when they fit a page. */
+.doc .keep { break-inside: avoid; }
+.doc header.cover { break-after: page; }
+.doc section.front { break-before: page; }
+.doc section.part[data-kind='appendix'],
+.doc section.part[data-kind='chapter'][data-num='1'] { break-before: page; }
+.doc .pagebreak { break-after: page; height: 0; }
+
+/* ---------------------------------------------------------------- cover */
+.doc header.cover { text-align: left; }
+.doc header.cover .logo { display: block; width: 52pt; height: 52pt; margin: 22pt auto 12pt; }
+.doc header.cover .cover-title {
+  font: 700 32pt/38.4pt 'Guide Narrow', sans-serif;
+  letter-spacing: 1.6pt;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-align: center;
+  margin-top: 90pt;
+}
+.doc header.cover .cover-title .line { display: block; }
+.doc header.cover .cover-subtitle {
+  font: 700 11pt/13.2pt 'Guide Narrow', sans-serif;
+  letter-spacing: 1.76pt;
+  text-transform: uppercase;
+  color: var(--amber);
+  text-align: center;
+  margin-bottom: 22pt;
+}
+.doc header.cover .cover-band { width: 50%; height: 19pt; margin: 0 0 4pt; font-size: 10.5pt; line-height: 19pt; }
+.doc header.cover .contents { margin-bottom: 16pt; }
+.doc header.cover a.toc {
+  display: flex;
+  align-items: baseline;
+  height: 23pt;
+  box-sizing: border-box;
+  padding: 8pt 0 4pt;
+  border-bottom: 0.5pt solid var(--line);
+  font-size: 10.1pt;
+  line-height: 11pt;
+  color: #000000;
+  text-align: left;
+}
+.doc header.cover a.toc::before {
+  content: attr(data-num);
+  flex: none;
+  width: 30pt;
+  font: 400 9.5pt/11pt 'Guide Mono', monospace;
+  color: var(--amber);
+  /* Mono glyphs sit 1.3 pt lower than the sans title's at the same baseline; check_guide.py reads a contents row
+     as one line only when the tops agree within 1 pt. */
+  position: relative;
+  top: -1.3pt;
+}
+.doc header.cover a.toc::after {
+  content: target-counter(attr(href), page);
+  flex: none;
+  width: 60pt;
+  margin-left: auto;
+  font: 400 9.5pt/11pt 'Guide Mono', monospace;
+  color: #000000;
+  text-align: right;
+  position: relative;
+  top: -1.3pt;
+}
+.doc header.cover .authority {
+  font-size: 8.7pt;
+  line-height: 11.2pt;
+  color: var(--subtle);
+  text-align: justify;
+  margin-top: 4pt;
+}

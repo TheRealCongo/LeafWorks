@@ -1,0 +1,37 @@
+/*
+ * Training Guide: the Draft view (Write page). It builds on guide/screen.css, which draws every TG block,
+ * and changes what differs: black title bands with white type (no amber), the part's own name (CHAPTER 1, APPENDIX A)
+ * in large type above its band instead of the header words, and a black-on-white bullet. The surface carries
+ * data-style="training-guide" while the document uses this style.
+ */
+.doc-surface[data-style='training-guide'] {
+  --amber: #000000;
+  --wash: #e6e6e6;
+}
+.doc-surface[data-style='training-guide'] [data-tg='band'],
+.doc-surface[data-style='training-guide'] [data-tg='part'],
+.doc-surface[data-style='training-guide'] [data-tg='front'] {
+  background: #000000;
+  border-left: 0;
+  color: #ffffff;
+  font: 400 19px/1.3 'Liberation Sans', Arial, Helvetica, sans-serif;
+  letter-spacing: 0;
+  text-transform: none;
+}
+.doc-surface[data-style='training-guide'] [data-tg='part'] { text-transform: uppercase; }
+.doc-surface[data-style='training-guide'] [data-tg='front'] {
+  background: none;
+  color: #000000;
+  text-align: center;
+  font-size: 22px;
+}
+.doc-surface[data-style='training-guide'] [data-tg='part'][data-header]::before {
+  content: 'CHAPTER ' attr(data-num);
+  font: 400 36px/1.1 'Liberation Sans', Arial, Helvetica, sans-serif;
+  letter-spacing: 0;
+}
+.doc-surface[data-style='training-guide'] [data-tg='part'][data-kind='appendix'][data-header]::before { content: 'APPENDIX ' attr(data-num); }
+.doc-surface[data-style='training-guide'] [data-tg='part'][data-num]::after { content: none; }
+.doc-surface[data-style='training-guide'] [data-tg='subhead'] { font: 700 14px/1.3 'Liberation Sans', Arial, Helvetica, sans-serif; }
+.doc-surface[data-style='training-guide'] [data-tg='bullet']::before { background: #000000; border-radius: 50%; }
+.doc-surface[data-style='training-guide'] [data-tg='bullet'].l2::before { background: transparent; border: 1px solid #000000; }

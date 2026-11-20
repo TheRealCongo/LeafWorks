@@ -1,0 +1,5 @@
+# The Python oracles (npm run test:oracles): build_guide.py's parse() via tools/dump_blocks.py, and
+# check_guide.py on exported PDFs. Install with: python3 -m pip install -r tools/requirements.txt
+reportlab==5.0.1
+pillow==12.3.0
+pdfplumber==0.11.10

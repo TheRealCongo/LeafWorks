@@ -1,0 +1,10 @@
+/* The welcome tour, What's new and the first-run questions. */
+.tour .body { min-height: 250px; align-content: start; }
+.tour-step { color: var(--dim); font-size: 11px; }
+.tour .stack, .whatsnew .stack, .firstrun .stack { gap: 8px; }
+.popup .body ul.notes { margin: 0; padding-left: 18px; color: var(--muted); line-height: 1.5; display: grid; gap: 4px; }
+.popup .body .note-sub { color: var(--fg); font-weight: 700; font-size: 12px; margin-top: 4px; }
+.popup .body strong { color: var(--fg); font-weight: 700; }
+.whatsnew .body { max-height: 60vh; }
+.firstrun .path, .popup .path { color: var(--fg); word-break: break-all; }
+.popup .body p.path { color: var(--fg); font-size: 12px; }

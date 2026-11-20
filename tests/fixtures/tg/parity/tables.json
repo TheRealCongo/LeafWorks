@@ -1,0 +1,21 @@
+{"meta": {"title": "Tables", "cover_title": "TABLES", "cover_subtitle": "With and without widths", "authority": "Tables in every form the format allows.", "date": "15 October 2026"},
+ "blocks": [
+ ["part", ["CHAPTER 1", "Tables", "Tables"]],
+ ["para", "1-1. **With widths.** Table 1-1 has widths:"],
+ ["widths", [20.0, 30.0, 50.0]],
+ ["table", [["A", "B", "C"], ["a1", "**b1**", "c1"], ["a2", "", "see paragraph 1-2"]]],
+ ["caption", "Table 1-1. With widths."],
+ ["para", "1-2. **Widths apart.** A blank line may sit between the widths and the table, and between the table and its caption:"],
+ ["widths", [40.0, 60.0]],
+ ["table", [["Key", "Value"], ["x", "y"]]],
+ ["caption", "Table 1-2. Apart."],
+ ["para", "1-3. **No widths.** Table 1-3 has none:"],
+ ["table", [["One", "Two"], ["1", "2"]]],
+ ["caption", "Table 1-3. No widths."],
+ ["para", "1-4. **No caption.** This table has no caption:"],
+ ["table", [["Only"], ["row"]]],
+ ["para", "1-5. **Decimal widths.** Widths can be decimals:"],
+ ["widths", [33.5, 66.5]],
+ ["table", [["L", "R"], ["l", "r"]]],
+ ["caption", "Table 1-4. Decimal widths, see Table 1-1."]
+]}

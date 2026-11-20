@@ -1,0 +1,49 @@
+{
+  "swaps": [
+    {
+      "from": "radio net",
+      "to": "voice channel",
+      "note": "The game has no radio nets; name the in-game voice channel instead."
+    },
+    {
+      "from": "radio nets",
+      "to": "voice channels",
+      "note": "The game has no radio nets; name the in-game voice channels instead."
+    },
+    {
+      "from": "soldier",
+      "to": "member",
+      "note": "The people in a game unit are its members, not soldiers."
+    },
+    {
+      "from": "soldiers",
+      "to": "members",
+      "note": "The people in a game unit are its members, not soldiers."
+    },
+    {
+      "from": "troops",
+      "to": "members",
+      "note": "The people in a game unit are its members; troops is Army wording."
+    },
+    {
+      "from": "map overlay",
+      "to": "map markers",
+      "note": "The game has map markers instead of overlays; place markers on the in-game map."
+    },
+    {
+      "from": "map overlays",
+      "to": "map markers",
+      "note": "The game has map markers instead of overlays; place markers on the in-game map."
+    },
+    {
+      "from": "crew position",
+      "to": "crew seat",
+      "note": "In the game a vehicle's crew is set by seat; name the seat (driver, gunner, commander)."
+    },
+    {
+      "from": "crew positions",
+      "to": "crew seats",
+      "note": "In the game a vehicle's crew is set by seat; name the seats (driver, gunner, commander)."
+    }
+  ]
+}

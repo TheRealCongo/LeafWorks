@@ -1,0 +1,159 @@
+/*
+ * Memorandum: the Pages view and the PDF for the memorandum for record and the standard operating procedure
+ * memorandum. Paginated by Paged.js (src/renderer/paged/paginate.ts) and printed by Chromium. Values in points. The
+ * font is Liberation Sans, which has Helvetica's (Arial's) metrics.
+ *
+ * Letter. The text block is x 69.36 to 542.64 (473.28 wide) with the first line 93 from the top. The page margins are
+ * 64.8 on both sides so the footer text can start at x 64.8 and the page number end at 547.2; the document itself is inset 4.56 on each side.
+ *
+ * Page furniture: the header (`[Unclassified]`, the document's two distribution lines and the fixed disclaimer) is
+ * the .pub-head element toHtml writes first in the article; it runs in the top margin of every page. The footer, on
+ * every page, is the document's `footer` text at the left (generatedCss writes it)
+ * and the page number at the right.
+ */
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-BoldItalic.ttf'); font-weight: 700; font-style: italic; }
+
+@page {
+  size: 612pt 792pt;
+  margin: 90.93pt 64.8pt 69.36pt 64.8pt;
+  /* The header block: [Unclassified] baseline 23 pt from the top, the gray lines at 33.1, 41 and 48.9. */
+  @top-center {
+    content: element(pubHead);
+    vertical-align: top;
+    padding: 15.3pt 0 0 0;
+  }
+  /* The footer: baseline 30.25 pt from the bottom. generatedCss sets the left box's text. */
+  @bottom-left {
+    content: none;
+    vertical-align: bottom;
+    padding: 0 0 29.1pt 0;
+    font: italic 400 7.5pt/7.5pt 'Publication Sans', Arial, sans-serif;
+    color: #4f6b57;
+    white-space: nowrap;
+    text-align: left;
+  }
+  @bottom-right {
+    content: counter(page);
+    vertical-align: bottom;
+    padding: 0 0 29.1pt 0;
+    font: italic 400 7.5pt/7.5pt 'Publication Sans', Arial, sans-serif;
+    color: #4f6b57;
+    text-align: right;
+  }
+}
+
+.pub-head { position: running(pubHead); }
+.pub-class { font: 700 8pt/10pt 'Publication Sans', Arial, sans-serif; color: #4f8a58; text-align: center; }
+.pub-dist { font: italic 400 6.6pt/7.9pt 'Publication Sans', Arial, sans-serif; color: #777777; text-align: center; }
+.pub-class + .pub-dist { margin-top: 1.6pt; }
+
+.doc {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  margin: 0 4.56pt;
+  font: 400 10.2pt/13.6pt 'Publication Sans', Arial, sans-serif;
+  color: #000000;
+  /* Left here, justified on the text blocks below (see the training guide style). */
+  text-align: left;
+  hyphens: manual;
+  font-kerning: normal;
+}
+.doc p, .doc h1, .doc h2, .doc h3, .doc ul, .doc figure, .doc aside, .doc nav, .doc header { margin: 0; padding: 0; }
+.doc p.para, .doc p.deck, .doc ul.bullets li, .doc aside.note { text-align: justify; }
+.doc strong { font-weight: 700; }
+.doc em { font-style: italic; }
+.doc u { text-decoration: underline; }
+.doc a { color: inherit; text-decoration: none; }
+
+/* ---------------------------------------------------------------- the first page */
+.doc header.cover { padding-bottom: 18.3pt; }
+.doc header.cover:not(:has(nav.contents)) { padding-bottom: 10.5pt; }
+.doc .memo-office { display: flex; justify-content: space-between; margin: 0 9.14pt; font: 700 10.5pt/13pt 'Publication Sans', Arial, sans-serif; }
+.doc .memo-office .memo-date { font-weight: 400; }
+.doc .memo-for, .doc .memo-subject, .doc .memo-contents-head { font: 700 10.5pt/13pt 'Publication Sans', Arial, sans-serif; text-align: left; }
+.doc .memo-for { margin-top: 18pt; }
+.doc .memo-subject { margin-top: 13.6pt; }
+.doc .memo-contents-head { margin-top: 16.5pt; }
+.doc header.cover nav.contents { margin-top: 6.5pt; }
+/* A contents row has a 17.2 pt pitch; the page number is right aligned, with no leader. */
+.doc header.cover a.toc {
+  display: flex;
+  align-items: baseline;
+  height: 17.2pt;
+  box-sizing: border-box;
+  padding-bottom: 6.6pt;
+  font: 400 8.8pt/10.6pt 'Publication Sans', Arial, sans-serif;
+  color: #000000;
+  text-align: left;
+}
+.doc header.cover a.toc::after {
+  content: target-counter(attr(href), page);
+  flex: none;
+  width: 40pt;
+  margin-left: auto;
+  text-align: right;
+}
+
+/* ---------------------------------------------------------------- body */
+.doc p.para { margin-bottom: 6pt; orphans: 2; widows: 2; }
+.doc p.para.lead-in { break-after: avoid; }
+.doc p.deck { margin: 0 0 6pt; break-after: avoid; }
+/* A numbered paragraph heading: bold capitals, 9 pt above (sharing the 6 pt after the text before it), 6 below. */
+.doc h2.band { font: 700 10.5pt/13.5pt 'Publication Sans', Arial, sans-serif; text-transform: uppercase; text-align: left; margin: 9pt 0 6pt; break-after: avoid; }
+.doc h3.subhead { font: 700 10.5pt/13.5pt 'Publication Sans', Arial, sans-serif; text-align: left; margin: 0 0 6pt; break-after: avoid; }
+.doc aside.note { margin: 0 18pt 6pt; }
+.doc ul.bullets { list-style: none; margin: 0 0 6pt; }
+.doc ul.bullets li { position: relative; margin-bottom: 3.2pt; padding-left: 18.7pt; }
+.doc ul.bullets li.l2 { padding-left: 37.4pt; }
+.doc ul.bullets li::before { content: '-'; position: absolute; left: 7.9pt; }
+.doc ul.bullets li.l2::before { left: 26.6pt; }
+.doc ul.bullets li:last-child { margin-bottom: 0; }
+/* A lead-in stays with the first item of its list only (paginate.ts splits the list there); a list is never kept whole. */
+.doc { --keep-list: first; }
+.doc ul.bullets.head { margin-bottom: 0; }
+.doc ul.bullets.head li:last-child { margin-bottom: 3.2pt; }
+
+/* The signature block (the `signature` key): after the last numbered paragraph, starting at page center. */
+.doc .memo-signature { margin: 40pt 0 0 236.64pt; break-inside: avoid; }
+.doc .memo-signature p { text-align: left; }
+
+/* An appendix: a new page, a centered identifier and title. The header words are not printed. */
+.doc .part-header { visibility: hidden; height: 0; margin: 0; padding: 0; overflow: hidden; line-height: 0; }
+.doc section.part[data-kind='appendix'], .doc section.part[data-kind='chapter'] { break-before: page; }
+.doc .band-part { display: block; text-align: center; break-after: avoid; }
+.doc .part-id { display: block; font: 700 17pt/20pt 'Publication Sans', Arial, sans-serif; text-transform: uppercase; margin-bottom: 6pt; }
+.doc .part-title { display: block; font: 700 12pt/14pt 'Publication Sans', Arial, sans-serif; text-transform: uppercase; margin-bottom: 14pt; }
+
+/* ---------------------------------------------------------------- tables: 455 pt, centered */
+.doc figure.table { width: 455pt; margin: 0 auto; }
+.doc figure.table.fits { break-inside: avoid; }
+.doc figure.table table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 11pt; }
+.doc figure.table th,
+.doc figure.table td {
+  padding: 4pt 5pt;
+  border: 0.4pt solid #a0a0a0;
+  vertical-align: top;
+  text-align: justify;
+  overflow-wrap: anywhere;
+  font-size: 8.6pt;
+  line-height: 11.2pt;
+}
+.doc figure.table td:first-child { text-align: left; }
+.doc figure.table th { background: #1e1e1e; color: #ffffff; font-weight: 700; text-align: center; }
+.doc figure.table tbody tr:nth-child(odd) td { background: #ffffff; }
+.doc figure.table tbody tr:nth-child(even) td { background: #f3f3f3; }
+.doc figure.table thead { display: table-header-group; }
+.doc figure.table tr { break-inside: avoid; }
+.doc figure.table figcaption { font: italic 400 8.5pt/10.5pt 'Publication Sans', Arial, sans-serif; text-align: center; margin-bottom: 10pt; }
+
+/* ---------------------------------------------------------------- figures: at most 340 pt tall, 9 pt caption */
+.doc figure.figure { width: 455pt; margin: 4pt auto 0; text-align: center; break-inside: avoid; }
+.doc figure.figure img { display: block; width: var(--w, 100%); max-height: 340pt; object-fit: contain; margin: 0 auto; }
+.doc figure.figure figcaption { font-size: 9pt; line-height: 11pt; text-align: center; margin: 6pt 0 11pt; }
+
+/* ---------------------------------------------------------------- breaks */
+.doc .keep { break-inside: avoid; }
+.doc .pagebreak { break-after: page; height: 0; }

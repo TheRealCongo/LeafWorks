@@ -1,0 +1,75 @@
+appId: io.github.therealcongo.leafworks
+productName: LeafWorks
+# The program file has no space, for BaseWorks and the Works Connector. Never rename it.
+executableName: LeafWorks
+copyright: Copyright 2026 TheRealCongo
+directories:
+  output: dist
+  buildResources: build
+# The Electron that npm already installed: electron-builder downloads none.
+electronDist: node_modules/electron/dist
+# Nothing here has a native module to rebuild.
+npmRebuild: false
+asar: true
+files:
+  - out/**
+  - package.json
+extraResources:
+  # The licences of the npm packages inside the app (scripts/third-party-notices.mjs, run by the build).
+  - from: out/THIRD-PARTY-NOTICES.txt
+    to: THIRD-PARTY-NOTICES.txt
+  # LeafWorks reads its styles, templates and fonts from <resources>/resources (src/main/fileIpc.ts, resourcesDir).
+  - from: resources/styles
+    to: resources/styles
+  - from: resources/templates
+    to: resources/templates
+  # The writing kits (docs/spec/kits.md): the same folder, read by src/main/kits.ts.
+  - from: resources/kits
+    to: resources/kits
+  - from: resources/fonts
+    to: resources/fonts
+  # pdf.js's standard fonts, for checking PDFs that don't embed theirs (src/main/render/exportPdf.ts). A development
+  # dependency is not packed into the app, so the folder is copied here.
+  - from: node_modules/pdfjs-dist/standard_fonts
+    to: resources/pdfjs/standard_fonts
+  # The MCP bridge AI apps run on LeafWorks' own program (scripts/build-shim.mjs builds it).
+  - from: resources/mcp
+    to: resources/mcp
+  # The sample guide and its figure, copied into <work folder>\Sample when the user asks for it.
+  - from: resources/sample
+    to: resources/sample
+  # The window icon; the exe's icon comes from build/icon.ico.
+  - from: build/icon.png
+    to: icon.png
+  # LeafWorks' own licence (MIT), beside Electron's LICENSE.electron.txt and LICENSES.chromium.html.
+  - from: LICENSE
+    to: LICENSE
+# Updates come only through BaseWorks, not electron-updater.
+publish: null
+# Packages only: .leafworks, and .press from before the rename so old packages still open with a double-click.
+# LeafWorks opens .md and .pdf through "Open with" and never takes over their default program.
+fileAssociations:
+  - ext: leafworks
+    name: LeafWorks package
+    description: LeafWorks package
+    role: Editor
+  - ext: press
+    name: LeafWorks package (old)
+    description: LeafWorks package (old)
+    role: Editor
+win:
+  icon: build/icon.ico
+  target:
+    - nsis
+    - zip
+  artifactName: LeafWorks-${version}-win.${ext}
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: LeafWorks
+  artifactName: LeafWorks-Setup-${version}.${ext}
+linux:
+  target: dir

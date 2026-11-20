@@ -1,0 +1,37 @@
+<!--
+The welcome tour: what people see the first time they ever open LeafWorks, instead of the changelog (every update
+after that shows the changelog). Write it in plain words: one feature per "## " section, a line or two each, with no
+internal names (code, files, branches). Each section is one page of the tour, in this order. This note never shows.
+-->
+# Welcome to LeafWorks
+
+## Write in the TG format
+
+Open a guide, an SOP or a briefing, or start a new one. Paragraph numbers, chapters, tables and figures are numbered for
+you. Add or move a paragraph and every number and every reference after it follows.
+
+## Check as you type
+
+The number of issues sits in the bar at the top. The Proof page lists what to fix, from a broken reference to a
+sentence that is hard to read, and F8 takes you to the next one.
+
+## See the pages and make the PDF
+
+The Proof page shows the pages exactly as they will print. **Export PDF** (Ctrl+E) writes the PDF beside your document
+and checks it first.
+
+## Start from a template or a guided form
+
+The Library has a Guide, an SOP, an OPORD, Minutes, a Memo and a Mod readme. Guided forms build a document by asking
+questions; the example kit, for a made-up unit, shows eight kinds of unit document with a finished example of each.
+
+## Open files from anywhere
+
+Open a Markdown file, a PDF or a .leafworks package with LeafWorks from Explorer, or drop it on the window. A link that
+starts with leafworks:// opens a document at the paragraph it names.
+
+## Where your work lives
+
+Your documents are ordinary Markdown files. A new one is saved in your work folder unless you pick another place, and
+Settings shows that folder under General. If you installed it with BaseWorks, BaseWorks keeps LeafWorks up to date.
+Press **Ctrl+K** and type "welcome" to see this tour again.

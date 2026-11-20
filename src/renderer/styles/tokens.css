@@ -1,0 +1,16 @@
+/* The :root tokens: Light's values and LeafWorks' green, so the first paint matches the default. The chosen theme and
+   app colour replace them on the root element at start (features/theme/apply.ts). Use these variables, never raw colors. */
+:root {
+  --bg: #F4F6F8; --surface: #FFFFFF; --card: #F4F6F8; --field: #FFFFFF; --rule: #DADFE4; --rule-soft: rgba(20, 23, 27, 0.06);
+  --frame: rgba(20, 23, 27, 0.07); --outline: rgba(20, 23, 27, 0.14);
+  --fg: #14171B; --muted: #555D66; --dim: #666E77; --faint: #A3AAB1; --disabled: #A3AAB1;
+  --app: rgb(35, 165, 90); --on-app: #14171B;
+  --accent: rgb(35, 165, 90); --accent-rgb: 35, 165, 90; --on-accent: #14171B; --lift: rgb(22, 102, 56);
+  --hover: rgba(35, 165, 90, 0.165); --wash: rgba(35, 165, 90, 0.18); --selected: rgba(35, 165, 90, 0.22);
+  --glow: rgba(35, 165, 90, 0.235); --band: rgba(35, 165, 90, 0.3);
+  --on: #24764A; --off: #C9362B; --warn: #9A5B00;
+  --font-ui: 'Schibsted Grotesk', 'Segoe UI', system-ui, sans-serif;
+  --font-mono: 'Spline Sans Mono', 'Cascadia Mono', Consolas, ui-monospace, monospace;
+  --spine-w: 64px; --top-h: 42px; --tool-h: 38px; --status-h: 26px;
+  color-scheme: light;
+}

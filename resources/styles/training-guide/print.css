@@ -1,0 +1,178 @@
+/*
+ * Training Guide: the Pages view and the PDF. Paginated by Paged.js (src/renderer/paged/paginate.ts) and printed
+ * by Chromium. Values in points: Letter, text block x 69.36 to 554.64, first line 115.44 from the top, bottom margin
+ * 56.4.
+ *
+ * Page furniture: the header (`[Unclassified]`, the document's two distribution lines and the fixed disclaimer) is
+ * the .pub-head element toHtml writes first in the article; it runs in the top margin of every page. Only the page
+ * number is in the footer.
+ *
+ * The fonts are resources/fonts/; the render window maps the font URLs below to that folder.
+ */
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-Italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'Publication Sans'; src: url('press-res://fonts/LiberationSans-BoldItalic.ttf'); font-weight: 700; font-style: italic; }
+
+@page {
+  size: 612pt 792pt;
+  margin: 115.44pt 57.36pt 56.4pt 69.36pt;
+  /* The header block: [Unclassified] baseline 35.3 pt from the top, the gray lines at 54.7, 65.5 and 76.3. Centered on
+     the page (x 306), not on the text block (x 312), hence the 12 pt on the right. */
+  @top-center {
+    content: element(pubHead);
+    vertical-align: top;
+    padding: 25.8pt 12pt 0 0;
+  }
+  /* The page number: right edge x 548.64, baseline 27.4 from the bottom. */
+  @bottom-right {
+    content: counter(page);
+    vertical-align: bottom;
+    padding: 0 6pt 26pt 0;
+    font: 400 8.5pt/8.5pt 'Publication Sans', Arial, sans-serif;
+    color: #000000;
+    text-align: right;
+  }
+}
+
+.pub-head { position: running(pubHead); }
+.pub-class { font: 700 10pt/12pt 'Publication Sans', Arial, sans-serif; color: #7dbb68; text-align: center; }
+.pub-dist { font: italic 400 7.6pt/10.8pt 'Publication Sans', Arial, sans-serif; color: #c8c8c8; text-align: center; }
+.pub-class + .pub-dist { margin-top: 8.9pt; }
+
+.doc {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font: 400 10.5pt/14.2pt 'Publication Sans', Arial, sans-serif;
+  color: #000000;
+  /* Left here, justified on the text blocks below. Paged.js gives a justified element that runs over a page break
+     text-align-last: justify, and children inherit it: on the article itself every last line would be stretched. */
+  text-align: left;
+  hyphens: manual;
+  font-kerning: normal;
+}
+.doc p, .doc h1, .doc h2, .doc h3, .doc ul, .doc figure, .doc aside, .doc nav { margin: 0; padding: 0; }
+.doc p.para, .doc p.deck, .doc ul.bullets li, .doc aside.note { text-align: justify; }
+/* The label is followed by one plain space in the HTML; the wider gap after it is this margin (two spaces in all). */
+.doc .label { margin-right: 2.9pt; }
+.doc strong { font-weight: 700; }
+.doc em { font-style: italic; }
+.doc a { color: inherit; text-decoration: none; }
+
+/* ---------------------------------------------------------------- body */
+.doc p.para { margin-bottom: 8pt; orphans: 2; widows: 2; }
+.doc p.para.lead-in { break-after: avoid; }
+.doc p.deck { font-size: 10.6pt; line-height: 14pt; margin: 7pt 0 16pt; break-after: avoid; }
+.doc h3.subhead { font: 700 10.5pt/14.2pt 'Publication Sans', Arial, sans-serif; text-align: left; margin: 4pt 0; break-after: avoid; }
+.doc aside.note { margin: 0 18pt 8pt; }
+.doc ul.bullets { list-style: none; margin: 0 0 8pt; }
+.doc ul.bullets li { position: relative; margin-bottom: 3pt; padding-left: 24pt; }
+.doc ul.bullets li.l2 { padding-left: 42pt; }
+.doc ul.bullets li::before { content: '\2022'; position: absolute; left: 10pt; font-size: 10pt; }
+.doc ul.bullets li.l2::before { left: 28pt; }
+.doc ul.bullets li:last-child { margin-bottom: 0; }
+/* A list of 7 items or fewer doesn't split. */
+.doc ul.bullets.fits:not(:has(> li:nth-child(8))) { break-inside: avoid; }
+
+/* ---------------------------------------------------------------- headings and bands */
+.doc section.front h1 {
+  font: 400 20pt/24pt 'Publication Sans', Arial, sans-serif;
+  text-align: center;
+  margin-bottom: 22pt;
+}
+/* The header words of a part are not printed; they keep their place (zero height) so the keep-with-next groups
+   still start with them. */
+.doc .part-header { visibility: hidden; height: 0; margin: 0; padding: 0; overflow: hidden; line-height: 0; }
+.doc .band-part { display: block; break-after: avoid; }
+.doc .part-id {
+  display: block;
+  font: 400 35pt/39pt 'Publication Sans', Arial, sans-serif;
+  text-align: center;
+  text-transform: uppercase;
+  margin: 14.4pt 0 8pt;
+}
+/* Chapter 1 and every appendix open a page: there is nothing above the identifier to space from. */
+.doc section.part[data-kind='appendix'] .part-id,
+.doc section.part[data-kind='chapter'][data-num='1'] .part-id { margin-top: 0; }
+/* A title band: black, white type 2 pt from the left, 26 pt for one line, nothing between it and the text below. */
+.doc h2.band,
+.doc .part-title {
+  display: block;
+  box-sizing: border-box;
+  padding: 1.5pt 2pt 2.3pt;
+  background: #000000;
+  color: #ffffff;
+  font: 400 18.5pt/22.2pt 'Publication Sans', Arial, sans-serif;
+  text-align: left;
+  break-after: avoid;
+  break-inside: avoid;
+}
+.doc .part-title { text-transform: uppercase; }
+.doc .band .part-id { display: block; }
+
+/* ---------------------------------------------------------------- tables */
+.doc figure.table { margin: 0; }
+.doc figure.table.fits { break-inside: avoid; }
+.doc figure.table table { width: 100%; border-collapse: collapse; table-layout: fixed; margin-bottom: 8pt; }
+.doc figure.table th,
+.doc figure.table td {
+  padding: 3.05pt 4pt;
+  border: 0.45pt solid #858585;
+  vertical-align: middle;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.doc figure.table th { background: #000000; color: #ffffff; font: 700 8.1pt/9.7pt 'Publication Sans', Arial, sans-serif; }
+/* A write-in cell is empty and still a line high. */
+.doc figure.table td { font-size: 7.8pt; line-height: 9.3pt; height: 16.3pt; background: rgba(255, 255, 255, 0.8); }
+.doc figure.table thead { display: table-header-group; }
+.doc figure.table tr { break-inside: avoid; }
+.doc figure.table figcaption {
+  font: italic 400 8.5pt/10.5pt 'Publication Sans', Arial, sans-serif;
+  text-align: center;
+  margin-bottom: 10pt;
+}
+
+/* ---------------------------------------------------------------- figures */
+.doc figure.figure { text-align: center; break-inside: avoid; }
+.doc figure.figure img { display: block; width: var(--w, 100%); margin: 0 auto; }
+.doc figure.figure figcaption { font-size: 9pt; line-height: 11pt; text-align: center; margin: 6pt 0 8pt; }
+
+/* ---------------------------------------------------------------- breaks */
+/* paginate() wraps a block that must stay with the next one (and that next one) in .keep when they fit a page. */
+.doc .keep { break-inside: avoid; }
+.doc header.cover { break-after: page; }
+.doc section.front { break-before: page; }
+.doc section.part[data-kind='appendix'],
+.doc section.part[data-kind='chapter'][data-num='1'] { break-before: page; }
+.doc .pagebreak { break-after: page; height: 0; }
+
+/* ---------------------------------------------------------------- cover */
+.doc header.cover { padding-top: 48pt; text-align: left; }
+.doc header.cover .cover-unit { font: 700 25pt/29pt 'Publication Sans', Arial, sans-serif; text-align: center; }
+.doc header.cover .cover-title { font: 700 27pt/31pt 'Publication Sans', Arial, sans-serif; text-align: center; margin-top: 4pt; }
+.doc header.cover .cover-title .line { display: block; }
+.doc header.cover .cover-subtitle { font: 400 12.5pt/15pt 'Publication Sans', Arial, sans-serif; color: #5b5b5b; text-align: center; margin-top: 6pt; }
+.doc header.cover .cover-head { font: 700 12pt/15pt 'Publication Sans', Arial, sans-serif; margin-top: 18pt; }
+.doc header.cover .contents { margin-top: 4pt; }
+/* A contents row is 27 pt: the 13 pt line sits 4 pt above the row's bottom. */
+.doc header.cover a.toc {
+  display: flex;
+  align-items: baseline;
+  height: 27pt;
+  box-sizing: border-box;
+  padding: 10pt 0 4pt;
+  font: 400 10.1pt/13pt 'Publication Sans', Arial, sans-serif;
+  color: #000000;
+  text-align: left;
+}
+.doc header.cover a.toc:not([data-num='']) { text-transform: uppercase; }
+.doc header.cover a.toc::after {
+  content: target-counter(attr(href), page);
+  flex: none;
+  width: 60pt;
+  margin-left: auto;
+  text-align: right;
+  text-transform: none;
+}
+.doc header.cover .authority { font: 400 8.7pt/11.2pt 'Publication Sans', Arial, sans-serif; color: #5b5b5b; text-align: justify; margin-top: 4pt; }

@@ -1,0 +1,30 @@
+/* PDF notes as threads (replies, resolve) and the Compare PDFs dialog. Theme variables only. */
+.mark-list li:has(> .replies) { flex-wrap: wrap; }
+.mark-list .note-acts { display: inline-flex; flex: none; }
+.mark-list .cap.resolved { color: var(--ok, #6ec76e); }
+.mark-list li[data-note-state='resolved'] .go .body { text-decoration: line-through; }
+.mark-list .replies { flex-basis: 100%; list-style: none; margin: 0; padding: 0 0 4px 18px; display: grid; gap: 2px; }
+.mark-list .replies li { background: transparent; border-left: 2px solid var(--rule); }
+
+.popup.compare-dialog { width: min(1180px, calc(100vw - 32px)); }
+.compare-pdfs { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; min-height: 320px; }
+.compare-pdfs .picks { display: flex; gap: 16px; flex-wrap: wrap; }
+.compare-pdfs .pick { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 260px; }
+.compare-pdfs .pick .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--fg); }
+.compare-pdfs .cap { font-size: 10px; color: var(--dim); }
+.compare-pdfs .hint.error { color: var(--off); }
+.compare-pdfs .summary { margin: 0; font-weight: 600; color: var(--fg); }
+.compare-pdfs .steps { display: flex; align-items: center; gap: 6px; }
+.compare-pdfs .cmp-body { display: grid; grid-template-columns: 300px 1fr; gap: 10px; min-height: 0; }
+.compare-pdfs .cmp-changes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); max-height: 56vh; overflow: auto; }
+.compare-pdfs .cmp-changes .row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
+.compare-pdfs .cmp-changes .row:hover { background: var(--hover); color: var(--fg); }
+.compare-pdfs .cmp-changes .row.lit { background: var(--selected); color: var(--fg); }
+.compare-pdfs .cmp-changes .what { overflow-wrap: anywhere; }
+.compare-pdfs .cmp-pages { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-items: start; }
+.compare-pdfs .cmp-page { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.compare-pdfs .cmp-page .frame { position: relative; background: #fff; border: 1px solid var(--rule); max-height: 56vh; }
+.compare-pdfs .cmp-page .frame img { display: block; width: 100%; height: 100%; }
+.compare-pdfs .cmp-page .hit { position: absolute; mix-blend-mode: multiply; }
+.compare-pdfs .cmp-page .hit.removed { background: rgba(255, 70, 70, 0.4); }
+.compare-pdfs .cmp-page .hit.added { background: rgba(60, 200, 110, 0.45); }

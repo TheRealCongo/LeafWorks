@@ -1,0 +1,15 @@
+{"meta": {"title": "CRLF Sample", "cover_title": "CRLF | SAMPLE", "cover_subtitle": "Line endings", "authority": "A sample with Windows line endings.", "date": "15 October 2026"},
+ "blocks": [
+ ["front", "Preface"],
+ ["para", "P-1. **Purpose.** This file uses CRLF line endings throughout (paragraph 1-2)."],
+ ["part", ["CHAPTER 1", "Basics", "The Basics"]],
+ ["para", "Every line here ends with a carriage return and a line feed."],
+ ["band", "Section I - Start"],
+ ["para", "1-1. **First.** A paragraph that is wrapped by hand across three lines."],
+ ["para", "1-2. **Second.** See paragraph 1-1 and Table 1-1:"],
+ ["widths", [30.0, 70.0]],
+ ["table", [["Key", "Meaning"], ["A", "Alpha"]]],
+ ["caption", "Table 1-1. Keys."],
+ ["bullet", [1, "One bullet."]],
+ ["bullet", [1, "Two bullet."]]
+]}

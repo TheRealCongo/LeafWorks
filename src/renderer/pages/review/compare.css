@@ -1,0 +1,27 @@
+/* Review › Compare. Theme variables only. */
+.compare { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; }
+.compare-pick { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; }
+.compare-pick label { display: flex; flex-direction: column; gap: 3px; min-width: 220px; flex: 1; }
+.compare-pick .cap, .compare .cap { font-size: 10px; color: var(--dim); }
+.compare-pick .row-check { flex-direction: row; align-items: center; gap: 6px; min-width: 0; flex: none; color: var(--muted); }
+.compare-head { display: grid; grid-template-columns: 90px 1fr 1fr 32px; gap: 8px; padding: 0 0 2px; }
+.compare-head .cap:first-child { grid-column: 2; }
+.compare-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.crow { display: grid; grid-template-columns: 90px 1fr 32px; gap: 8px; align-items: stretch; border-top: 1px solid var(--rule); padding-top: 4px; }
+.crow .kind { display: flex; align-items: flex-start; gap: 4px; padding-top: 4px; }
+.crow .kind svg { width: 13px; height: 13px; color: var(--accent); }
+.crow.changed .kind .cap { color: var(--accent); }
+.crow.added .kind .cap { color: var(--ok, #6ec76e); }
+.crow.removed .kind .cap { color: var(--off); }
+.crow.moved .kind .cap { color: var(--lift); }
+.crow .sides { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; text-align: left; border: 0; background: none; padding: 0; color: var(--fg); font: inherit; cursor: pointer; }
+.crow .sides:disabled { cursor: default; }
+.crow .sides:not(:disabled):hover { background: var(--hover); }
+.crow .cell { padding: 3px 6px; min-width: 0; border-left: 2px solid var(--rule); }
+.crow .cell.empty { border-left-color: transparent; }
+.crow .cell p { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.crow mark { background: transparent; border-radius: 2px; padding: 0 1px; }
+.crow mark.removed { background: rgba(255, 80, 80, 0.25); text-decoration: line-through; color: var(--fg); }
+.crow mark.added { background: rgba(80, 200, 120, 0.25); color: var(--fg); }
+.crow.added .cell:last-child { border-left-color: var(--ok, #6ec76e); }
+.crow.removed .cell:first-child { border-left-color: var(--off); }

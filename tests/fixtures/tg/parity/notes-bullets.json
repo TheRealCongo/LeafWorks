@@ -1,0 +1,14 @@
+{"meta": {"title": "Notes and Bullets", "cover_title": "NOTES | BULLETS", "cover_subtitle": "Continuation lines", "authority": "Notes and bullets that run over several lines.", "date": "15 October 2026"},
+ "blocks": [
+ ["part", ["CHAPTER 1", "Lists", "Lists"]],
+ ["para", "1-1. **Notes.** A note follows:"],
+ ["note", "A note that runs over three lines   in the source."],
+ ["para", "1-2. **Bullets.** These bullets wrap:"],
+ ["bullet", [1, "A first bullet whose text continues on an indented line."]],
+ ["bullet", [1, "A second bullet."]],
+ ["bullet", [2, "A level-two bullet with a continuation."]],
+ ["bullet", [2, "Another level-two bullet."]],
+ ["bullet", [1, "One space of indent is still level one."]],
+ ["bullet", [1, "Back to level one, see paragraph 1-1."]],
+ ["para", "1-3. **After.** Text after the list."]
+]}

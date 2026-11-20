@@ -1,0 +1,34 @@
+/*
+ * Paper: the Draft view (Write page). It builds on guide/screen.css, which draws every TG block,
+ * and changes only what differs: plain bands with an amber rule instead of the guide's pane-head bands, no part
+ * header words, and a document that opens with a band shows it as the title block. The surface carries
+ * data-style="paper" while the document uses this style.
+ */
+.doc-surface[data-style='paper'] [data-tg='band'] {
+  margin: 20px 0 8px;
+  padding: 0 0 3px;
+  background: none;
+  border-left: 0;
+  border-bottom: 1px solid var(--amber);
+  font-size: 15px;
+  letter-spacing: 0.08em;
+}
+.doc-surface[data-style='paper'] [data-tg='band']:first-child {
+  margin-top: 0;
+  padding-bottom: 6px;
+  border-bottom-width: 2.5px;
+  font-size: 27px;
+  letter-spacing: 0.04em;
+}
+.doc-surface[data-style='paper'] [data-tg='part'],
+.doc-surface[data-style='paper'] [data-tg='front'] {
+  margin: 26px 0 8px;
+  padding: 0 0 3px;
+  background: none;
+  border-left: 0;
+  border-bottom: 1px solid var(--amber);
+  color: var(--ink);
+  font-size: 17px;
+}
+.doc-surface[data-style='paper'] [data-tg='part'][data-header] { margin-top: 26px; }
+.doc-surface[data-style='paper'] [data-tg='part'][data-header]::before { content: none; }

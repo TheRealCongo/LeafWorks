@@ -1,0 +1,160 @@
+name: Release
+
+# LeafWorks. A v* tag (e.g. v0.3.0) builds LeafWorks for Windows and makes a GitHub release with the changelog section
+# as its notes, LeafWorks.zip (one LeafWorks/ folder holding LeafWorks.exe), LeafWorks.zip.sha256 and the installer
+# LeafWorks-Setup-<version>.exe. BaseWorks installs and updates LeafWorks from these releases and checks the download
+# against the .sha256 file; LeafWorks itself never checks for updates. The zip never holds a LeafWorks.settings.json:
+# BaseWorks writes its own beside the exe.
+# Versions: major = big features or overhauls, minor = features, patch = bug fixes. The tag must match package.json,
+# and CHANGELOG.md must have a "## <version>" section: it is the release notes and the app's What's new.
+# To publish an existing tag again (e.g. after a failed upload): Actions > Release > Run workflow, with the tag.
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to build and publish again, e.g. v0.3.0'
+        required: true
+
+# Publishes go out one at a time and in order.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Version
+        id: ver
+        shell: pwsh
+        # The tag is the version: v1.2.3 must match package.json's 1.2.3, and the changelog must say what's in it. The
+        # notes go in release/, which the installer does not pack.
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          $tag = $env:TAG
+          if ($tag -ne "v$version") { throw "Tag $tag does not match package.json version $version (expected v$version)." }
+          $text = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($text, "(?ms)^## $([regex]::Escape($version))\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $m.Success -or -not $m.Groups[1].Value.Trim()) { throw "CHANGELOG.md has no '## $version' section." }
+          New-Item -ItemType Directory -Force release | Out-Null
+          $notes = $m.Groups[1].Value.Trim() + "`n`n" + "Download LeafWorks.zip, unzip it and run LeafWorks\LeafWorks.exe, or run LeafWorks-Setup-$version.exe (or install it with BaseWorks). LeafWorks.zip.sha256 holds the SHA-256 of the zip. The build is not code-signed, so Windows SmartScreen may warn: choose More info, then Run anyway."
+          $notes | Set-Content -Encoding utf8 release/release-notes.md
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "LeafWorks $version"
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: |
+          npm run build
+          npx electron-builder --win nsis zip --x64 --publish never
+
+      - name: Smoke test the built program
+        shell: pwsh
+        # The built program driven by its command line: export the fixture guide to a PDF, then check that PDF; check
+        # the guide itself; pack it into a .leafworks file (needs fflate inside the program); and look for the connector
+        # files beside the program (resources/mcp). The bridge itself (LeafWorks.exe mcp) is not started here: with no
+        # agent-tools.json yet it starts LeafWorks hidden, which would be left running on the runner. A GUI program does
+        # not make PowerShell wait, so Start-Process -Wait runs it and reads its exit code and output.
+        # Each command gets a settings folder of its own, so nothing of the runner's profile is read or written.
+        run: |
+          $exe = (Resolve-Path dist/win-unpacked/LeafWorks.exe).Path
+          $work = Join-Path $env:RUNNER_TEMP 'leafworks-smoke'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          Copy-Item 'tests/fixtures/studio-guide/*' $work -Recurse
+          $md = Join-Path $work 'CutWorks User Guide.md'
+          $pdf = Join-Path $work 'guide.pdf'
+          $pack = Join-Path $work 'guide.leafworks'
+          $data = "--user-data-dir=`"$(Join-Path $work 'settings')`""
+          function Invoke-LeafWorks([string]$name, [string[]]$arguments) {
+            $out = Join-Path $work "$name.out.txt"
+            $err = Join-Path $work "$name.err.txt"
+            $p = Start-Process -FilePath $exe -ArgumentList ($arguments + $data) -Wait -PassThru -WindowStyle Hidden -RedirectStandardOutput $out -RedirectStandardError $err
+            Get-Content $out, $err -ErrorAction SilentlyContinue
+            if ($p.ExitCode -ne 0) { throw "LeafWorks.exe $name exited with $($p.ExitCode)." }
+          }
+          Invoke-LeafWorks 'export' @('export', "`"$md`"", '-o', "`"$pdf`"")
+          if (-not (Test-Path $pdf)) { throw "LeafWorks.exe export did not write $pdf." }
+          Invoke-LeafWorks 'check' @('check', "`"$pdf`"", '--json')
+          Invoke-LeafWorks 'check-source' @('check', "`"$md`"", '--json')
+          Invoke-LeafWorks 'package' @('package', "`"$md`"", '-o', "`"$pack`"")
+          if (-not (Test-Path $pack)) { throw "LeafWorks.exe package did not write $pack." }
+          foreach ($f in 'leafworks-mcp.cjs', 'agent-tools.default.json') {
+            if (-not (Test-Path (Join-Path (Split-Path $exe) "resources/resources/mcp/$f"))) { throw "The build has no resources/mcp/$f beside the program." }
+          }
+
+      - name: Package
+        shell: pwsh
+        # One top folder LeafWorks/ holding LeafWorks.exe, as BaseWorks unpacks it. Never ship a settings file: BaseWorks
+        # writes its own. LeafWorks.zip.sha256 is the zip's SHA-256 in lowercase hex, two spaces and the file name
+        # (sha256sum format).
+        run: |
+          foreach ($f in 'dist/win-unpacked/LeafWorks.exe', "dist/LeafWorks-Setup-$env:VERSION.exe") {
+            if (-not (Test-Path $f)) { throw "$f missing from the build" }
+          }
+          Copy-Item dist/win-unpacked release/LeafWorks -Recurse
+          Remove-Item release/LeafWorks/LeafWorks.settings.json -ErrorAction SilentlyContinue
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          [System.IO.Compression.ZipFile]::CreateFromDirectory((Resolve-Path release/LeafWorks), "$PWD/release/LeafWorks.zip", [System.IO.Compression.CompressionLevel]::Optimal, $true)
+          $sha = (Get-FileHash release/LeafWorks.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          [System.IO.File]::WriteAllText("$PWD/release/LeafWorks.zip.sha256", "$sha  LeafWorks.zip`n")
+          Copy-Item "dist/LeafWorks-Setup-$env:VERSION.exe" release/
+          Get-ChildItem release -File | Select-Object Name, Length
+          "sha256 $sha"
+        env:
+          VERSION: ${{ steps.ver.outputs.version }}
+
+      # A copy for the run's page. The GitHub release below keeps the same files, so a full Actions storage allowance
+      # must not stop the release.
+      - uses: actions/upload-artifact@v4
+        continue-on-error: true
+        with:
+          name: LeafWorks-${{ steps.ver.outputs.version }}
+          path: |
+            release/LeafWorks.zip
+            release/LeafWorks.zip.sha256
+            release/*.exe
+          retention-days: 14
+
+      - name: GitHub release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.ver.outputs.version }}
+        # A second run for the same tag replaces the files instead of failing on the existing release.
+        run: |
+          $files = @('release/LeafWorks.zip', 'release/LeafWorks.zip.sha256', "release/LeafWorks-Setup-$env:VERSION.exe")
+          gh release view $env:TAG *> $null
+          if ($LASTEXITCODE -eq 0) {
+            gh release upload $env:TAG @files --clobber
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+            "Replaced the files on the existing $env:TAG release."
+          } else {
+            gh release create $env:TAG @files --title "LeafWorks $env:VERSION" --notes-file release/release-notes.md --verify-tag
+            if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          }

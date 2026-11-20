@@ -1,0 +1,58 @@
+plain text
+2*3*4
+2 * 3 * 4
+**a** *b*
+**see [the site](https://example.com)**
+[**bold link**](https://example.com)
+[link with *italic*](https://example.com)
+*[italic link](https://example.com)*
+**[bold link](https://example.com)** after
+[a](https://x.com)[b](https://y.com)
+*italic* text
+a *b* c
+a*b*c
+*a*b
+a*b*
+***both***
+**bold *italic* bold**
+*italic **bold** italic*
+* not italic *
+*not italic *
+* not italic*
+*not italic * and * also not* but *this is* italic.
+**unclosed bold
+*unclosed italic
+[text](http://example.com)
+[text](ftp://example.com)
+[text](https://example.com/a path)
+[no url]()
+[a] b [c](https://x.com)
+[[a](https://x.com)](https://y.com)
+snake_case_words and _under_ stay
+`code` and <b>tags</b> & "quotes" stay literal
+x **y**z
+x *y*z
+x*y* z
+(*paren*)
+"*quoted*"
+**a**b**c**
+****
+** **
+*
+**
+***
+a ** b ** c
+*a* *b*
+**a****b**
+*é*
+é*x*
+*x*é
+café *x* thé
+* x*
+1-23. **Change a shortcut.** Open Settings > Shortcuts...
+**Purpose.** This guide shows how to install CutWorks and use it, from importing footage to delivering the finished file.
+***a** b*
+*a **b***
+**a *b***
+[*a*](https://x.com) *b*
+**[a](https://x.com/*y*)**

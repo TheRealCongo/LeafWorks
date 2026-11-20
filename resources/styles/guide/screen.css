@@ -1,0 +1,236 @@
+/*
+ * Guide: the Draft view (Write page). The document is drawn on paper in the style's own colors, never the
+ * theme's. Colors are the Guide's (CutWorks docs/user-guide/tools/build_guide.py: INK, AMBER, WASH,
+ * CAPTION). One column, not paginated: brief 04 adds the paged view and refines this file.
+ *
+ * The editor renders each TG block as an element with data-tg=<type> (src/renderer/editor/schema.ts). Derived
+ * numbers (labels, numerals, part numbers, caption numbers) come in data- attributes and are drawn here, so they
+ * can't be typed over.
+ */
+.doc-surface {
+  --ink: #12161b;
+  --amber: #d9892b;
+  --wash: #f4dcbf;
+  --caption: #5b6570;
+  --rule: #d3d8dd;
+  --gutter: 64px;
+  position: relative;
+  max-width: 760px;
+  min-height: calc(100% - 40px);
+  margin: 20px auto 40px;
+  padding: 48px 64px 72px calc(56px + var(--gutter));
+  box-sizing: border-box;
+  background: #ffffff;
+  color: #000000;
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.35), 0 0 0 1px rgba(0, 0, 0, 0.08);
+  font: 400 14px/1.42 "Liberation Sans", Arial, Helvetica, sans-serif;
+  text-align: left;
+  outline: none;
+  caret-color: var(--ink);
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  user-select: text;
+  -webkit-user-select: text;
+}
+.doc-surface ::selection { background: rgba(217, 137, 43, 0.3); }
+.doc-surface p, .doc-surface h1, .doc-surface h2, .doc-surface h3, .doc-surface aside, .doc-surface figure, .doc-surface pre { margin: 0; }
+
+/* Labels and numerals sit in the left gutter, in Roboto Mono. */
+.doc-surface [data-label]::before,
+.doc-surface [data-numeral]::before {
+  position: absolute;
+  left: calc(56px);
+  width: calc(var(--gutter) - 8px);
+  font: 500 12px/1.9 "Roboto Mono", Consolas, monospace;
+  color: var(--ink);
+  pointer-events: none;
+  user-select: none;
+}
+.doc-surface [data-label]::before { content: attr(data-label) "."; }
+.doc-surface [data-numeral]::before { content: attr(data-numeral) "."; color: var(--amber); line-height: 2.1; }
+
+.doc-surface [data-tg='para'] { margin: 0 0 9px; }
+.doc-surface [data-tg='para'].numbered { min-height: 1.4em; }
+
+.doc-surface [data-tg='band'] {
+  margin: 16px 0 10px;
+  padding: 5px 10px;
+  background: linear-gradient(to right, var(--wash), #ffffff 75%);
+  border-left: 3px solid var(--amber);
+  color: var(--ink);
+  font: 700 13px/1.3 "Liberation Sans Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+/* A part: its header words big above the dark band, its number (01, A) in the gutter. */
+.doc-surface [data-tg='part'] {
+  position: relative;
+  margin: 28px 0 12px;
+  padding: 6px 10px;
+  background: var(--ink);
+  border-left: 3px solid var(--amber);
+  color: #ffffff;
+  font: 700 15px/1.3 "Liberation Sans Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+.doc-surface [data-tg='part'][data-header] { margin-top: 72px; }
+.doc-surface [data-tg='part'][data-header]::before {
+  content: attr(data-header);
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 10px);
+  color: var(--ink);
+  font-size: 34px;
+  line-height: 1.1;
+  text-align: center;
+  pointer-events: none;
+  user-select: none;
+}
+.doc-surface [data-tg='part'][data-num]::after {
+  content: attr(data-num);
+  position: absolute;
+  left: calc(-1 * var(--gutter));
+  top: 6px;
+  width: calc(var(--gutter) - 8px);
+  color: var(--amber);
+  font: 500 13px/1.3 "Roboto Mono", Consolas, monospace;
+  letter-spacing: 0;
+}
+
+.doc-surface [data-tg='front'] {
+  margin: 24px 0 14px;
+  padding: 6px 10px;
+  background: var(--ink);
+  border-left: 3px solid var(--amber);
+  color: #ffffff;
+  font: 700 15px/1.3 "Liberation Sans Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  cursor: default;
+}
+
+.doc-surface [data-tg='subhead'] {
+  margin: 12px 0 6px;
+  color: var(--ink);
+  font: 700 14px/1.3 "Liberation Sans Narrow", "Arial Narrow", "Roboto Condensed", sans-serif;
+}
+
+.doc-surface [data-tg='note'] {
+  margin: 0 22px 10px;
+  padding-left: 10px;
+  border-left: 2px solid var(--wash);
+  font-style: italic;
+  color: var(--caption);
+}
+
+.doc-surface [data-tg='bullet'] { position: relative; margin: 0 0 5px; padding-left: 18px; }
+.doc-surface [data-tg='bullet'].l2 { margin-left: 22px; }
+.doc-surface [data-tg='bullet']::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 0.62em;
+  width: 5px;
+  height: 5px;
+  background: var(--amber);
+  pointer-events: none;
+}
+.doc-surface [data-tg='bullet'].l2::before { background: transparent; border: 1px solid var(--amber); width: 4px; height: 4px; }
+
+/* Tables: a grid. The first row is the header. */
+.doc-surface [data-tg='table'] { margin: 10px 0 14px; border: 1px solid var(--rule); }
+.doc-surface [data-tg='row'] { display: grid; grid-template-columns: var(--cols); }
+.doc-surface [data-tg='row'] + [data-tg='row'] { border-top: 1px solid var(--rule); }
+.doc-surface [data-tg='row']:first-child { background: var(--ink); color: #ffffff; font-weight: 700; }
+.doc-surface [data-tg='cell'] { padding: 4px 8px; min-height: 1.4em; min-width: 0; }
+.doc-surface [data-tg='cell'] + [data-tg='cell'] { border-left: 1px solid var(--rule); }
+.doc-surface [data-tg='table-caption'],
+.doc-surface figcaption {
+  padding: 5px 2px 0;
+  color: var(--caption);
+  font-size: 12.5px;
+  font-style: italic;
+  text-align: center;
+}
+.doc-surface [data-tg='table-caption']::before { content: 'Table ' attr(data-number) '. '; font-style: normal; font-weight: 700; }
+.doc-surface [data-tg='table-caption']:not([data-number])::before { content: 'Table. '; }
+
+.doc-surface [data-tg='figure'] { margin: 12px 0 14px; text-align: center; }
+.doc-surface [data-tg='figure'] img { display: block; width: var(--w, 100%); max-width: 100%; margin: 0 auto; }
+.doc-surface .figure-missing {
+  width: var(--w, 100%);
+  margin: 0 auto;
+  padding: 22px 12px;
+  border: 1px dashed var(--caption);
+  color: var(--caption);
+  font-size: 12px;
+}
+.doc-surface [data-tg='figure'].ProseMirror-selectednode img { outline: 2px solid var(--amber); }
+
+/* Editorial comments: a small margin note beside the next block. Never published. */
+.doc-surface [data-tg='comment'] {
+  float: right;
+  clear: right;
+  width: 180px;
+  margin: 0 -236px 6px 12px;
+  padding: 5px 8px;
+  background: #fff6d6;
+  border-left: 3px solid #e4c55a;
+  color: #4a4430;
+  font: 400 11.5px/1.35 "Roboto Condensed", "Arial Narrow", sans-serif;
+  white-space: pre-wrap;
+}
+
+/* Raw blocks: kept as written, grey and monospaced. */
+.doc-surface [data-tg='raw'] {
+  margin: 6px 0 10px;
+  padding: 6px 8px;
+  background: #eef0f2;
+  color: #4a535c;
+  font: 400 12px/1.45 "Roboto Mono", Consolas, monospace;
+  white-space: pre-wrap;
+}
+
+.doc-surface [data-tg='pagebreak'] {
+  position: relative;
+  height: 18px;
+  margin: 8px 0;
+  border-top: 1px dashed var(--caption);
+  cursor: default;
+}
+.doc-surface [data-tg='pagebreak']::after {
+  content: 'Page break';
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 0 6px;
+  background: #ffffff;
+  color: var(--caption);
+  font: 400 10px/1.4 "Roboto Mono", Consolas, monospace;
+  text-transform: uppercase;
+}
+.doc-surface .ProseMirror-selectednode { outline: 2px solid var(--amber); outline-offset: 2px; }
+
+.doc-surface a { color: #1d5fa8; text-decoration: underline; }
+.doc-surface strong { font-weight: 700; }
+
+/* Find matches. */
+.doc-surface .find-hit { background: rgba(217, 137, 43, 0.28); border-radius: 1px; }
+.doc-surface .find-hit.current { background: rgba(217, 137, 43, 0.75); color: #000000; }
+
+.doc-surface .ProseMirror-gapcursor { display: none; pointer-events: none; position: absolute; }
+.doc-surface .ProseMirror-gapcursor::after {
+  content: '';
+  display: block;
+  position: absolute;
+  top: -2px;
+  width: 20px;
+  border-top: 1px solid var(--ink);
+  animation: tg-cursor-blink 1.1s steps(2, start) infinite;
+}
+.doc-surface.ProseMirror-focused .ProseMirror-gapcursor { display: block; }
+@keyframes tg-cursor-blink { to { visibility: hidden; } }

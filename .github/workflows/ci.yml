@@ -1,0 +1,70 @@
+# The check on every push and pull request: typecheck, unit tests, build, the Python oracles, then the end-to-end
+# specs under xvfb. Ubuntu and Node 24 (npm 11 made the lockfile; npm 10 can't install it).
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+
+      # The oracles (brief 02) run build_guide.py and check_guide.py, which need reportlab, pillow and pdfplumber.
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Python packages for the oracles
+        run: |
+          if [ -f tools/requirements.txt ]; then python -m pip install -r tools/requirements.txt; else echo "No tools/requirements.txt yet"; fi
+
+      - name: Install
+        run: npm ci
+
+      # Electron 44 fetches its binary on first use; fetch it here so a download problem fails this step, not a test.
+      - name: Electron binary
+        run: npx install-electron
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build
+
+      - name: Oracles
+        run: npm run test:oracles
+
+      # Ubuntu 24.04 stops unprivileged user namespaces, which Chromium's sandbox needs; allow them for the tests.
+      - name: Allow Chromium's sandbox
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: End-to-end tests
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" npm run test:e2e
+
+      - name: Keep the test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 7

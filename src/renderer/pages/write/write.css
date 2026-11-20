@@ -1,0 +1,206 @@
+/* The Write page's chrome: document tabs, banners, the find bar, the Outline, the Inspector and History. Theme
+   variables only; the document itself is styled by the style's screen.css. */
+
+.doc-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 6px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  overflow-x: auto;
+  flex: none;
+}
+.doc-tab { display: inline-flex; align-items: center; border-bottom: 2px solid transparent; }
+.doc-tab .name {
+  padding: 6px 4px 6px 10px;
+  background: none;
+  border: 0;
+  color: var(--muted);
+  font: 600 12px/1 var(--font-ui);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.doc-tab .name:hover { color: var(--fg); }
+.doc-tab.lit { border-bottom-color: var(--accent); }
+.doc-tab.lit .name { color: var(--fg); }
+.doc-tab .dot { color: var(--accent); }
+.doc-tab .iconbtn { width: 22px; height: 22px; }
+
+.banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--wash);
+  color: var(--fg);
+  font-size: 13px;
+  flex: none;
+}
+.banner > span { flex: 1; }
+
+.find-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--rule);
+  background: var(--surface);
+  flex: none;
+}
+.find-bar > svg { width: 15px; height: 15px; color: var(--dim); }
+.find-bar .field { width: 200px; height: 26px; }
+.find-bar .count { min-width: 52px; color: var(--muted); font-size: 12px; text-align: right; }
+.find-bar .find-error { flex-basis: 100%; color: var(--off); font-size: 12px; }
+.find-bar .find-scope { display: inline-flex; align-items: center; gap: 5px; }
+.find-bar .find-scope .cap { font-size: 10px; color: var(--dim); }
+.find-bar .find-scope .field { width: auto; min-width: 130px; }
+
+/* Command strip: follows the block at the caret, in the Editor pane head */
+.cmd-strip { display: inline-flex; align-items: center; gap: 2px; min-width: 0; flex-wrap: wrap; padding-left: 8px; margin-left: 4px; border-left: 1px solid var(--rule); }
+.cmd-strip .cap { font-size: 10px; color: var(--dim); padding-right: 6px; }
+.cmd-strip .iconbtn:hover, .cmd-strip .btn:hover { background: var(--hover); color: var(--lift); }
+.cmd-strip .iconbtn svg { width: 15px; height: 15px; }
+.cmd-strip .btn { gap: 5px; }
+.cmd-strip .btn svg { width: 14px; height: 14px; }
+.cmd-strip [aria-disabled='true'] { opacity: 0.4; cursor: default; }
+.cmd-strip [aria-disabled='true']:hover { background: transparent; color: var(--muted); }
+.cmd-strip .turn { display: inline-flex; }
+
+/* Menus at a point: Turn into, and the editor's right-click menu */
+.popmenu { position: fixed; z-index: 60; min-width: 220px; max-height: calc(100vh - 16px); overflow: auto; padding: 4px; background: var(--surface); border: 1px solid var(--frame); box-shadow: 0 12px 34px rgba(0,0,0,0.55); outline: none; }
+.popmenu .rule { height: 1px; margin: 4px 2px; background: var(--rule); }
+.popmenu .item { display: flex; align-items: center; gap: 10px; width: 100%; border: 0; background: transparent; color: var(--fg); text-align: left; padding: 5px 10px 5px 6px; font: inherit; font-size: 13px; cursor: pointer; border-radius: 2px; }
+.popmenu .item:hover, .popmenu .item:focus-visible { background: var(--hover); outline: none; }
+.popmenu .item[aria-disabled='true'] { color: var(--faint); cursor: default; }
+.popmenu .item[aria-disabled='true']:hover { background: transparent; }
+.popmenu .lead { flex: none; width: 16px; height: 16px; display: inline-grid; place-items: center; color: var(--accent); }
+.popmenu .lead svg { width: 14px; height: 14px; }
+.popmenu .grow { flex: 1; min-width: 0; white-space: nowrap; }
+.popmenu .kbd { flex: none; color: var(--dim); font-size: 11px; }
+
+/* Insert table, Insert reference and Insert symbol */
+.table-dialog .size-fields { display: flex; gap: 16px; }
+.table-dialog .size-field { display: flex; flex-direction: column; gap: 4px; }
+.table-dialog .size-field .cap { font-size: 10px; color: var(--dim); }
+.table-dialog .size-field .field { width: 150px; }
+.table-dialog .fine { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
+.table-dialog .fine.err { color: var(--off); }
+.palette .item .ref-label { flex: none; min-width: 78px; color: var(--accent); font-size: 12px; }
+.palette .item .sym { flex: none; width: 26px; text-align: center; font-size: 17px; }
+.palette .item .hint { flex: none; font-size: 10px; color: var(--dim); }
+.palette .item .kbd { flex: none; color: var(--dim); font-size: 11px; }
+
+/* References in the text: underlined; Ctrl+click goes to the target */
+.doc-scroll .tg-ref { text-decoration: underline dotted; text-underline-offset: 3px; text-decoration-color: rgba(217, 137, 43, 0.8); }
+.doc-scroll .tg-ref:hover { text-decoration-style: solid; cursor: default; }
+.ref-tip { position: fixed; z-index: 70; max-width: 440px; padding: 5px 9px; background: var(--surface); color: var(--fg); border: 1px solid var(--outline); box-shadow: 0 8px 24px rgba(0,0,0,0.5); font-size: 12.5px; line-height: 1.35; pointer-events: none; }
+.ref-tip[hidden] { display: none; }
+
+.doc-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--bg); }
+.doc-host { min-height: 100%; }
+.pane-body:has(> .doc-scroll) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+
+.empty-doc { height: 100%; }
+.empty-doc .acts { display: flex; gap: 8px; justify-content: center; margin: 12px 0; }
+
+.placeholder-text { padding: 14px; color: var(--dim); font-size: 13px; }
+
+/* Outline */
+.outline { list-style: none; margin: 0; padding: 4px 0; }
+.ol-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 10px;
+  border-top: 2px solid transparent;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 13px;
+  cursor: pointer;
+}
+.ol-row:hover { background: var(--hover); color: var(--fg); }
+.ol-row.lit { background: var(--selected); color: var(--fg); }
+.ol-row.l0 { margin-top: 6px; color: var(--fg); font-weight: 700; font-size: 12px; }
+.ol-row.l1 { padding-left: 20px; }
+.ol-row.l2 { padding-left: 34px; }
+.ol-row.k-section { color: var(--fg); }
+.ol-row.here { box-shadow: inset 2px 0 0 var(--accent); color: var(--fg); }
+.ol-row .fold { flex: none; display: inline-grid; place-items: center; width: 16px; height: 16px; margin-left: -4px; padding: 0; border: 0; background: transparent; color: var(--dim); cursor: pointer; }
+.ol-row .fold:hover { color: var(--lift); }
+.ol-row .fold:disabled { visibility: hidden; cursor: default; }
+.ol-row .fold svg { width: 14px; height: 14px; }
+.ol-row .matches { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; font-size: 11px; text-align: center; background: var(--wash); color: var(--fg); }
+.ol-row .matches.none { background: transparent; color: var(--faint); }
+/* The lifted accent keeps 4.5:1 on every theme's surfaces; the plain accent does not on blue. */
+.ol-row .num { flex: none; color: var(--lift); font-size: 11.5px; }
+.ol-row:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
+.ol-row .txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ol-row .issues { flex: none; min-width: 18px; padding: 0 5px; border-radius: 8px; font-size: 11px; text-align: center; color: var(--bg); }
+.ol-row .issues.error { background: var(--off); }
+.ol-row .issues.warn { background: var(--accent); }
+.ol-row.drop-before { border-top-color: var(--accent); }
+.ol-row.drop-after { border-bottom-color: var(--accent); }
+.ol-row[draggable='true'] { cursor: grab; }
+
+/* Inspector */
+.inspector { display: flex; flex-direction: column; gap: 12px; padding: 12px; }
+.insp-field { display: flex; flex-direction: column; gap: 4px; }
+.insp-field .cap { color: var(--dim); font: 600 11px/1 var(--font-ui); }
+.insp-field .value { color: var(--fg); font-size: 13px; word-break: break-all; }
+.insp-field .hint { font-size: 11.5px; }
+.insp-field .row-ctl { display: inline-flex; align-items: center; gap: 8px; }
+.insp-field .btn { align-self: flex-start; }
+
+/* History */
+.history { display: grid; grid-template-columns: 280px 1fr; gap: 10px; min-height: 360px; max-height: 60vh; }
+.history-list { list-style: none; margin: 0; padding: 0; overflow: auto; border: 1px solid var(--rule); }
+.history-list .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 8px;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--rule-soft);
+  color: var(--muted);
+  font: 400 12.5px/1.3 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.history-list .row > span:nth-child(2) { grid-column: 1; }
+.history-list .row:hover { background: var(--hover); color: var(--fg); }
+.history-list .row.lit { background: var(--selected); color: var(--fg); }
+.history-list .faint { color: var(--dim); }
+.history-list .hint { padding: 10px; }
+.history-preview {
+  margin: 0;
+  padding: 10px;
+  overflow: auto;
+  border: 1px solid var(--rule);
+  background: var(--field);
+  color: var(--muted);
+  font: 400 12px/1.45 var(--font-mono);
+  white-space: pre-wrap;
+}
+
+/* Library: Recent */
+.recent { list-style: none; margin: 0; padding: 4px 0; }
+.recent .row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 8px;
+  width: 100%;
+  padding: 6px 12px;
+  background: none;
+  border: 0;
+  color: var(--fg);
+  font: 400 13px/1.3 var(--font-ui);
+  text-align: left;
+  cursor: pointer;
+}
+.recent .row:hover { background: var(--hover); }
+.recent .row .path { grid-column: 1 / -1; color: var(--dim); font-size: 11.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent .row .when { color: var(--dim); font-size: 11.5px; }

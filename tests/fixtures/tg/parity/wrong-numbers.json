@@ -1,0 +1,18 @@
+{"meta": {"title": "Wrong Numbers", "cover_title": "WRONG | NUMBERS", "cover_subtitle": "Renumber me", "authority": "Every number here is wrong on purpose.", "date": "15 October 2026"},
+ "blocks": [
+ ["front", "Preface"],
+ ["para", "P-2. **Off by one.** The Preface starts at P-2; see paragraph 2-5 and Chapter 3."],
+ ["part", ["CHAPTER 2", "First", "First Chapter"]],
+ ["band", "Section III - Opening"],
+ ["para", "2-5. **First paragraph.** See paragraphs 2-7 and 2-9, and Table 2-4."],
+ ["para", "2-7. **Second paragraph.** Table 2-4 lists things:"],
+ ["table", [["A", "B"], ["1", "2"]]],
+ ["caption", "Table 2-4. Things."],
+ ["band", "Section I - Middle"],
+ ["para", "4-1. **Wrong series.** Its label has Chapter 4's series. Figure 2-9 shows it."],
+ ["figure", ["Figure 2-9. A figure.", "figures/a.png", 100]],
+ ["part", ["CHAPTER 3", "Second", "Second Chapter"]],
+ ["para", "3-1. **Already right.** See paragraph 2-9 and Appendix C."],
+ ["part", ["APPENDIX C", "Extra", "Extra"]],
+ ["para", "C-4. **Appendix paragraph.** Chapters 2 through 3 are above."]
+]}

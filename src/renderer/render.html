@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' press-res:; img-src 'self' data: blob: press-doc: press-res:; font-src 'self' data: press-res:; connect-src 'self' press-res:" />
+    <title>LeafWorks render</title>
+    <style>
+      /* On screen (the Proof page's frame): pages on a grey desk. Printing ignores this. */
+      @media screen {
+        html, body { margin: 0; background: #4a4f55; }
+        #pages .pagedjs_pages { display: flex; flex-direction: column; align-items: center; gap: 18px; padding: 18px 0 40px; }
+        #pages .pagedjs_page { background: #ffffff; box-shadow: 0 4px 18px rgba(0, 0, 0, 0.45); }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="pages"></div>
+    <script type="module" src="./render.ts"></script>
+  </body>
+</html>

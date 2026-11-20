@@ -1,0 +1,7 @@
+{"meta": {},
+ "blocks": [
+ ["front", "Introduction"],
+ ["para", "I-1. **No front matter.** This file starts with a blank line and has no front matter, so Press uses the Paper style."],
+ ["band", "Overview"],
+ ["para", "Plain paragraphs are fine here."]
+]}

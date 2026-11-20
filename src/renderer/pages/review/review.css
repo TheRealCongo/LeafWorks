@@ -1,0 +1,17 @@
+/* Review › Suggestions and Activity. */
+.sugg-tools { display: grid; gap: 6px; padding: 8px 12px; border-bottom: 1px solid var(--rule-soft); }
+.sugg-tools .acts { display: flex; gap: 6px; flex-wrap: wrap; }
+.sugg { border-left: 3px solid var(--sugg-color, var(--rule)); }
+.sugg.current { background: var(--field); }
+.sugg .who { color: var(--fg); }
+.sugg .warn { color: var(--off); }
+.activity-run { display: grid; gap: 4px; padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+.activity-run > .meta { color: var(--dim); font-size: 11.5px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.activity-run > .meta .who { color: var(--fg); font-weight: 600; }
+.activity-run .prompt { color: var(--muted); font-size: 12.5px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.activity-run .activity-item { padding: 4px 0; border-bottom: 0; }
+.activity-run .activity-item summary { cursor: pointer; }
+.activity-run .run-suggestions { display: grid; gap: 2px; font-size: 11.5px; }
+.activity-run .run-suggestions .meta { color: var(--dim); display: flex; gap: 8px; flex-wrap: wrap; }
+.activity-run .run-suggestions .kind { font-weight: 700; color: var(--accent); }
+.activity-run .acts { display: flex; gap: 6px; }

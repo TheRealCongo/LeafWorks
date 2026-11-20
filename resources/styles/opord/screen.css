@@ -1,0 +1,36 @@
+/*
+ * OPORD: the Draft view (Write page). It builds on guide/screen.css, which draws every TG block, and
+ * changes what differs: plain bands in black (the five paragraphs carry their own numbers), a document that
+ * opens with a band shows it as the title block, and bullets have no sign and an indent per level, because the
+ * author types "a." and "(1)" in them. The surface carries data-style="opord" while the document uses this style.
+ */
+.doc-surface[data-style='opord'] {
+  --amber: #000000;
+  --wash: #e6e6e6;
+}
+.doc-surface[data-style='opord'] [data-tg='band'] {
+  margin: 16px 0 6px;
+  padding: 0;
+  background: none;
+  border-left: 0;
+  font: 700 14px/1.3 'Liberation Sans', Arial, Helvetica, sans-serif;
+  letter-spacing: 0.04em;
+}
+.doc-surface[data-style='opord'] [data-tg='band']:first-child {
+  margin-top: 0;
+  padding-bottom: 5px;
+  border-bottom: 1.5px solid var(--ink);
+  font: 700 24px/1.2 'Liberation Sans Narrow', 'Arial Narrow', 'Roboto Condensed', sans-serif;
+  letter-spacing: 0.05em;
+}
+.doc-surface[data-style='opord'] [data-tg='part'],
+.doc-surface[data-style='opord'] [data-tg='front'] {
+  background: none;
+  border-left: 0;
+  color: var(--ink);
+}
+.doc-surface[data-style='opord'] [data-tg='part'][data-header]::before { content: none; }
+.doc-surface[data-style='opord'] [data-tg='bullet'] { margin-left: 0; padding-left: 20px; }
+.doc-surface[data-style='opord'] [data-tg='bullet'].l2 { margin-left: 22px; padding-left: 20px; }
+.doc-surface[data-style='opord'] [data-tg='bullet']::before,
+.doc-surface[data-style='opord'] [data-tg='bullet'].l2::before { content: none; }

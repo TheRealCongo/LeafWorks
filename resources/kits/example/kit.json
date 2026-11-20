@@ -1,0 +1,221 @@
+{
+  "id": "example",
+  "unit": { "name": "1st Example Company", "short": "EXCO" },
+  "lists": {
+    "roles": [
+      "Company Commander", "Platoon Leader", "Platoon Sergeant", "Squad Leader", "Team Leader", "Rifleman", "Medic",
+      "Machine Gunner", "Vehicle Commander", "Gunner", "Driver", "Game Master", "Observer-Controller", "Instructor",
+      "Mentor"
+    ],
+    "equipment": [
+      "Rifle", "Light machine gun", "Handheld radio", "First aid kit", "Smoke grenade", "Binoculars", "Map and compass",
+      "Transport truck", "Light armored vehicle"
+    ],
+    "sources": [
+      "ATP 3-21.8", "TC 3-21.76", "FM 3-90", "FM 6-0", "TC 4-02.1", "AR 25-50"
+    ],
+    "battle_drills": [
+      "React to Direct Fire Contact",
+      "Break Contact",
+      "React to Indirect Fire",
+      "Cross a Linear Danger Area",
+      "Establish Security at a Halt"
+    ],
+    "nets": [
+      "Company command channel", "Platoon channel", "Squad channel", "Medical channel", "Vehicle channel"
+    ],
+    "mission_tasks": [
+      "Raid", "Hasty attack", "Deliberate attack", "Ambush", "Defend a position", "Checkpoint", "Route security",
+      "Area reconnaissance", "Route reconnaissance", "Observation post", "Casualty evacuation", "Resupply"
+    ],
+    "element_sizes": ["4 to 6 players", "7 to 10 players", "11 to 16 players"],
+    "session_lengths": ["45 minutes", "60 minutes", "90 minutes"]
+  },
+  "types": [
+    {
+      "id": "tg",
+      "label": "Training Guide",
+      "group": "Doctrine",
+      "template": "templates/tg.md",
+      "examples": ["examples/EXCO TG 1 Reporting Contact.md"],
+      "parts": [
+        { "id": "title", "question": "What is the guide called?", "help": "The subject alone, for example Reporting Contact. The words Training Guide are added for you.", "kind": "line" },
+        { "id": "subtitle", "question": "What does the guide cover, in one line?", "help": "Printed under the title on the cover, for example: Spot, Call, Describe and Confirm.", "kind": "line" },
+        { "id": "subject", "question": "What does the guide train, in a few words?", "help": "Lower case, since it sits inside a sentence, for example: reporting contact.", "kind": "line" },
+        { "id": "source", "question": "Which source is this guide adapted from?", "help": "Pick the main published source, or type its short name, for example ATP 3-21.8.", "kind": "pick", "list": "sources" },
+        { "id": "source_title", "question": "What is the full title of that source?", "help": "For example, ATP 3-21.8 is Infantry Platoon and Squad.", "kind": "line" },
+        { "id": "intro", "question": "What does this guide teach, and where does it come from?", "help": "Two or three sentences that open the chapter: what the guide covers and why it matters in a session.", "kind": "text", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Chapter 1 - Reporting Contact" } },
+        { "id": "fundamentals", "question": "What are the basic facts a member must know first?", "help": "One fact per paragraph. Start with what the skill is for, then the rules that always hold.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Section I - Fundamentals" } },
+        { "id": "steps_title", "question": "What is the main part of the guide called?", "help": "A short section name, for example The Contact Report.", "kind": "line", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Section II - The Contact Report" } },
+        { "id": "steps", "question": "List the steps or rules, one per paragraph.", "help": "In the order members do them. Keep each one short enough to say over the radio.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Section II - The Contact Report" } },
+        { "id": "game", "question": "What changes when you do this in the game?", "help": "Name the in-game tools, limits and habits that matter. If nothing changes, say so in one paragraph.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Section III - In-Game Adaptation" } },
+        { "id": "walkthrough", "question": "How does a trainer walk members through it first?", "help": "A slow run with no opposition. Say what the trainer shows and what members call out.", "kind": "line", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Section IV - Trainer Notes" } },
+        { "id": "practice", "question": "What does the practice run look like?", "help": "A light run in which members use the skill once for each event.", "kind": "line" },
+        { "id": "evaluation", "question": "How is the final evaluated run scored?", "help": "Name what the scorer watches, for example how fast and how complete the report is.", "kind": "line" },
+        { "id": "source_notes", "question": "Which sources did you use, and for what?", "help": "One source per paragraph: its name, the chapter or page, and what it gave this guide.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO TG 1 Reporting Contact.md", "heading": "Source Basis" } }
+      ]
+    },
+    {
+      "id": "qg",
+      "label": "Qualification Guide",
+      "group": "Doctrine",
+      "template": "templates/qg.md",
+      "examples": ["examples/EXCO QG 1 Vehicle Driver Qualification.md"],
+      "parts": [
+        { "id": "title", "question": "What is the qualification called?", "help": "The role or seat, for example Vehicle Driver. The words Qualification Guide are added for you.", "kind": "line" },
+        { "id": "subtitle", "question": "What does the guide cover, in one line?", "help": "Printed under the title on the cover, for example: Duties, Standards and Practice for the Driver Seat.", "kind": "line" },
+        { "id": "role", "question": "Which role does this guide qualify?", "help": "Pick the role, or type your own.", "kind": "pick", "list": "roles" },
+        { "id": "source", "question": "Which source is this guide adapted from?", "help": "Pick the main published source, or type its short name, for example ATP 3-21.8.", "kind": "pick", "list": "sources" },
+        { "id": "source_title", "question": "What is the full title of that source?", "help": "For example, ATP 3-21.8 is Infantry Platoon and Squad.", "kind": "line" },
+        { "id": "intro", "question": "What does this guide qualify, and where does it come from?", "help": "Two or three sentences that open the chapter: the role, the source of its duties and the vehicles or equipment it covers.", "kind": "text", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Chapter 1 - Vehicle Driver Qualification" } },
+        { "id": "role_text", "question": "What is the role responsible for, and what standard must a member meet?", "help": "One paragraph for the job and one for the standard a qualified member meets.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section I - Role of the Driver" } },
+        { "id": "duties", "question": "What must a qualified member do?", "help": "One duty per paragraph, each starting with a verb.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section II - Core Duties" } },
+        { "id": "skills_title", "question": "What is the main skill area called?", "help": "A short section name, for example Driving Under Fire.", "kind": "line", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section III - Driving Under Fire" } },
+        { "id": "skills", "question": "What are the key skills or commands in that area?", "help": "One per paragraph. For a command, give its parts in the order they are spoken.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section III - Driving Under Fire" } },
+        { "id": "game", "question": "What changes when you do this in the game?", "help": "Name the in-game habits that build the standard. If nothing changes, say so in one paragraph.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section IV - In-Game Adaptation" } },
+        { "id": "standards", "question": "How does a member qualify?", "help": "Say what is scored and what passes, in things an observer can see.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section V - Qualification Standards" } },
+        { "id": "walkthrough", "question": "How does a trainer walk members through it first?", "help": "Calm and untimed, for example on an empty training map.", "kind": "line", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Section VI - Trainer Notes" } },
+        { "id": "practice", "question": "What does the practice run look like?", "help": "A run with a leader giving commands and a few simple events.", "kind": "line" },
+        { "id": "evaluation", "question": "How is the final qualification run scored?", "help": "Name what the scorer watches, for example answers to commands and safe driving.", "kind": "line" },
+        { "id": "source_notes", "question": "Which sources did you use, and for what?", "help": "One source per paragraph: its name, the chapter or page, and what it gave this guide.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO QG 1 Vehicle Driver Qualification.md", "heading": "Source Basis" } }
+      ]
+    },
+    {
+      "id": "sop",
+      "label": "Standard Operating Procedure",
+      "group": "Doctrine",
+      "template": "templates/sop.md",
+      "examples": ["examples/EXCO Mission Day Standard Operating Procedure.md"],
+      "parts": [
+        { "id": "title", "question": "What is the procedure for?", "help": "The element or task, for example Mission Day. The words Standard Operating Procedure Memorandum for Record are added for you.", "kind": "line" },
+        { "id": "source", "question": "Which source is this procedure adapted from?", "help": "Pick the main published source, or type its short name, for example FM 6-0.", "kind": "pick", "list": "sources" },
+        { "id": "source_title", "question": "What is the full title of that source?", "help": "For example, FM 6-0 is Commander and Staff Organization and Operations.", "kind": "line" },
+        { "id": "purpose", "question": "What does this procedure set out to do?", "help": "One paragraph: what the memorandum gives leaders and members, and what it covers.", "kind": "text", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "1. Purpose" } },
+        { "id": "scope", "question": "Who does it apply to, and what takes precedence over it?", "help": "Say it is an unofficial game publication, who follows it, and that more specific orders win.", "kind": "text", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "2. Scope And Status" } },
+        { "id": "lead_role", "question": "Which role owns this procedure?", "help": "The leader who runs it and checks that it is followed.", "kind": "pick", "list": "roles" },
+        { "id": "lead_duties", "question": "What does that role do?", "help": "One duty per paragraph: what the role decides and what it checks.", "kind": "paragraphs", "number": "none", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "3.1 Platoon Leader" } },
+        { "id": "member_duties", "question": "What does every member do?", "help": "One duty per paragraph, written so any member can do it without being told.", "kind": "paragraphs", "number": "none", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "3.2 All members" } },
+        { "id": "procedures", "question": "List the standing procedures in order, one per paragraph.", "help": "The steps members follow every time, in the order they happen.", "kind": "paragraphs", "number": "list", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "4. Standing Procedures" } },
+        { "id": "reports", "question": "Which reports and calls does the procedure require?", "help": "Name each report, who makes it and on which channel.", "kind": "text", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "5. Reports And Communications" } },
+        { "id": "training", "question": "Which guides train these procedures?", "help": "Name each training or qualification guide and the part of this procedure it supports.", "kind": "text", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "6. Training References" } },
+        { "id": "source_notes", "question": "Which documents did you use, and for what?", "help": "Name the documents this memorandum draws on and what was kept or left out.", "kind": "text", "example": { "file": "examples/EXCO Mission Day Standard Operating Procedure.md", "heading": "Appendix A - References and Source Chain" } }
+      ]
+    },
+    {
+      "id": "drill",
+      "label": "Battle Drill",
+      "group": "Doctrine",
+      "template": "templates/drill.md",
+      "examples": ["examples/EXCO Drill 1 React to Direct Fire Contact.md"],
+      "parts": [
+        { "id": "title", "question": "Which drill is this guide for?", "help": "Pick the drill, or type its name. Check the name against the published source you use.", "kind": "pick", "list": "battle_drills" },
+        { "id": "source", "question": "Which source is this drill adapted from?", "help": "Pick the main published source, or type its short name, for example ATP 3-21.8.", "kind": "pick", "list": "sources" },
+        { "id": "source_title", "question": "What is the full title of that source?", "help": "For example, TC 3-21.76 is the Ranger Handbook.", "kind": "line" },
+        { "id": "purpose", "question": "What does this guide help trainers teach?", "help": "One paragraph: the plan the guide gives trainers and what it turns the drill into for the game.", "kind": "text", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Preface" } },
+        { "id": "source_basis", "question": "Which published task is this drill taken from?", "help": "Name the source, its chapter or task and the pages, so a reader can check them.", "kind": "text" },
+        { "id": "audience", "question": "Who is the guide for, and what should they already know?", "help": "Name the leaders and members, and the skills they need before the drill.", "kind": "text", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Introduction" } },
+        { "id": "task", "question": "What is the task, in one sentence?", "help": "Start with a verb and end with a full stop, for example: Train the squad to react to direct fire.", "kind": "line" },
+        { "id": "cue", "question": "What starts the drill?", "help": "The event that makes the squad begin. End with a full stop, for example: The squad comes under direct fire.", "kind": "line" },
+        { "id": "standard", "question": "What must the squad do to meet the standard?", "help": "What an observer can see: who does what, in what order, with what result.", "kind": "text" },
+        { "id": "end_state", "question": "What must be true when the drill ends?", "help": "End with a full stop. Say what the squad has done and what is under control.", "kind": "line" },
+        { "id": "leader", "question": "Who owns the decision?", "help": "The one leader who decides and controls the drill, usually the Squad Leader.", "kind": "pick", "list": "roles" },
+        { "id": "critical_failure", "question": "What counts as a critical failure?", "help": "Finish the sentence: A critical control failure is... Name one action that breaks the drill. End with a full stop.", "kind": "line" },
+        { "id": "immediate", "question": "What do the teams do straight away?", "help": "One action per paragraph, for the team in contact and the team that is not.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Section I - Immediate Action" } },
+        { "id": "control", "question": "How does the leader locate and control the fight?", "help": "One action per paragraph: marking the enemy, controlling fire and checking each team.", "kind": "paragraphs", "number": "tg" },
+        { "id": "decide", "question": "What does the leader assess, decide and report?", "help": "One thing per paragraph: what to assess, the choices open to the leader and the closing report.", "kind": "paragraphs", "number": "tg" },
+        { "id": "quickref", "question": "What is the drill in six lines or fewer?", "help": "One line per paragraph, for example: Cue. Enemy fire begins.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Appendix A - Quick Reference" } },
+        { "id": "checklist", "question": "What should an observer check?", "help": "One observable standard per paragraph, so the observer can mark it P (proficient) or R (retrain).", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Appendix B - Observer-Controller Checklist" } },
+        { "id": "source_notes", "question": "Which sources did you use, and for what?", "help": "One source per paragraph: its name, the pages and what it gave this guide.", "kind": "paragraphs", "number": "tg", "example": { "file": "examples/EXCO Drill 1 React to Direct Fire Contact.md", "heading": "Source Basis" } }
+      ]
+    },
+    {
+      "id": "mfr",
+      "label": "Memorandum for Record",
+      "group": "Memo",
+      "template": "templates/mfr.md",
+      "examples": ["examples/EXCO New Member Mentors Memorandum for Record.md"],
+      "parts": [
+        { "id": "title", "question": "What is the memo about?", "help": "A short subject. It follows the unit name in the subject line, for example New Member Mentors.", "kind": "line" },
+        { "id": "source", "question": "Which source is this memo informed by?", "help": "Pick the main published source, or type its short name, for example AR 25-50.", "kind": "pick", "list": "sources" },
+        { "id": "source_title", "question": "What is the full title of that source?", "help": "For example, AR 25-50 is Preparing and Managing Correspondence.", "kind": "line" },
+        { "id": "purpose", "question": "What is the purpose of the memo?", "help": "One paragraph: what the memo sets up or decides.", "kind": "text", "example": { "file": "examples/EXCO New Member Mentors Memorandum for Record.md", "heading": "1. Purpose" } },
+        { "id": "scope", "question": "Who does it apply to, and how far does it go?", "help": "Say it is an unofficial game publication and who follows it, and what wins if it conflicts with another order.", "kind": "text", "example": { "file": "examples/EXCO New Member Mentors Memorandum for Record.md", "heading": "2. Scope And Status" } },
+        { "id": "topic_title", "question": "What is the main paragraph called?", "help": "Capitalize every word, as in How Mentoring Works.", "kind": "line", "example": { "file": "examples/EXCO New Member Mentors Memorandum for Record.md", "heading": "3. How Mentoring Works" } },
+        { "id": "topic", "question": "What does the memo say about it?", "help": "The core of the memo in plain sentences, with the decision or rule first.", "kind": "text" },
+        { "id": "points", "question": "Are there more points to add, one per paragraph?", "help": "Leave this empty if the main paragraph says everything.", "kind": "paragraphs", "number": "none", "optional": true },
+        { "id": "contact", "question": "Who answers questions about it?", "help": "Pick the role members should ask.", "kind": "pick", "list": "roles", "example": { "file": "examples/EXCO New Member Mentors Memorandum for Record.md", "heading": "4. Point Of Contact" } },
+        { "id": "signature", "question": "Who signs it?", "help": "Write NAME | RANK, UNIT | Title, or leave this empty for no signature block.", "kind": "line", "optional": true },
+        { "id": "source_notes", "question": "Which documents did you use, and for what?", "help": "Name the documents the memo is based on and what each one supports.", "kind": "text", "example": { "file": "examples/EXCO New Member Mentors Memorandum for Record.md", "heading": "Appendix A - References and Source Chain" } }
+      ]
+    },
+    {
+      "id": "opord",
+      "label": "Operation Order",
+      "group": "S3",
+      "template": "templates/opord.md",
+      "examples": ["examples/EXCO OPORD Farm Compound Raid.md"],
+      "parts": [
+        { "id": "title", "question": "What is the operation called?", "help": "The operation or mission name.", "kind": "line" },
+        { "id": "issuer", "question": "Who issues the order?", "help": "The leader giving the order. The unit that carries it out is the next question.", "kind": "pick", "list": "roles" },
+        { "id": "executor", "question": "Which unit carries out the mission?", "help": "For example: 1st Squad, or the whole platoon.", "kind": "line" },
+        { "id": "task_type", "question": "What kind of mission is it?", "help": "Pick one main task. Anything else in the session supports it.", "kind": "pick", "list": "mission_tasks" },
+        { "id": "roster", "question": "How many players are on the mission?", "help": "The plan scales to the players present. Say further down what the force can't do at this size.", "kind": "pick", "list": "element_sizes" },
+        { "id": "enemy", "question": "What do you know about the enemy?", "help": "What is known and what is only expected. The game master decides exact enemy numbers and places, so write only what players are told.", "kind": "text", "example": { "file": "examples/EXCO OPORD Farm Compound Raid.md", "heading": "1. Situation" } },
+        { "id": "friendly", "question": "Which friendly forces matter to this mission?", "help": "The higher unit's mission, neighbours, and anything attached or taken away.", "kind": "text" },
+        { "id": "terrain", "question": "What are the ground, weather and light like?", "help": "The map area, key terrain, approaches, time of day and any limits of the server settings.", "kind": "text" },
+        { "id": "mission", "question": "What is the mission?", "help": "Who does what, where, when and why. The task first, then the purpose.", "kind": "text", "example": { "file": "examples/EXCO OPORD Farm Compound Raid.md", "heading": "2. Mission" } },
+        { "id": "intent", "question": "What is the leader's intent?", "help": "The purpose, the key tasks and the end state, in a few sentences.", "kind": "text" },
+        { "id": "phases", "question": "List the phases of the plan in order.", "help": "One phase per paragraph, for example move out, actions on the objective and return.", "kind": "paragraphs", "number": "list", "example": { "file": "examples/EXCO OPORD Farm Compound Raid.md", "heading": "3. Execution" } },
+        { "id": "tasks", "question": "What does each unit under you do?", "help": "One unit per paragraph, with its task and purpose.", "kind": "paragraphs", "number": "list" },
+        { "id": "coordinating", "question": "What must everyone follow?", "help": "Times, rules of engagement, rally points, actions on contact and the plan for vehicle loss and many casualties.", "kind": "text" },
+        { "id": "logistics", "question": "What supplies and vehicles does the mission need?", "help": "Ammunition, resupply, vehicles and where each one is drawn.", "kind": "text" },
+        { "id": "medical", "question": "How are casualties handled?", "help": "Who the medics are, where casualties are collected and how they are moved. Say so if there is no spare evacuation capability.", "kind": "text", "example": { "file": "examples/EXCO OPORD Farm Compound Raid.md", "heading": "4. Sustainment" } },
+        { "id": "gaps", "question": "What can the force not do at this size?", "help": "Name each missing function, for example no reserve or only one approach covered.", "kind": "text" },
+        { "id": "command", "question": "Where is the leader, and who takes over?", "help": "The leader's place in the formation and the order of succession.", "kind": "text" },
+        { "id": "signal", "question": "Which signals and code words are in use?", "help": "Code words, smoke colours and other signals, and what each one means.", "kind": "text" },
+        { "id": "net", "question": "Which channel does the leader use?", "help": "Pick the channel from the unit's communications plan, or type another.", "kind": "pick", "list": "nets" }
+      ]
+    },
+    {
+      "id": "warno",
+      "label": "Warning Order",
+      "group": "S3",
+      "template": "templates/warno.md",
+      "examples": ["examples/EXCO WARNO Farm Compound Raid.md"],
+      "parts": [
+        { "id": "title", "question": "What is the operation called?", "help": "The operation or mission name.", "kind": "line" },
+        { "id": "issuer", "question": "Who issues the warning order?", "help": "The leader giving it.", "kind": "pick", "list": "roles" },
+        { "id": "executor", "question": "Which unit carries out the mission?", "help": "For example: 1st Squad, or the whole platoon.", "kind": "line" },
+        { "id": "roster", "question": "How many players are expected?", "help": "The plan scales to the players present.", "kind": "pick", "list": "element_sizes" },
+        { "id": "situation", "question": "What is the situation, in a few sentences?", "help": "What members need to know now about the enemy, the ground and friendly forces. The operation order has the detail.", "kind": "text" },
+        { "id": "mission", "question": "What is the mission so far?", "help": "A first version of the task and purpose. The operation order may sharpen it.", "kind": "text" },
+        { "id": "prepare", "question": "What must every member do to prepare?", "help": "One instruction per paragraph, for example update the game, bring a headset, study the map.", "kind": "paragraphs", "number": "list", "example": { "file": "examples/EXCO WARNO Farm Compound Raid.md", "heading": "3. General Instructions" } },
+        { "id": "timeline", "question": "List the key times in order, one per paragraph.", "help": "The real-world time and, where it matters, the in-game time for each step up to the debrief.", "kind": "paragraphs", "number": "list", "example": { "file": "examples/EXCO WARNO Farm Compound Raid.md", "heading": "4. Timeline" } },
+        { "id": "next_order", "question": "When is the operation order issued, and what is still to be decided?", "help": "The time of the operation order and the open decisions that must be settled first.", "kind": "text" }
+      ]
+    },
+    {
+      "id": "storyboard",
+      "label": "Storyboard",
+      "group": "S3",
+      "template": "templates/storyboard.md",
+      "examples": ["examples/EXCO Storyboard Bridge Checkpoint.md"],
+      "parts": [
+        { "id": "title", "question": "What is the mission called?", "help": "The working name of the mission.", "kind": "line" },
+        { "id": "task_type", "question": "What kind of mission is it?", "help": "Pick one main task. Anything else in the session supports it.", "kind": "pick", "list": "mission_tasks" },
+        { "id": "session", "question": "How long is the session?", "help": "The whole session should fit in 45 to 90 minutes.", "kind": "pick", "list": "session_lengths" },
+        { "id": "roster", "question": "How many players are expected?", "help": "The plan scales to the players present.", "kind": "pick", "list": "element_sizes" },
+        { "id": "concept", "question": "What is the idea of the mission, and why do it?", "help": "Two or three sentences: the task, the purpose and how the players do it.", "kind": "text", "example": { "file": "examples/EXCO Storyboard Bridge Checkpoint.md", "heading": "1. Concept And Purpose" } },
+        { "id": "organization", "question": "How is the force split up?", "help": "For example a checkpoint team, a security team and a quick reaction team, with the number in each.", "kind": "text" },
+        { "id": "gaps", "question": "What can the force not do at this size?", "help": "Name each missing function, for example no spare medic or only one approach watched.", "kind": "text" },
+        { "id": "timeline", "question": "List each phase and its minutes, one per paragraph.", "help": "The minutes of all phases should add up to the session length.", "kind": "paragraphs", "number": "list", "example": { "file": "examples/EXCO Storyboard Bridge Checkpoint.md", "heading": "3. Timeline" } },
+        { "id": "success_full", "question": "What counts as full success?", "help": "One sentence a player could check.", "kind": "line" },
+        { "id": "success_partial", "question": "What counts as partial success?", "help": "One sentence a player could check.", "kind": "line" },
+        { "id": "success_failed", "question": "What counts as not successful?", "help": "One sentence. Say what changes for the next mission.", "kind": "line" },
+        { "id": "risks", "question": "What are the main planning risks?", "help": "One risk per paragraph.", "kind": "paragraphs", "number": "none" },
+        { "id": "decisions", "question": "What do the planners or the game master still have to decide?", "help": "One decision per paragraph, for example enemy behaviour, triggers, timings and limits of the ground.", "kind": "paragraphs", "number": "list" },
+        { "id": "next_decision", "question": "Which decision comes first before an operation order can be issued?", "help": "One sentence naming the single decision that unblocks the rest.", "kind": "line" }
+      ]
+    }
+  ]
+}

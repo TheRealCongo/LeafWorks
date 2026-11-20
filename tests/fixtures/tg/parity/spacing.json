@@ -1,0 +1,10 @@
+{"meta": {"title": "Spacing", "cover_title": "SPACING", "cover_subtitle": "Blank lines", "authority": "Blank lines of every kind.", "date": "15 October 2026"},
+ "blocks": [
+ ["part", ["CHAPTER 1", "Spacing", "Spacing"]],
+ ["para", "Three blank lines came before this deck."],
+ ["para", "1-1. **Whitespace lines.** The line above holds only spaces, and the one below a tab."],
+ ["para", "1-2. **Trailing spaces.** This line ends with spaces."],
+ ["bullet", [1, "Bullet one."]],
+ ["bullet", [1, "Bullet two."]],
+ ["para", "1-3. **Two blank lines** came before this paragraph, and three follow it."]
+]}

@@ -1,0 +1,143 @@
+/*
+ * OPORD: the Pages view and the PDF for operation orders. Paper in black ink, with a classification-style
+ * banner line at the top and bottom of every page (the front matter's `banner`: generatedCss in
+ * src/shared/styles/sheets.ts writes the text, and nothing is drawn without one) and indents for the typed
+ * sub-paragraph levels: a bullet is "a." and an indented bullet is "(1)", both typed by the author.
+ *
+ * The five paragraphs are ## bands that carry their own numbers ("1. Situation"). A document that opens with a
+ * band gets that band as its title block. Letter, 72 pt margins.
+ */
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Regular.ttf'); font-weight: 400; font-style: normal; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-Italic.ttf'); font-weight: 400; font-style: italic; }
+@font-face { font-family: 'Guide Sans'; src: url('press-res://fonts/LiberationSans-BoldItalic.ttf'); font-weight: 700; font-style: italic; }
+@font-face { font-family: 'Guide Narrow'; src: url('press-res://fonts/LiberationSansNarrow-Bold.ttf'); font-weight: 700; font-style: normal; }
+@font-face { font-family: 'Guide Mono'; src: url('press-res://fonts/LiberationMono-Regular.ttf'); font-weight: 400; font-style: normal; }
+
+.doc {
+  --ink: #000000;
+  --line: #808080;
+  --caption: #404040;
+  --link: #1f4e9c;
+}
+
+@page {
+  size: 612pt 792pt;
+  margin: 72pt;
+  /* The footer rule: 0.5 at 40 from the bottom, across the text block. */
+  background: linear-gradient(#808080, #808080) no-repeat 72pt calc(100% - 40.25pt) / 468pt 0.5pt;
+  @top-center {
+    vertical-align: top;
+    padding-top: 36pt;
+    font: 700 9pt/10pt 'Guide Narrow', sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: center;
+    white-space: pre;
+    color: #000000;
+  }
+  @bottom-left {
+    content: none;
+    width: 38%;
+    vertical-align: bottom;
+    padding-bottom: 25.5pt;
+    font: 700 7.5pt/7.5pt 'Guide Narrow', sans-serif;
+    letter-spacing: 0.75pt;
+    text-transform: uppercase;
+    white-space: pre;
+    color: #404040;
+  }
+  @bottom-center {
+    width: 24%;
+    vertical-align: bottom;
+    padding-bottom: 8pt;
+    font: 700 9pt/10pt 'Guide Narrow', sans-serif;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    text-align: center;
+    white-space: pre;
+    color: #000000;
+  }
+  @bottom-right {
+    content: counter(page);
+    width: 38%;
+    vertical-align: bottom;
+    padding-bottom: 25.5pt;
+    font: 400 8.5pt/8.5pt 'Guide Mono', monospace;
+    color: #000000;
+    text-align: right;
+  }
+}
+
+.doc {
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font: 400 11pt/14.5pt 'Guide Sans', Arial, sans-serif;
+  color: #000000;
+  text-align: left;
+  hyphens: manual;
+  font-kerning: normal;
+}
+.doc p, .doc h1, .doc h2, .doc h3, .doc ul, .doc figure, .doc aside { margin: 0; padding: 0; }
+.doc strong { font-weight: 700; }
+.doc em { font-style: italic; }
+.doc a { color: var(--link); text-decoration: none; }
+.doc a.ref { color: inherit; }
+
+/* ---------------------------------------------------------------- body */
+.doc p.para { margin-bottom: 7pt; orphans: 2; widows: 2; }
+.doc p.para.lead-in { break-after: avoid; }
+.doc p.deck { margin: 0 0 8pt; }
+.doc h3.subhead { font-weight: 700; margin: 8pt 0 4pt; break-after: avoid; }
+.doc aside.note { margin: 0 18pt 8pt; font-style: italic; color: var(--caption); }
+
+/* Typed sub-paragraphs. A level-1 bullet is "a.", a level-2 bullet is "(1)": no bullet sign, an indent for each. */
+.doc ul.bullets { list-style: none; margin: 0 0 6pt; }
+.doc ul.bullets li { position: relative; margin-bottom: 3pt; padding-left: 18pt; }
+.doc ul.bullets li.l2 { padding-left: 40pt; margin-bottom: 2pt; }
+.doc ul.bullets li:last-child { margin-bottom: 0; }
+
+/* ---------------------------------------------------------------- bands */
+.doc .band {
+  margin: 12pt 0 5pt;
+  font: 700 11.5pt/15pt 'Guide Sans', Arial, sans-serif;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ink);
+  text-align: left;
+  break-after: avoid;
+  break-inside: avoid;
+}
+/* The title block: a document that opens with a band. The first page only: later pages are split from it. */
+.doc:not([data-split-from]) > .band:first-child,
+.doc:not([data-split-from]) > .keep:first-child > .band:first-child {
+  margin: 0 0 12pt;
+  padding-bottom: 5pt;
+  border-bottom: 1.5pt solid var(--ink);
+  font: 700 20pt/24pt 'Guide Narrow', sans-serif;
+  letter-spacing: 0.05em;
+}
+.doc .part-header { display: none; }
+.doc section.front h1 { margin: 12pt 0 5pt; font: 700 11.5pt/15pt 'Guide Sans', Arial, sans-serif; text-transform: uppercase; }
+.doc .band .part-id::after { content: ' -'; }
+
+/* ---------------------------------------------------------------- tables */
+.doc figure.table { margin: 0; }
+.doc figure.table.fits { break-inside: avoid; }
+.doc figure.table table { width: 100%; border-collapse: collapse; table-layout: fixed; margin: 4pt 0 6pt; }
+.doc figure.table th,
+.doc figure.table td { padding: 3.5pt 4pt 3.5pt 5pt; vertical-align: middle; text-align: left; overflow-wrap: anywhere; border: 0.75pt solid var(--line); }
+.doc figure.table th { font: 700 8.6pt/10pt 'Guide Narrow', sans-serif; text-transform: uppercase; background: #e6e6e6; }
+.doc figure.table td { font-size: 9.5pt; line-height: 11.5pt; }
+.doc figure.table thead { display: table-header-group; }
+.doc figure.table tr { break-inside: avoid; }
+.doc figure.table figcaption { font: italic 400 8.5pt/10.5pt 'Guide Sans', sans-serif; color: var(--caption); text-align: center; margin-bottom: 10pt; }
+
+/* ---------------------------------------------------------------- figures */
+.doc figure.figure { text-align: center; break-inside: avoid; }
+.doc figure.figure img { display: block; width: var(--w, 100%); margin: 0 auto; }
+.doc figure.figure figcaption { font-size: 9pt; line-height: 11pt; color: var(--caption); text-align: center; margin: 6pt 0 8pt; }
+
+/* ---------------------------------------------------------------- breaks */
+.doc .keep { break-inside: avoid; }
+.doc .pagebreak { break-after: page; height: 0; }

@@ -1,0 +1,12 @@
+node_modules/
+out/
+dist/
+__pycache__/
+*.pyc
+.venv/
+test-results/
+playwright-report/
+# pdf.js data files, copied from node_modules at build time (electron.vite.config.ts)
+resources/pdfjs/
+resources/mcp/
+release/

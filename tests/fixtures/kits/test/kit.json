@@ -1,0 +1,100 @@
+{
+  "id": "test",
+  "unit": {
+    "name": "Test Unit",
+    "short": "TU"
+  },
+  "lists": {
+    "roles": [
+      "Squad Leader",
+      "Team Leader",
+      "Rifleman"
+    ]
+  },
+  "types": [
+    {
+      "id": "guide",
+      "label": "Test guide",
+      "group": "Doctrine",
+      "template": "templates/guide.md",
+      "examples": [
+        "examples/Finished guide.md",
+        "examples/Another guide.md"
+      ],
+      "parts": [
+        {
+          "id": "title",
+          "question": "What is the guide called?",
+          "help": "One line. This becomes the title of the document.",
+          "kind": "line"
+        },
+        {
+          "id": "purpose",
+          "question": "What does this guide teach, and to whom?",
+          "help": "One or more paragraphs.",
+          "kind": "text",
+          "example": {
+            "file": "examples/Finished guide.md",
+            "heading": "Purpose"
+          }
+        },
+        {
+          "id": "steps",
+          "question": "List the steps, one per paragraph.",
+          "help": "Each step becomes its own numbered paragraph.",
+          "kind": "paragraphs",
+          "number": "tg",
+          "example": {
+            "file": "examples/Finished guide.md",
+            "heading": "Steps"
+          }
+        },
+        {
+          "id": "lead",
+          "question": "Who leads it?",
+          "kind": "pick",
+          "list": "roles"
+        },
+        {
+          "id": "remark",
+          "question": "Anything else to add?",
+          "help": "Leave this empty to leave the line out.",
+          "kind": "line",
+          "optional": true
+        }
+      ]
+    },
+    {
+      "id": "memo",
+      "label": "Test memo",
+      "group": "Memo",
+      "template": "templates/memo.md",
+      "parts": [
+        {
+          "id": "subject",
+          "question": "What is the memo about?",
+          "kind": "line"
+        },
+        {
+          "id": "points",
+          "question": "What are the points, one per line?",
+          "kind": "paragraphs",
+          "number": "list"
+        },
+        {
+          "id": "closing",
+          "question": "Closing paragraphs",
+          "kind": "paragraphs",
+          "number": "none",
+          "optional": true
+        },
+        {
+          "id": "reply",
+          "question": "Reply by when?",
+          "kind": "line",
+          "optional": true
+        }
+      ]
+    }
+  ]
+}
