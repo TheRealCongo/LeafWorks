@@ -57,7 +57,7 @@ test('a copy is written within moments of the last edit, and again over the last
   const name = copies(userData)[0]
   await expect.poll(() => readFileSync(join(recoveryDir(userData), name), 'utf8')).toContain('First words.')
   expect(session(userData).documents).toHaveLength(1)
-  expect(session(userData).documents[0]).toMatchObject({ path, name: 'CutWorks User Guide.md' })
+  expect(session(userData).documents[0]).toMatchObject({ path, name: 'ClipWorks User Guide.md' })
 
   await page.keyboard.type(' More words.')
   await expect.poll(() => readFileSync(join(recoveryDir(userData), name), 'utf8'), { timeout: 10_000 }).toContain('First words. More words.')
@@ -117,7 +117,7 @@ test('after a forced kill the next start offers the text on the first screen; Op
   await expect(page.locator('#page-root > .page:not([hidden])')).toHaveAttribute('data-page', 'library')
   const item = page.locator('[data-recovery-item]')
   await expect(item).toHaveCount(1)
-  await expect(item).toContainText('CutWorks User Guide.md')
+  await expect(item).toContainText('ClipWorks User Guide.md')
   await expect(item).toContainText(path)
   await expect(item.locator('.when')).toHaveText(/\d/)
 

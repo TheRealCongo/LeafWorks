@@ -370,11 +370,11 @@ test('a real document opens: the Studio user guide (46 pages, pictures) draws, s
   page.on('console', (m) => {
     if (m.type() === 'error') errors.push(m.text())
   })
-  const path = copyPdf(GUIDE_PDF, 'CutWorks User Guide.pdf')
+  const path = copyPdf(GUIDE_PDF, 'ClipWorks User Guide.pdf')
   await stubOpenDialog(app, [path])
   await page.locator('[data-file-action="open"]').click()
   await expect.poll(() => currentPage(page)).toBe('pdf')
-  await drawn(page, 'CutWorks User Guide.pdf')
+  await drawn(page, 'ClipWorks User Guide.pdf')
   expect(await pdfState(page)).toMatchObject({ pages: 46, page: 1, dirty: false, locked: null, noText: [] })
   await expect(page.locator('.page[data-page-number="1"] .textLayer')).toContainText('BIFROST STUDIO')
   await expect(page.locator('[data-thumb]')).toHaveCount(46)

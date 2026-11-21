@@ -208,12 +208,12 @@ test('package packs the guide and its figures into a .leafworks (exit 0), lists 
   expect(ok.stdout).toContain(`Wrote ${out} (10 files, 8 figures).`)
   const zip = unzipSync(new Uint8Array(readFileSync(out)))
   expect(Object.keys(zip).sort()).toEqual([
-    'CutWorks User Guide.md',
+    'ClipWorks User Guide.md',
     ...['audio', 'color', 'cut', 'deliver', 'edit', 'graphics', 'media', 'photo'].map((n) => `figures/page-${n}.png`),
     'press-package.json'
   ])
-  expect(Buffer.from(zip['CutWorks User Guide.md']).equals(readFileSync(doc))).toBe(true)
-  expect(JSON.parse(strFromU8(zip['press-package.json']))).toMatchObject({ format: 'press-package', version: 1, document: 'CutWorks User Guide.md', createdBy: 'Command line' })
+  expect(Buffer.from(zip['ClipWorks User Guide.md']).equals(readFileSync(doc))).toBe(true)
+  expect(JSON.parse(strFromU8(zip['press-package.json']))).toMatchObject({ format: 'press-package', version: 1, document: 'ClipWorks User Guide.md', createdBy: 'Command line' })
 
   // A figure that is gone: the package is still written, it says which figure, and the exit code is 1.
   const lonely = join(tmpDir('press-cli-doc-'), 'lonely.md')

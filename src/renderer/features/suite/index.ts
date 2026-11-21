@@ -20,7 +20,7 @@ import { openPath } from '../open/openPath'
 
 const plain = (e: unknown): string => (e instanceof Error ? e.message : String(e)).replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
-const APP_NAMES = { planner: 'RoadWorks', studio: 'CutWorks' } as const
+const APP_NAMES = { planner: 'RoadWorks', studio: 'ClipWorks' } as const
 
 async function author(): Promise<string> {
   const member = await window.press.suite.member().catch(() => null)
@@ -67,7 +67,7 @@ async function insertPicture(p: Extract<Payload, { kind: 'figure' }>): Promise<v
     return
   }
   if (added.warning) notify('warn', added.warning)
-  const caption = p.caption.trim() || (p.from === 'planner' ? 'Frame from RoadWorks' : 'Still from CutWorks')
+  const caption = p.caption.trim() || (p.from === 'planner' ? 'Frame from RoadWorks' : 'Still from ClipWorks')
   // After the block the cursor is in; at the end when no cursor has been placed yet.
   const cursor = useDocs.getState().focused === id ? useDocs.getState().selected : null
   const r = apply(id, (doc) => insertFigure(doc, cursor ? { id: cursor } : 'end', 'after', { path: added.path, caption }))
@@ -95,12 +95,12 @@ export function needsHub(sources: FigureSource[]): string {
 async function updateFigures(): Promise<void> {
   const s = focusedSession()
   if (!s?.path) {
-    notify('info', 'Save the document first. Figures from RoadWorks and CutWorks are recorded beside the saved file.')
+    notify('info', 'Save the document first. Figures from RoadWorks and ClipWorks are recorded beside the saved file.')
     return
   }
   const sources = Object.values(await window.press.suite.figureSources(s.path))
   if (!sources.length) {
-    notify('info', 'No figure in this document came from RoadWorks or CutWorks.')
+    notify('info', 'No figure in this document came from RoadWorks or ClipWorks.')
     return
   }
   const fresh = await Promise.all(sources.map((src) => window.press.suite.requestRender(src).catch(() => null)))
@@ -111,7 +111,7 @@ async function updateFigures(): Promise<void> {
 
 /** Listens for payloads and registers the figures command. Run once at start, after the file commands. */
 export function installSuite(): void {
-  registerCommand({ id: 'figures.update', label: 'Update figures from RoadWorks and CutWorks', when: () => !!useDocs.getState().focused, run: updateFigures })
+  registerCommand({ id: 'figures.update', label: 'Update figures from RoadWorks and ClipWorks', when: () => !!useDocs.getState().focused, run: updateFigures })
   window.press.suite.onPayload((p) => void handlePayload(p))
   window.press.suite.onRefused((r) => notify('warn', `${r.file} in the inbox was left out: ${r.reason}`))
   void window.press.suite.ready().then((queued) => {

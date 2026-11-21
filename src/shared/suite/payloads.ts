@@ -29,7 +29,7 @@ function figureSource(raw: unknown, from: 'planner' | 'studio'): FigureSource | 
   if (!source) {
     return from === 'planner'
       ? "The figure's source isn't a RoadWorks frame (it needs a board and a frame)."
-      : "The figure's source isn't a CutWorks still (it needs a project and a timecode)."
+      : "The figure's source isn't a ClipWorks still (it needs a project and a timecode)."
   }
   if (source.app !== from) return `The figure says it is from ${from}, but its source is from ${source.app}.`
   return source

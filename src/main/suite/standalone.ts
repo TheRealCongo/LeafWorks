@@ -36,7 +36,7 @@ export interface StandaloneOptions {
 /** Each app's folder under %APPDATA% (its Electron userData), and so where its inbox would be. */
 export const APP_FOLDERS: Readonly<Record<'planner' | 'studio' | 'scribe' | 'press', string>> = {
   planner: 'RoadWorks',
-  studio: 'CutWorks',
+  studio: 'ClipWorks',
   scribe: 'VoxWorks',
   press: 'LeafWorks'
 }

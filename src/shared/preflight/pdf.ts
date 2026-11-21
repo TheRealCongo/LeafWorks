@@ -1,4 +1,4 @@
-// Checks on a finished PDF, from the text and shapes pdf.js reads out of it. Ported from CutWorks
+// Checks on a finished PDF, from the text and shapes pdf.js reads out of it. Ported from ClipWorks
 // docs/user-guide/tools/check_guide.py (8c67469), whose positions and sizes it keeps, so what the original passes,
 // this passes.
 //

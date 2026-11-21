@@ -5,7 +5,7 @@ briefings and minutes in the TG format (numbered paragraphs, chapters and append
 cover with contents), check them as you type, and export them to PDF. The PDF workbench reads, annotates, organizes,
 fills, signs and redacts PDFs.
 
-LeafWorks is one of the Works apps (with CutWorks, RoadWorks, VoxWorks and CapWorks). **BaseWorks** installs and
+LeafWorks is one of the Works apps (with ClipWorks, RoadWorks, VoxWorks and CapWorks). **BaseWorks** installs and
 updates them, but LeafWorks also runs on its own: download it, unzip it and start it.
 
 Guided forms build a document by asking questions. LeafWorks ships an **example kit** for a made-up unit, 1st Example

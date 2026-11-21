@@ -64,7 +64,7 @@ test('Edit: outline, insert after 2-4 (it renumbers), export, then one Ctrl+Z un
   // Export builds the PDF from what the window shows, and checks it.
   const ex = await callTool(e, 'export_pdf')
   expect(ex.isError, ex.text).toBe(false)
-  expect(ex.data.path).toBe(join(dirname(path), 'CutWorks User Guide.pdf'))
+  expect(ex.data.path).toBe(join(dirname(path), 'ClipWorks User Guide.pdf'))
   expect(existsSync(ex.data.path)).toBe(true)
   expect(statSync(ex.data.path).size).toBeGreaterThan(100_000)
   expect(ex.data.pages).toBeGreaterThan(40)

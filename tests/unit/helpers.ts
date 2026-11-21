@@ -8,7 +8,7 @@ import { normalizeInline, serializeInline } from '@shared/tg/inline'
 export const FIXTURES = join(__dirname, '../fixtures')
 export const TG = join(FIXTURES, 'tg')
 export const GUIDE_DIR = join(FIXTURES, 'studio-guide')
-export const GUIDE_PATH = join(GUIDE_DIR, 'CutWorks User Guide.md')
+export const GUIDE_PATH = join(GUIDE_DIR, 'ClipWorks User Guide.md')
 
 /** The file as a string, BOM and CR kept. */
 export function read(path: string): string {

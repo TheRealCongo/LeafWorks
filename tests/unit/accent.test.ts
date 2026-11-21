@@ -14,7 +14,7 @@ import {
 import { BUILTIN_THEMES } from '../../src/renderer/features/theme/themes'
 
 /**
- * CutWorks' own accent code, copied from src/core.js (Theme, as of this port) and run here against a stand-in
+ * ClipWorks' own accent code, copied from src/core.js (Theme, as of this port) and run here against a stand-in
  * document root, so Press's numbers are checked against the function they come from.
  */
 function studioTheme(): { apply(hue: number | 'white' | 'black'): void; vars: Record<string, string> } {
@@ -22,7 +22,7 @@ function studioTheme(): { apply(hue: number | 'white' | 'black'): void; vars: Re
   const document = { documentElement: { style: { setProperty: (k: string, v: string) => void (vars[k] = v) } } }
   const localStorage = { setItem: (_key: string, _value: string) => {} }
   const App = { emit: (_event: string) => {} }
-  /* ---- copied from CutWorks src/core.js ---- */
+  /* ---- copied from ClipWorks src/core.js ---- */
   const Theme = {
     presets: [32, 0, 120, 190, 225, 280],
     hsvToRgb(h: number, s: number, v: number) { const f = (n: number) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); }; return [f(5), f(3), f(1)].map(x => Math.round(x * 255)); },

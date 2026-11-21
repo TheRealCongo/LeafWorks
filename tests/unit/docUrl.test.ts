@@ -3,7 +3,7 @@ import { docUrl, parseDocUrl } from '@shared/docUrl'
 
 describe('press-doc URLs', () => {
   it('round-trips a Windows document path and a relative figure path', () => {
-    const doc = 'C:\\Users\\Me\\Docs\\CutWorks User Guide.md'
+    const doc = 'C:\\Users\\Me\\Docs\\ClipWorks User Guide.md'
     const url = docUrl(doc, 'figures/page media.png')
     expect(url.startsWith('press-doc://doc/')).toBe(true)
     expect(parseDocUrl(url)).toEqual({ docPath: doc, rel: 'figures/page media.png' })

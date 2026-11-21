@@ -143,7 +143,7 @@ describe('the files a document refers to', () => {
   })
 
   it('puts back every fixture document exactly as it was read (CRLF, BOM, no final newline and all)', () => {
-    const files = [...readdirSync(TG).filter((f) => f.endsWith('.md')).map((f) => path.join(TG, f)), path.join(GUIDE_DIR, 'CutWorks User Guide.md')]
+    const files = [...readdirSync(TG).filter((f) => f.endsWith('.md')).map((f) => path.join(TG, f)), path.join(GUIDE_DIR, 'ClipWorks User Guide.md')]
     expect(files.length).toBeGreaterThan(10)
     for (const f of files) {
       const t = readFileSync(f, 'utf8')
@@ -519,8 +519,8 @@ describe('the user guide fixture', () => {
     const dir = path.join(path.dirname(tmpRoot()), 'guide')
     await fsp.mkdir(dir, { recursive: true })
     await fsp.cp(path.join(GUIDE_DIR, 'figures'), path.join(dir, 'figures'), { recursive: true })
-    await fsp.copyFile(path.join(GUIDE_DIR, 'CutWorks User Guide.md'), path.join(dir, 'CutWorks User Guide.md'))
-    const doc = path.join(dir, 'CutWorks User Guide.md')
+    await fsp.copyFile(path.join(GUIDE_DIR, 'ClipWorks User Guide.md'), path.join(dir, 'ClipWorks User Guide.md'))
+    const doc = path.join(dir, 'ClipWorks User Guide.md')
     const pkg = path.join(dir, '..', 'Guide.leafworks')
     const w = await writePackage({ docPath: doc, createdBy: 'Alex', app: '0.3.0' }, pkg)
     expect(w).toMatchObject({ figures: 8, outside: 0, missing: [], files: 10 })
@@ -530,6 +530,6 @@ describe('the user guide fixture', () => {
     expect(figures).toHaveLength(8)
     for (const f of figures) expect(sha(await bytesOf(path.join(got.folder, 'figures', f))), f).toBe(sha(await bytesOf(path.join(dir, 'figures', f))))
     // Nothing else came along: the PDF and the tools folder of the fixture are not referenced.
-    expect(readdirSync(got.folder).sort()).toEqual(['CutWorks User Guide.md', 'figures'])
+    expect(readdirSync(got.folder).sort()).toEqual(['ClipWorks User Guide.md', 'figures'])
   })
 })

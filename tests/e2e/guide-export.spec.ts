@@ -66,7 +66,7 @@ test('the Studio guide exports to a PDF that passes check_guide.py and LeafWorks
   // For the reviewer: pages 1, 2, 9 and the first table page (page 10) beside the reference's, in test-results/visual/.
   const visual = join(ROOT, 'test-results/visual')
   const shots = spawnSync(process.execPath, [join(ROOT, 'scripts/oracles.mjs'), 'render', r.path, '1,2,9,10', join(visual, 'press')], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 180_000 })
-  const ref = spawnSync(process.execPath, [join(ROOT, 'scripts/oracles.mjs'), 'render', join(ROOT, 'tests/fixtures/studio-guide/CutWorks User Guide.pdf'), '1,2,9,10', join(visual, 'reference')], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 180_000 })
+  const ref = spawnSync(process.execPath, [join(ROOT, 'scripts/oracles.mjs'), 'render', join(ROOT, 'tests/fixtures/studio-guide/ClipWorks User Guide.pdf'), '1,2,9,10', join(visual, 'reference')], { cwd: ROOT, encoding: 'utf8', windowsHide: true, timeout: 180_000 })
   expect(shots.status, shots.stderr).toBe(0)
   expect(ref.status, ref.stderr).toBe(0)
 

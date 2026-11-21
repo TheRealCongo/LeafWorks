@@ -102,7 +102,7 @@ test('a guide five times the size opens in under 5 s, accepts typing, and keeps 
   const source = readFileSync(GUIDE, 'utf8')
   const { text: bigText, copies, lastLabel } = makeBigGuide(source, TIMES)
   expect(bigText.length / source.length, 'the big document is at least five times the guide').toBeGreaterThanOrEqual(TIMES)
-  const path = copyFixture(GUIDE).replace(/CutWorks User Guide\.md$/, 'Big Guide.md')
+  const path = copyFixture(GUIDE).replace(/ClipWorks User Guide\.md$/, 'Big Guide.md')
   writeFileSync(path, bigText)
   expect(dirname(path)).toContain('press-e2e-doc-')
 
@@ -149,7 +149,7 @@ test('a jump to the far end of the big document lands on the place and keeps it 
   test.setTimeout(120_000)
   const source = readFileSync(GUIDE, 'utf8')
   const { text: bigText, lastLabel } = makeBigGuide(source, TIMES)
-  const path = copyFixture(GUIDE).replace(/CutWorks User Guide\.md$/, 'Big Guide.md')
+  const path = copyFixture(GUIDE).replace(/ClipWorks User Guide\.md$/, 'Big Guide.md')
   writeFileSync(path, bigText)
   launched = await launch(undefined, { args: PLAIN_COMPOSITOR })
   const { page } = launched

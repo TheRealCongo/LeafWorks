@@ -3,7 +3,7 @@
 The document format LeafWorks edits. This spec is normative: when code and this file disagree, one of them is a bug,
 and the fix says which.
 
-TG Markdown is the dialect of CutWorks' user guide. It is defined by `parse()` in that guide's
+TG Markdown is the dialect of ClipWorks' user guide. It is defined by `parse()` in that guide's
 `tools/build_guide.py`, which is copied, with the guide, to `tests/fixtures/studio-guide/` (`SOURCE.txt` there names
 the commit). LeafWorks extends it in three ways, and only these three:
 - Raw blocks, for markup TG doesn't have.
@@ -27,8 +27,8 @@ An optional block at the very top:
 
 ```
 ---
-title: CutWorks User Guide
-cover_title: CUTWORKS | USER GUIDE
+title: ClipWorks User Guide
+cover_title: CLIPWORKS | USER GUIDE
 ...
 ---
 ```

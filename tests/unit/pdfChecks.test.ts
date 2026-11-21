@@ -9,7 +9,7 @@ import { GUIDE_STYLE, PAPER_STYLE } from '@shared/styles/manifest'
 import { parseTg } from '@shared/tg/parse'
 import { GUIDE_DIR, guideText } from './helpers'
 
-const REFERENCE = join(GUIDE_DIR, 'CutWorks User Guide.pdf')
+const REFERENCE = join(GUIDE_DIR, 'ClipWorks User Guide.pdf')
 const STANDARD_FONTS = join(__dirname, '../../node_modules/pdfjs-dist/standard_fonts')
 const refBytes = (): Uint8Array => new Uint8Array(readFileSync(REFERENCE))
 const extract = (bytes: Uint8Array): Promise<PdfContent> => extractPdfContent(bytes, { standardFontDataUrl: STANDARD_FONTS })

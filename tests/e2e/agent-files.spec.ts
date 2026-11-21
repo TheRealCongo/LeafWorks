@@ -101,7 +101,7 @@ test('create_document never overwrites; export_pdf and render_page work on a fil
   const guide = copyFixture(GUIDE)
   const ex = await callTool(e, 'export_pdf', { doc: guide })
   expect(ex.isError, ex.text).toBe(false)
-  expect(ex.data.path).toBe(join(dirname(guide), 'CutWorks User Guide.pdf'))
+  expect(ex.data.path).toBe(join(dirname(guide), 'ClipWorks User Guide.pdf'))
   expect(ex.data.preflight.errors).toBe(0)
 
   const shot = await callWithImage(e, 'render_page', { doc: guide, page: 1 })

@@ -1,4 +1,4 @@
-// Ported from CutWorks src/core.js (Theme: hsvToRgb, the swatches, the white and black accents, --lift), with
+// Ported from ClipWorks src/core.js (Theme: hsvToRgb, the swatches, the white and black accents, --lift), with
 // the light-theme rules of VoxWorks. Pure: no DOM here (see apply.ts).
 import type { Settings, ThemeDef } from '@shared/api'
 import { APP_COLOUR } from './themes'

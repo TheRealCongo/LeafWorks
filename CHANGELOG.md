@@ -16,7 +16,7 @@ What changed in each version of LeafWorks, in plain language.
   document zoom, and the Panels buttons that used to be the pane tabs in the top bar. The bottom bar is now a status
   bar with the Agents switch, the running job and the version.
 - **Help is in the spine.** Welcome tour, What's new and All shortcuts are in the Help menu; the Settings gear moved
-  there too. Ctrl K also lists "Open CutWorks" and the other Works apps.
+  there too. Ctrl K also lists "Open ClipWorks" and the other Works apps.
 - **Light, Dark and High contrast.** LeafWorks starts in Light. If you had Console, Midnight or OD green, you now have
   Dark; Paper is now Light. Your own themes and theme files still work.
 - **App colour.** The accent colour is now the app colour, LeafWorks green until you pick another in Settings >
@@ -120,7 +120,7 @@ The first version of LeafWorks. BaseWorks installs it and keeps it up to date.
 ### With the other Works apps
 
 - **Minutes and pictures.** A transcript sent from VoxWorks opens as new minutes. Frames from RoadWorks and
-  stills from CutWorks go into your open document as figures. This works with or without BaseWorks.
+  stills from ClipWorks go into your open document as figures. This works with or without BaseWorks.
 - **One work folder.** When BaseWorks installed LeafWorks, new documents go in its work folder.
 
 ### Install and first run

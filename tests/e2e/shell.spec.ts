@@ -58,7 +58,7 @@ test('launches in the Spine look', async () => {
   await expect(page.locator('.topbar')).toHaveCSS('height', '42px')
   await expect(page.locator('.toolbar')).toHaveCSS('height', '38px')
   await expect(page.locator('.statusbar')).toHaveCSS('height', '26px')
-  await expect(page.locator('.switcher .sw')).toHaveText(['Ba', 'Cu', 'Ro', 'Vo', 'Ca', 'Le'])
+  await expect(page.locator('.switcher .sw')).toHaveText(['Ba', 'Cl', 'Ro', 'Vo', 'Ca', 'Le'])
   await expect(page.locator('.switcher .sw.current')).toHaveAttribute('data-app', 'leafworks')
   await expect(page.locator('.search-cmd')).toContainText('Search commands')
   await expect(page.locator('.readout .cap')).toHaveText(['Doc', 'Style', 'Release', 'Pages', 'Words', 'Issues'])

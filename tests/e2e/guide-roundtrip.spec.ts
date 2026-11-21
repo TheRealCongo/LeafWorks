@@ -43,7 +43,7 @@ test('the guide opens in under 2 s, and the Outline and title follow it', async 
   expect(ms).toBeLessThan(2000)
   await expect(page.locator('[data-outline-num="1-22"]')).toBeVisible()
   const title = await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].getTitle())
-  expect(title).toBe('CutWorks User Guide.md — LeafWorks')
+  expect(title).toBe('ClipWorks User Guide.md — LeafWorks')
 })
 
 test('figures beside the document show in the Draft view', async () => {

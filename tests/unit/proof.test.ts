@@ -7,11 +7,11 @@ import { flatIds, pdfName, placeOutline } from '../../src/main/render/exportPlan
 import { exportBlocked, outlineSpec } from '../../src/renderer/store/proof'
 import { CANCEL_AFTER_MS, SHOW_AFTER_MS, runWithProgress, useProgress } from '../../src/renderer/store/progress'
 
-const GUIDE = readFileSync(join(__dirname, '../fixtures/studio-guide/CutWorks User Guide.md'), 'utf8')
+const GUIDE = readFileSync(join(__dirname, '../fixtures/studio-guide/ClipWorks User Guide.md'), 'utf8')
 
 describe('export plan', () => {
   it('names the PDF after the title, safely for Windows', () => {
-    expect(pdfName('CutWorks User Guide')).toBe('CutWorks User Guide.pdf')
+    expect(pdfName('ClipWorks User Guide')).toBe('ClipWorks User Guide.pdf')
     expect(pdfName('A/B: plan? "v2" ')).toBe('A B plan v2.pdf')
     expect(pdfName('Ends with dots...')).toBe('Ends with dots.pdf')
     expect(pdfName('   ')).toBe('Document.pdf')

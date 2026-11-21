@@ -36,7 +36,7 @@ export function pythonCommand(env = process.env, has = (c) => onPath(c, env)) {
 
 /** Every oracle run, as arguments after `python -I`. */
 export const ORACLES = [
-  ['tools/dump_blocks.py', 'tests/fixtures/studio-guide/CutWorks User Guide.md', '--check', 'tests/fixtures/tg/parity.json'],
+  ['tools/dump_blocks.py', 'tests/fixtures/studio-guide/ClipWorks User Guide.md', '--check', 'tests/fixtures/tg/parity.json'],
   ['tools/dump_blocks.py', '--check-dir', 'tests/fixtures/tg'],
   ['tools/dump_inline.py', 'tests/fixtures/tg/inline-cases.txt', '--check', 'tests/fixtures/tg/inline-cases.json']
 ]

@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test'
 import { tmpDir } from './helpers'
 
 export const ROOT = join(__dirname, '../..')
-export const GUIDE = join(ROOT, 'tests/fixtures/studio-guide/CutWorks User Guide.md')
+export const GUIDE = join(ROOT, 'tests/fixtures/studio-guide/ClipWorks User Guide.md')
 export const TG = join(ROOT, 'tests/fixtures/tg')
 
 /** Copies a fixture (and its figures folder, when it has one) into a new temp folder. Returns the copy's path. */

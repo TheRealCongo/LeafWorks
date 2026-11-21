@@ -50,7 +50,7 @@ a ** b ** c
 café *x* thé
 * x*
 1-23. **Change a shortcut.** Open Settings > Shortcuts...
-**Purpose.** This guide shows how to install CutWorks and use it, from importing footage to delivering the finished file.
+**Purpose.** This guide shows how to install ClipWorks and use it, from importing footage to delivering the finished file.
 ***a** b*
 *a **b***
 **a *b***

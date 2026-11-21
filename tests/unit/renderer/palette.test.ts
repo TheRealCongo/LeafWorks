@@ -6,7 +6,7 @@ import { RECENT_SHOWN, filterCommands, paletteRows } from '../../../src/renderer
 import { shortcutGroups } from '../../../src/renderer/ui/ShortcutsDialog'
 import { COMMAND_GROUPS, type CommandDef } from '../../../src/renderer/ui/registry'
 
-const doc = parseTg(readFileSync(join(__dirname, '../../fixtures/studio-guide/CutWorks User Guide.md'), 'utf8'))
+const doc = parseTg(readFileSync(join(__dirname, '../../fixtures/studio-guide/ClipWorks User Guide.md'), 'utf8'))
 const cmd = (id: string, label: string, group?: CommandDef['group'], keys?: string): CommandDef => ({ id, label, group, keys, run: () => {} })
 const commands = [
   cmd('view.zoomIn', 'Zoom in', 'View', 'Ctrl+='),

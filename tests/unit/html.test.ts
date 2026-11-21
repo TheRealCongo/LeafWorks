@@ -313,7 +313,7 @@ describe('snapshots of the small fixtures', () => {
 })
 
 describe('the Studio guide', () => {
-  const doc = parseTg(guideText(), 'C:\\Docs\\CutWorks User Guide.md')
+  const doc = parseTg(guideText(), 'C:\\Docs\\ClipWorks User Guide.md')
   const t0 = Date.now()
   const html = toHtml(doc, GUIDE_STYLE)
   const ms = Date.now() - t0

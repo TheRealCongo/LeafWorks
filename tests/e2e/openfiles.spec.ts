@@ -22,7 +22,7 @@ const electronExe = require('electron') as unknown as string
 const PDF = join(ROOT, 'tests/fixtures/pdf/text.pdf')
 /** The import folder is named after the guide's title; the document keeps the fixture's file name. */
 const NAME = 'Bifrost Studio User Guide'
-const FILE = 'CutWorks User Guide.md'
+const FILE = 'ClipWorks User Guide.md'
 // A leafworks:// link names a file on a Windows drive (parsePressLink refuses any other path), so the specs that make a
 // link from a temp folder run on Windows only.
 const DRIVE_PATHS = process.platform === 'win32'
@@ -271,7 +271,7 @@ test('leafworks:// with at=1-5 opens the guide and puts the cursor in paragraph 
   const guide = copyFixture(GUIDE)
   launched = await launch(undefined, { args: [pressLink(guide, '1-5')] })
   const { page } = launched
-  await expect.poll(() => docNames(page)).toEqual(['CutWorks User Guide.md'])
+  await expect.poll(() => docNames(page)).toEqual(['ClipWorks User Guide.md'])
   await expect.poll(() => cursorIn(page, '1-5')).toBe(true)
   await expect(page.locator('.doc-surface [data-label="1-5"]')).toBeInViewport()
   expect(await opened(page)).toEqual([{ path: guide, at: '1-5', route: 'write' }])
@@ -284,13 +284,13 @@ test('a leafworks:// link far down the guide scrolls to it, also from a second s
   const { page, userData } = launched
   const guide = copyFixture(GUIDE)
   expect(await secondStart(userData, [pressLink(guide, 'B-2')])).toBe(0)
-  await expect.poll(() => docNames(page)).toEqual(['CutWorks User Guide.md'])
+  await expect.poll(() => docNames(page)).toEqual(['ClipWorks User Guide.md'])
   await expect.poll(() => cursorIn(page, 'B-2')).toBe(true)
   await expect(page.locator('.doc-surface [data-label="B-2"]')).toBeInViewport()
   // A link to another place in the open document moves the cursor and opens nothing twice.
   expect(await secondStart(userData, [pressLink(guide, '1-5')])).toBe(0)
   await expect.poll(() => cursorIn(page, '1-5')).toBe(true)
-  expect(await docNames(page)).toEqual(['CutWorks User Guide.md'])
+  expect(await docNames(page)).toEqual(['ClipWorks User Guide.md'])
 })
 
 test('a leafworks:// link to a paragraph that is not there says so and still opens the document', async () => {
@@ -298,7 +298,7 @@ test('a leafworks:// link to a paragraph that is not there says so and still ope
   const guide = copyFixture(GUIDE)
   launched = await launch(undefined, { args: [pressLink(guide, '7-99')] })
   const { page } = launched
-  await expect.poll(() => docNames(page)).toEqual(['CutWorks User Guide.md'])
+  await expect.poll(() => docNames(page)).toEqual(['ClipWorks User Guide.md'])
   await expect(page.locator('[data-notice="warn"]')).toContainText('No paragraph 7-99')
 })
 
@@ -337,7 +337,7 @@ test('opening by a link changes nothing on disk', async () => {
   const before = readFileSync(guide)
   launched = await launch(undefined, { args: [pressLink(guide, '1-5')] })
   const { page } = launched
-  await expect.poll(() => docNames(page)).toEqual(['CutWorks User Guide.md'])
+  await expect.poll(() => docNames(page)).toEqual(['ClipWorks User Guide.md'])
   await expect.poll(() => cursorIn(page, '1-5')).toBe(true)
   expect((await docInfo(page))?.dirty).toBe(false)
   expect(readFileSync(guide).equals(before)).toBe(true)

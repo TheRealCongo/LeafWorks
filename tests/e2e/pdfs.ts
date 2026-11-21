@@ -13,7 +13,7 @@ export const SCANNED_PDF = join(FIX, 'scanned.pdf')
 export const ENCRYPTED_PDF = join(FIX, 'encrypted.pdf')
 export const BROKEN_PDF = join(FIX, 'broken.pdf')
 /** A real document: the Studio user guide, 46 pages with pictures, made by another program. */
-export const GUIDE_PDF = join(ROOT, 'tests/fixtures/studio-guide/CutWorks User Guide.pdf')
+export const GUIDE_PDF = join(ROOT, 'tests/fixtures/studio-guide/ClipWorks User Guide.pdf')
 
 /** Copies a fixture into a fresh folder and returns the copy's path. */
 export function copyPdf(src: string, name?: string): string {

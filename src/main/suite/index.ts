@@ -25,7 +25,7 @@ export interface SuiteHandle {
 
 function describe(p: Payload): Notice | null {
   if (p.kind === 'transcript') return { title: 'Minutes from VoxWorks', body: p.title }
-  if (p.kind === 'figure') return { title: `Figure from ${p.from === 'planner' ? 'RoadWorks' : 'CutWorks'}`, body: p.caption || 'A picture was added to your document.' }
+  if (p.kind === 'figure') return { title: `Figure from ${p.from === 'planner' ? 'RoadWorks' : 'ClipWorks'}`, body: p.caption || 'A picture was added to your document.' }
   return null
 }
 

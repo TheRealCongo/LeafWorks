@@ -21,7 +21,7 @@ export interface ToolDef {
 /** The MCP server's name in initialize, in agent-tools.json and in AI apps' configs. */
 export const SERVER_NAME = 'leafworks'
 
-/** Where the server listens first (CutWorks 47811, RoadWorks 47821, VoxWorks 47831); a free port is the fallback. */
+/** Where the server listens first (ClipWorks 47811, RoadWorks 47821, VoxWorks 47831); a free port is the fallback. */
 export const DEFAULT_PORT = 47841
 
 /** The `instructions` string returned at initialize. */

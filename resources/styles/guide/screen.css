@@ -1,6 +1,6 @@
 /*
  * Guide: the Draft view (Write page). The document is drawn on paper in the style's own colors, never the
- * theme's. Colors are the Guide's (CutWorks docs/user-guide/tools/build_guide.py: INK, AMBER, WASH,
+ * theme's. Colors are the Guide's (ClipWorks docs/user-guide/tools/build_guide.py: INK, AMBER, WASH,
  * CAPTION). One column, not paginated: brief 04 adds the paged view and refines this file.
  *
  * The editor renders each TG block as an element with data-tg=<type> (src/renderer/editor/schema.ts). Derived

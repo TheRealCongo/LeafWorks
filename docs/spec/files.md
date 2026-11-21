@@ -267,7 +267,7 @@ change:
     <div class="part-header">Install and Setup</div>
     <h1 class="band band-part"><span class="part-id">Chapter 1</span> <span class="part-title">Getting Started</span></h1>
     <p class="deck">...</p>
-    <h2 class="band" data-numeral="I">Section I - Install CutWorks</h2>
+    <h2 class="band" data-numeral="I">Section I - Install ClipWorks</h2>
     <p class="para" id="b_z" data-label="1-1"><span class="label">1-1.</span> <strong>Before you start.</strong> ...</p>
     <p class="para lead-in">...:</p>
     <ul class="bullets"><li class="l1">...</li><li class="l2">...</li></ul>

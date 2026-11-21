@@ -8,7 +8,7 @@ Usage:
   python3 -I tools/dump_blocks.py --check-dir DIR              check every DIR/parity/<name>.json against DIR/<name>.md
   python3 -I tools/dump_blocks.py --write-dir DIR              regenerate every DIR/parity/<name>.json
 
-parse() comes from the Studio guide's own tools (tests/fixtures/studio-guide/tools/build_guide.py, CutWorks
+parse() comes from the Studio guide's own tools (tests/fixtures/studio-guide/tools/build_guide.py, ClipWorks
 commit 8c67469). Importing it runs its reportlab setup, so reportlab and pillow must be installed
 (tools/requirements.txt). The file is read the way build_guide.py's build() reads it: UTF-8, universal newlines.
 Tuples become arrays and None becomes null. One block per line keeps the diffs readable.

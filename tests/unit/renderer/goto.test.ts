@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest'
 import { parseTg } from '../../../src/shared/tg/parse'
 import { gotoTargets, headingTargets, labelTargets } from '../../../src/renderer/ui/goto'
 
-const GUIDE = readFileSync(join(__dirname, '../../fixtures/studio-guide/CutWorks User Guide.md'), 'utf8')
+const GUIDE = readFileSync(join(__dirname, '../../fixtures/studio-guide/ClipWorks User Guide.md'), 'utf8')
 const doc = parseTg(GUIDE)
 
 describe('go to', () => {

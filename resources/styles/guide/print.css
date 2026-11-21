@@ -1,6 +1,6 @@
 /*
  * Guide: the Pages view and the PDF. Paginated by Paged.js (src/renderer/paged/paginate.ts) and printed
- * by Chromium. Every value is taken from CutWorks docs/user-guide/tools/build_guide.py, in points, so the
+ * by Chromium. Every value is taken from ClipWorks docs/user-guide/tools/build_guide.py, in points, so the
  * export lands where check_guide.py looks: Letter, text block x 69.36 to 554.64, top margin 72, bottom 56.4.
  *
  * The running footer's title comes from the document (footerCss in src/shared/styles/footer.ts adds one rule).

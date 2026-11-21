@@ -19,7 +19,7 @@ export interface ToolDef {
 - **Transport.** Streamable HTTP, stateless, JSON responses, on `POST /mcp`.
   `src/shared/agent/mcpProtocol.ts` supports protocol versions `2025-11-25`, `2025-06-18`, `2025-03-26`
   and `2024-11-05`.
-- **Address.** `127.0.0.1:47841`, or a free port if that one is taken. (CutWorks uses 47811, RoadWorks 47821 and VoxWorks
+- **Address.** `127.0.0.1:47841`, or a free port if that one is taken. (ClipWorks uses 47811, RoadWorks 47821 and VoxWorks
   47831.) LeafWorks keeps the port it had last time when it is free.
 - **`GET /health`** answers 200 with `{ok, name, version}` once LeafWorks is ready for tool calls. It needs no token.
 - **Files in `%APPDATA%\LeafWorks\`:**
@@ -95,7 +95,7 @@ Three write tools don't follow the `write` row:
 ```jsonc
 // doc: a path (absolute, or relative to the focused document's folder) or a document id from get_context.
 // Omit doc to use the focused document.
-"doc": "C:/repos/CutWorks/docs/user-guide/CutWorks User Guide.md"
+"doc": "C:/repos/ClipWorks/docs/user-guide/ClipWorks User Guide.md"
 
 // anchor: one of
 {"label": "3-12"} | {"label": "Table 2-1"} | {"label": "Chapter 4"} | {"label": "Section 2-III"}

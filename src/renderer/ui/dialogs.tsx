@@ -1,4 +1,4 @@
-// Modal, promptText and confirmDialog in the console look; the popup follows CutWorks' popup() and prompt2()
+// Modal, promptText and confirmDialog in the console look; the popup follows ClipWorks' popup() and prompt2()
 // (src/core.js).
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { X } from 'lucide-react'

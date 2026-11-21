@@ -51,7 +51,7 @@
 ["caf\u00e9 *x* th\u00e9", "caf\u00e9 <i>x</i> th\u00e9"],
 ["* x*", "* x*"],
 ["1-23. **Change a shortcut.** Open Settings > Shortcuts...", "1-23. <b>Change a shortcut.</b> Open Settings &gt; Shortcuts..."],
-["**Purpose.** This guide shows how to install CutWorks and use it, from importing footage to delivering the finished file.", "<b>Purpose.</b> This guide shows how to install CutWorks and use it, from importing footage to delivering the finished file."],
+["**Purpose.** This guide shows how to install ClipWorks and use it, from importing footage to delivering the finished file.", "<b>Purpose.</b> This guide shows how to install ClipWorks and use it, from importing footage to delivering the finished file."],
 ["***a** b*", "<b><i>a</b> b</i>"],
 ["*a **b***", "<i>a <b>b</b></i>"],
 ["**a *b***", "<b>a <i>b</b></i>"],

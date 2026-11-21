@@ -9,7 +9,7 @@ import type { Rect } from '@shared/pdf/types'
 import { FIXTURES } from '../helpers'
 
 export const pdfFixture = (name: string): Uint8Array => new Uint8Array(readFileSync(join(FIXTURES, 'pdf', name)))
-export const GUIDE_PDF = join(FIXTURES, 'studio-guide', 'CutWorks User Guide.pdf')
+export const GUIDE_PDF = join(FIXTURES, 'studio-guide', 'ClipWorks User Guide.pdf')
 
 // ---------------------------------------------------------------- PNG
 

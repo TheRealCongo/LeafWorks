@@ -11,10 +11,10 @@ const fixture = (name: string): string => read(join(TG, name))
 const only = <T extends Block['type']>(blocks: Block[], t: T): BlockOf<T>[] => blocks.filter((b): b is BlockOf<T> => b.type === t)
 
 describe('parseTg on the Studio guide', () => {
-  const doc = parseTg(guideText(), 'C:\\Docs\\CutWorks User Guide.md')
+  const doc = parseTg(guideText(), 'C:\\Docs\\ClipWorks User Guide.md')
 
   it('reads the file settings', () => {
-    expect(doc.path).toBe('C:\\Docs\\CutWorks User Guide.md')
+    expect(doc.path).toBe('C:\\Docs\\ClipWorks User Guide.md')
     expect(doc.eol).toBe('\n')
     expect(doc.bom).toBe(false)
     expect(doc.finalNewline).toBe(true)

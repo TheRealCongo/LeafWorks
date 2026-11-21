@@ -19,8 +19,8 @@ test.afterEach(async () => {
 
 /** The import folder is named after the guide's title; the document keeps the fixture's file name. */
 const NAME = 'Bifrost Studio User Guide'
-const FILE = 'CutWorks User Guide.md'
-const STEM = 'CutWorks User Guide' // a package names the sidecar after the file, not the title
+const FILE = 'ClipWorks User Guide.md'
+const STEM = 'ClipWorks User Guide' // a package names the sidecar after the file, not the title
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64')
 const sha = (b: Buffer): string => createHash('sha256').update(b).digest('hex')
 const run = (page: Page, id: string): Promise<void> => page.evaluate((c) => void (globalThis as any).__press.runCommand(c), id)
@@ -57,7 +57,7 @@ test('the Studio guide exported as .leafworks and imported in another folder: th
   await expect(page.locator('[data-notice="ok"]')).toContainText('Packed Guide.leafworks: 8 figures')
   const zip = zipOf(out)
   expect(Object.keys(zip).sort()).toEqual([
-    'CutWorks User Guide.md',
+    'ClipWorks User Guide.md',
     ...['audio', 'color', 'cut', 'deliver', 'edit', 'graphics', 'media', 'photo'].map((n) => `figures/page-${n}.png`),
     'press-package.json'
   ])
