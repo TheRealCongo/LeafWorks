@@ -254,6 +254,21 @@ export interface StyleManifest {
 `validateStyle(raw)` fills missing fields from `paper` and never throws. Built-in styles can't be edited;
 Duplicate copies one into `%APPDATA%\LeafWorks\styles\<id>\`.
 
+**User styles** (`src/main/userStyles.ts`) are folders in `%APPDATA%\LeafWorks\styles\`, laid out like a built-in style.
+LeafWorks reads that folder at start (the window and the command line) and again whenever Library › Styles is shown or
+reloaded. A folder is used when its `style.json` has `format: 'press-style'`, `version` 1 (or none) and an `id` that is
+the folder's name and no built-in style's, and the folder has a `print.css`. Other fields that are missing or wrong come
+from Paper. Library › Styles lists every folder it can't use, and every replaced field, with the reason. A document
+names a user style by its id in `style:`; an id nobody has still falls back to Paper.
+
+- A user style's files are served as `press-res://styles/<id>/<file>`, the same address as a built-in style's, so its
+  `url()`s (`fonts/...`, `press-res://fonts/...`) work the same way. Its `screen.css` is added to the window for the
+  Draft view; its `print.css` lays out the Pages view, the PDF, `render_page` and template thumbnails.
+- Duplicate (Library › Styles) copies a built-in or user style to `<id>-copy` (then `-copy-2`...), named "<name> copy":
+  `style.json` is the manifest with the new id and name, the CSS files have their `[data-style='<id>']` selectors moved
+  to the new id, and `cover.html` and `fonts/` are copied as they are.
+- Not yet: a user style's `cover.html` is copied but not used (no style passes one to `toHtml` yet).
+
 ### The HTML a style receives (`toHtml(doc, style)`, in `src/shared/tg/html.ts`)
 
 This is the contract between documents and styles. User styles depend on it, so a change here is a breaking

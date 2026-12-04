@@ -24,6 +24,7 @@ import { appHistory } from './history'
 import { RES_PRIVILEGES, RES_SCHEME, registerResProtocol } from './render/resProtocol'
 import { handle } from './ipc'
 import type { SettingsStore } from './settings'
+import { styleDir, userStylesDir } from './userStyles'
 import { Watcher } from './watch'
 
 const guards = new WeakMap<BrowserWindow, CloseGuard>()
@@ -70,12 +71,17 @@ export async function withDocAllowed<T>(docPath: string, fn: () => Promise<T>): 
 /** Serves press-doc:// (figures beside an open document) and press-res:// (styles and fonts). Run once, after ready. */
 export function registerRenderProtocols(isOpen: (docPath: string) => boolean = () => false): void {
   registerDocProtocol(protocol, (docPath) => isOpen(docPath) || renderDocs.has(docKey(docPath)))
-  registerResProtocol(protocol, resourcesDir())
+  registerResProtocol(protocol, resourcesDir(), userStylesDir(app.getPath('userData')))
 }
 
 /** Press's resources folder: styles and fonts. Beside the app when installed, in the project when not. */
 export function resourcesDir(): string {
   return app.isPackaged ? path.join(process.resourcesPath, 'resources') : path.join(app.getAppPath(), 'resources')
+}
+
+/** The folder of a style's files: the built-in style's in resources, or the user style's in `%APPDATA%\LeafWorks\styles`. */
+export function styleFolder(id: string): string {
+  return styleDir(id, resourcesDir(), app.getPath('userData'))
 }
 
 /**

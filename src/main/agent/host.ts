@@ -13,7 +13,7 @@ import { INSTRUCTIONS, SERVER_NAME, TOOLS, TOOL_BY_NAME, type ToolDef } from '@s
 import { validateArgs } from '@shared/agent/validate'
 import { newId } from '@shared/ids'
 import type { Kit } from '@shared/kits'
-import { BUILTIN_STYLES } from '@shared/styles/manifest'
+import { allStyles, isBuiltinStyle } from '@shared/styles/manifest'
 import { mergeChanges, type Sidecar } from '@shared/review/sidecar'
 import { exportDocFile, renderDocPage } from '../render/exportJob'
 import { standardFonts } from '../render/exportPdf'
@@ -178,7 +178,7 @@ export function createAgentHost(d: HostDeps): McpHost<CallMeta> {
           focused: ctx.focused,
           selection: ctx.selection,
           agents: settings.agents.mode,
-          styles: BUILTIN_STYLES.map((s) => ({ id: s.id, name: s.name })),
+          styles: allStyles().map((s) => ({ id: s.id, name: s.name, ...(isBuiltinStyle(s.id) ? {} : { user: true }) })),
           templates: TEMPLATES,
           kitTemplates: kitContext(await d.kits()),
           commandLine: d.exe

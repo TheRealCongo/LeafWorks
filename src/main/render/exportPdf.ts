@@ -7,7 +7,7 @@ import { app, ipcMain } from 'electron'
 import { dirname, join } from 'path'
 import { createRequire } from 'module'
 import type { ExportIssue, ExportRequest, ExportResult } from '@shared/api'
-import { BUILTIN_STYLES } from '@shared/styles/manifest'
+import { allStyles } from '@shared/styles/manifest'
 import { finishPdf } from '@shared/pdf/finish'
 import { preflightPdf } from '@shared/preflight/pdf'
 import { extractPdfContent } from '@shared/preflight/pdfExtract'
@@ -34,7 +34,7 @@ function count(re: RegExp, s: string): number {
 
 export async function exportPdf(req: ExportRequest, signal?: AbortSignal): Promise<ExportResult> {
   const t0 = Date.now()
-  const style = BUILTIN_STYLES.find((s) => s.id === req.styleId)
+  const style = allStyles().find((s) => s.id === req.styleId)
   if (!style) throw new Error(`The style "${req.styleId}" isn't installed, so the PDF can't be checked.`)
   const out = req.outPath || join(dirname(req.docPath), pdfName(req.name))
   const ids = flatIds(req.outline)

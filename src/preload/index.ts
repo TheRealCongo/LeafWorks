@@ -131,6 +131,10 @@ const api: PressApi = {
     save: inv('press:templates.save'),
     copyFiles: inv('press:templates.copyFiles')
   },
+  styles: {
+    list: inv('press:styles.list'),
+    duplicate: inv('press:styles.duplicate')
+  },
   kits: {
     list: inv('press:kits.list')
   },

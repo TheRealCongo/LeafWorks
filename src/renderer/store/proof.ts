@@ -61,6 +61,11 @@ export function printCss(style: StyleManifest): Promise<string> {
   return p
 }
 
+/** Forgets the fetched print.css files, so the next layout reads them again (Library › Styles › Reload). */
+export function forgetPrintCss(): void {
+  sheetCache.clear()
+}
+
 export interface Built {
   style: StyleManifest
   html: string

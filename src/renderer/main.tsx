@@ -22,6 +22,7 @@ import { installComments } from './features/comments'
 import { installSuite } from './features/suite'
 import { useGuided } from './features/guided'
 import { installTemplates } from './features/templates'
+import { refreshStyles } from './features/styles'
 import { installShell } from './shell'
 import { documentsForTests, useDocs } from './store/documents'
 import { installLastSession, reopenLastSession } from './store/lastSession'
@@ -50,6 +51,9 @@ async function boot(): Promise<void> {
   } catch (e) {
     failed = e instanceof Error ? e.message : String(e)
   }
+
+  // The user's styles (%APPDATA%\LeafWorks\styles) before any document opens, so each gets the style it names.
+  await refreshStyles()
 
   applyAppearance(useSettings.getState().settings.theme)
   useSettings.subscribe((s, prev) => {

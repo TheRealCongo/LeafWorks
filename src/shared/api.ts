@@ -281,6 +281,25 @@ export interface TemplateEntry {
   hasFiles: boolean
 }
 
+/** A user style (`%APPDATA%\LeafWorks\styles\<id>\`, docs/spec/files.md, Styles): its manifest and its folder. */
+export interface UserStyleEntry {
+  style: import('./styles/manifest').StyleManifest
+  dir: string
+}
+
+/** A folder in the user's styles folder that is not used, or a field of its style.json that was replaced. */
+export interface StyleProblem {
+  folder: string
+  message: string
+}
+
+/** What main found in the user's styles folder (`folder`): the styles it uses, and what it could not use. */
+export interface StyleListing {
+  user: UserStyleEntry[]
+  problems: StyleProblem[]
+  folder: string
+}
+
 /** The writing kits main found (docs/spec/kits.md): every kit that loads, and a plain message for each folder that did not. */
 export interface KitListing {
   kits: import('./kits/types').Kit[]
@@ -516,6 +535,12 @@ export interface PressApi {
     save(req: SaveTemplateRequest): Promise<SaveTemplateResult>
     /** Copies a user template's figures beside the document made from it, once the document has a folder. */
     copyFiles(id: string, docPath: string): Promise<number>
+  }
+  styles: {
+    /** Reads the user's styles folder again and lists what it holds; main uses that list from then on. */
+    list(): Promise<StyleListing>
+    /** Copies a style (built in or the user's) into the user's styles folder under a new id, and returns the copy. */
+    duplicate(id: string): Promise<import('./styles/manifest').StyleManifest>
   }
   kits: {
     /** The writing kits, with their templates and examples as text (Library > Templates > Guided). */

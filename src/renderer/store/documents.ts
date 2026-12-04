@@ -155,6 +155,11 @@ function markStyle(editor: Editor, doc: PressDoc): void {
   if (dom && dom.getAttribute('data-style') !== id) dom.setAttribute('data-style', id)
 }
 
+/** Reads every open document's style again, after the user's styles changed (Library › Styles). */
+export function restyleOpenDocs(): void {
+  for (const s of sessions.values()) scheduleCheck(s)
+}
+
 /** Preflight and the word count, 300 ms after the last change. */
 function scheduleCheck(s: Session): void {
   if (s.checkTimer) clearTimeout(s.checkTimer)

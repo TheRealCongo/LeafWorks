@@ -26,6 +26,7 @@ import { registerSuite, type SuiteHandle } from './suite'
 import { registerSwitcher } from './switcher'
 import { readSuiteSettings } from './suite/suiteSettings'
 import { registerTemplatesIpc } from './templatesIpc'
+import { loadUserStyles } from './userStyles'
 import { createMainWindow, focusWindow, isTestRun } from './window'
 
 // Settings, history and secrets live in %APPDATA%\LeafWorks\. Never over an explicit --user-data-dir (tests).
@@ -53,6 +54,8 @@ function runCommandLine(): void {
     let code = EXIT_FAILED
     try {
       registerRenderProtocols()
+      // A document may name one of the user's styles (%APPDATA%\LeafWorks\styles).
+      await loadUserStyles(app.getPath('userData'))
       code = await runCli(cliArgs(process.argv, process.defaultApp), {
         cwd: process.cwd(),
         out: (s) => void process.stdout.write(s),
@@ -123,6 +126,8 @@ if (isCliInvocation(process.argv, process.defaultApp)) {
     registerPdfIpc(settings, () => win)
     registerExportIpc()
     await recovery.load()
+    // The user's styles, before anything lays out, exports or lists a document (the window asks again at start).
+    await loadUserStyles(app.getPath('userData'))
     registerRecoveryIpc(recovery)
     // Spelling must be set up before the first window exists, so that no dictionary download is ever started.
     configureSpelling(session.defaultSession, isTestRun())

@@ -5,7 +5,7 @@ import { plainText } from './tg/inline'
 import { getMeta } from './tg/model'
 import type { PressDoc } from './tg/model'
 import { toHtml } from './tg/html'
-import { BUILTIN_STYLES, releaseOf, styleForDoc, type StyleManifest } from './styles/manifest'
+import { allStyles, releaseOf, styleForDoc, type StyleManifest } from './styles/manifest'
 import { GENERATED_URL, generatedCss, type Sheet } from './styles/sheets'
 
 /** Parts (front parts, chapters, appendixes) and their section bands, for the PDF's bookmarks. */
@@ -32,8 +32,9 @@ export function outlineSpec(doc: PressDoc): ExportOutlineItem[] {
 /** The style to export with: the one asked for by id, else the document's own. */
 export function exportStyle(doc: PressDoc, styleId?: string): StyleManifest {
   if (!styleId) return styleForDoc(doc)
-  const found = BUILTIN_STYLES.find((s) => s.id === styleId)
-  if (!found) throw new Error(`There is no style "${styleId}". The styles are ${BUILTIN_STYLES.map((s) => s.id).join(', ')}.`)
+  const styles = allStyles()
+  const found = styles.find((s) => s.id === styleId)
+  if (!found) throw new Error(`There is no style "${styleId}". The styles are ${styles.map((s) => s.id).join(', ')}.`)
   return found
 }
 

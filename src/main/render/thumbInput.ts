@@ -6,6 +6,7 @@ import { styleForDoc } from '@shared/styles/manifest'
 import { GENERATED_URL, generatedCss, type Sheet } from '@shared/styles/sheets'
 import { toHtml } from '@shared/tg/html'
 import { parseTg } from '@shared/tg/parse'
+import { styleDir } from '../userStyles'
 
 export interface ThumbInput {
   html: string
@@ -16,12 +17,13 @@ export interface ThumbInput {
 
 /**
  * Page 1's input for a document's text. `docPath` is where its figures are served from (press-doc://), when the
- * document has a folder. `resources` is the app's resources folder, which holds `styles/<id>/print.css`.
+ * document has a folder. `resources` is the app's resources folder, which holds `styles/<id>/print.css`; a user
+ * style's is in `userData`'s styles folder.
  */
-export async function thumbInput(text: string, docPath: string | null, resources: string): Promise<ThumbInput> {
+export async function thumbInput(text: string, docPath: string | null, resources: string, userData = ''): Promise<ThumbInput> {
   const doc = parseTg(text, docPath)
   const style = styleForDoc(doc)
-  const css = await fsp.readFile(path.join(resources, 'styles', style.id, 'print.css'), 'utf8')
+  const css = await fsp.readFile(path.join(styleDir(style.id, resources, userData), 'print.css'), 'utf8')
   return {
     html: toHtml(doc, style),
     sheets: [

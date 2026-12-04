@@ -178,11 +178,39 @@ export const MEMO_STYLE: StyleManifest = {
 
 export const BUILTIN_STYLES: readonly StyleManifest[] = [GUIDE_STYLE, PAPER_STYLE, OPORD, TRAINING_GUIDE_STYLE, MEMO_STYLE]
 
+// ---------------------------------------------------------------- user styles
+
+/**
+ * The user's own styles (`%APPDATA%\LeafWorks\styles\<id>\`, docs/spec/files.md, Styles). Each process sets them once
+ * it has read that folder: the main process at start and on every rescan, the window from what main lists. Built-in
+ * styles can't be replaced, so a user style with a built-in id (or an id listed twice) is left out.
+ */
+let userStyles: readonly StyleManifest[] = []
+
+export function isBuiltinStyle(id: string): boolean {
+  return BUILTIN_STYLES.some((s) => s.id === id)
+}
+
+export function setUserStyles(list: readonly StyleManifest[]): void {
+  const seen = new Set<string>()
+  userStyles = list.filter((s) => !isBuiltinStyle(s.id) && !seen.has(s.id) && seen.add(s.id))
+}
+
+/** The user's styles, as last set. */
+export function getUserStyles(): readonly StyleManifest[] {
+  return userStyles
+}
+
+/** Every style a document can name: the built-in ones, then the user's. */
+export function allStyles(): readonly StyleManifest[] {
+  return [...BUILTIN_STYLES, ...userStyles]
+}
+
 /**
  * The style a document asks for: its `style` key, or else Guide when it has `cover_title` and Paper
- * otherwise. `styles` adds user styles to look in; an unknown id falls back to Paper.
+ * otherwise. `styles` is where to look (the built-in and user styles); an unknown id falls back to Paper.
  */
-export function styleForDoc(doc: PressDoc, styles: readonly StyleManifest[] = BUILTIN_STYLES): StyleManifest {
+export function styleForDoc(doc: PressDoc, styles: readonly StyleManifest[] = allStyles()): StyleManifest {
   const id = getMeta(doc, 'style') || (getMeta(doc, 'cover_title') !== undefined ? 'guide' : 'paper')
   return styles.find((s) => s.id === id) ?? BUILTIN_STYLES.find((s) => s.id === id) ?? PAPER_STYLE
 }

@@ -1,9 +1,13 @@
 // press-res://: the style files and fonts Press ships (resources/), for the Pages view and the render window.
 // press-res://styles/<id>/<file> and press-res://fonts/<file>. Read-only, only those two folders, only the file
-// types a style uses. The electron objects come in as arguments, so this module loads in tests.
+// types a style uses. press-res://styles/<id>/ of a user style (an id no built-in style has) is that style's folder
+// in the user's styles folder (`%APPDATA%\LeafWorks\styles\<id>\`), so a user style's sheets load the same way and
+// its relative url()s (fonts/..., ../../fonts/...) still resolve. The electron objects come in as arguments, so this
+// module loads in tests.
 import type { Protocol } from 'electron'
 import { promises as fsp } from 'fs'
 import path from 'path'
+import { isBuiltinStyle } from '@shared/styles/manifest'
 
 export const RES_SCHEME = 'press-res'
 
@@ -27,8 +31,11 @@ export const RES_MIME: Readonly<Record<string, string>> = {
 
 const ROOTS = new Set(['styles', 'fonts', 'pdfjs'])
 
-/** The file a press-res URL asks for, under `resources`, or a refusal. Pure. */
-export function resolveResRequest(url: string, resources: string, p: typeof path = path): { file: string; mime: string } | { status: 403 | 404 } {
+/**
+ * The file a press-res URL asks for, under `resources` (or, for a user style, under `userStyles`, the user's styles
+ * folder), or a refusal. Pure.
+ */
+export function resolveResRequest(url: string, resources: string, p: typeof path = path, userStyles?: string): { file: string; mime: string } | { status: 403 | 404 } {
   let u: URL
   try {
     u = new URL(url)
@@ -45,17 +52,18 @@ export function resolveResRequest(url: string, resources: string, p: typeof path
   if (!segs.length || segs.some((s) => s === '..' || s === '.' || /[\\:\0]/.test(s))) return { status: 403 }
   const mime = RES_MIME[p.extname(segs[segs.length - 1]).toLowerCase()]
   if (!mime) return { status: 403 }
-  const root = p.join(resources, u.hostname)
+  const user = !!userStyles && u.hostname === 'styles' && segs.length > 1 && !isBuiltinStyle(segs[0])
+  const root = user ? (userStyles as string) : p.join(resources, u.hostname)
   const file = p.join(root, ...segs)
   const rel = p.relative(root, file)
   if (!rel || rel.startsWith('..') || p.isAbsolute(rel)) return { status: 403 }
   return { file, mime }
 }
 
-/** Serves press-res. Run after the app is ready. */
-export function registerResProtocol(protocol: Pick<Protocol, 'handle'>, resources: string): void {
+/** Serves press-res. Run after the app is ready. `userStyles` is the user's styles folder. */
+export function registerResProtocol(protocol: Pick<Protocol, 'handle'>, resources: string, userStyles?: string): void {
   protocol.handle(RES_SCHEME, async (req) => {
-    const r = resolveResRequest(req.url, resources)
+    const r = resolveResRequest(req.url, resources, path, userStyles)
     if ('status' in r) return new Response('Not available.', { status: r.status })
     try {
       const data = await fsp.readFile(r.file)

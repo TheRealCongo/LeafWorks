@@ -7,7 +7,7 @@ import { newId } from '@shared/ids'
 import { buildExportRequest, exportBlocked, exportStyle } from '@shared/exportRequest'
 import { preflightSource, type PreflightResult } from '@shared/preflight/source'
 import { parseTg } from '@shared/tg/parse'
-import { resourcesDir, withDocAllowed } from '../fileIpc'
+import { styleFolder, withDocAllowed } from '../fileIpc'
 import { figureStatus } from '../files'
 import { exportPdf } from './exportPdf'
 import { renderPdf, renderPdfPage } from './renderWindow'
@@ -32,7 +32,7 @@ const fileStem = (p: string): string => path.basename(p).replace(/\.md$/i, '')
 
 async function printCssText(styleId: string, styleName: string): Promise<string> {
   try {
-    return await fsp.readFile(path.join(resourcesDir(), 'styles', styleId, 'print.css'), 'utf8')
+    return await fsp.readFile(path.join(styleFolder(styleId), 'print.css'), 'utf8')
   } catch {
     throw new Error(`The style ${styleName} has no page styles yet (print.css), so a document in it can't be exported or rendered.`)
   }
