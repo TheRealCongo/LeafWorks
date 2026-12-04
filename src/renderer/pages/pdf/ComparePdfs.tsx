@@ -13,7 +13,8 @@ import { comparePdfWords, wordBoxes, type PagePair, type PdfCompare, type WordBo
 import { Modal } from '../../ui/dialogs'
 import { focusedPdf, bakedBytes } from '../../store/pdfs'
 import { notify } from '../../store/notices'
-import { drawPage } from './renderPage'
+import { drawPage, pagePixels } from './renderPage'
+import { diffPixels, paintDiff } from '@shared/pdf/pixelDiff'
 import './review.css'
 
 interface Side {
@@ -78,7 +79,118 @@ function PagePicture({ doc, page, words, marks, side }: { doc: PDFDocumentProxy 
   )
 }
 
+interface LookRow {
+  page: number
+  /** Share of the page that changed, or null when only one PDF has this page. */
+  share: number | null
+  only?: 'left' | 'right'
+}
+
+const shareText = (r: LookRow): string =>
+  r.only ? `Only in the ${r.only === 'left' ? 'earlier' : 'later'} PDF` : !r.share ? 'Looks the same' : r.share < 0.001 ? 'Changed (under 0.1% of the page)' : `Changed (${(r.share * 100).toFixed(1)}% of the page)`
+
+/** The chosen page of both PDFs: the earlier one, and the later one with what changed in red. */
+function LookPage({ l, r, page }: { l: PDFDocumentProxy; r: PDFDocumentProxy; page: number }): JSX.Element {
+  const [pics, setPics] = useState<{ left: string | null; diff: string; w: number; h: number } | null>(null)
+  useEffect(() => {
+    setPics(null)
+    let live = true
+    void (async () => {
+      const a = page <= l.numPages ? await pagePixels(l, page - 1, 96) : { width: 1, height: 1, data: new Uint8ClampedArray([255, 255, 255, 255]) }
+      const b = page <= r.numPages ? await pagePixels(r, page - 1, 96) : { width: 1, height: 1, data: new Uint8ClampedArray([255, 255, 255, 255]) }
+      const d = diffPixels(a, b)
+      const toUrl = (w: number, h: number, data: ArrayLike<number>): string => {
+        const c = document.createElement('canvas')
+        c.width = w
+        c.height = h
+        c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), w, h), 0, 0)
+        return c.toDataURL('image/png')
+      }
+      const left = page <= l.numPages ? toUrl(a.width, a.height, a.data) : null
+      if (live) setPics({ left, diff: toUrl(d.width, d.height, paintDiff(b, d)), w: d.width, h: d.height })
+    })()
+    return () => {
+      live = false
+    }
+  }, [l, r, page])
+  if (!pics) return <p className="hint">Drawing page {page}...</p>
+  return (
+    <div className="cmp-pages" data-look-page={page}>
+      <div className="cmp-page">
+        <span className="cap">Earlier, page {page}</span>
+        <div className="frame">{pics.left ? <img src={pics.left} alt={`Earlier page ${page}`} /> : <p className="hint">No such page.</p>}</div>
+      </div>
+      <div className="cmp-page">
+        <span className="cap">Later, page {page}: changes in red</span>
+        <div className="frame">
+          <img src={pics.diff} alt={`Later page ${page} with the changes marked`} data-look-diff />
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Compares how the pages look, page by page: pictures, lines and colours as well as words. */
+function LookCompare({ left, right }: { left: Side; right: Side }): JSX.Element {
+  const [rows, setRows] = useState<LookRow[]>([])
+  const [total, setTotal] = useState<number | null>(null)
+  const [sel, setSel] = useState<number | null>(null)
+  const [docs, setDocs] = useState<{ l: PDFDocumentProxy; r: PDFDocumentProxy } | null>(null)
+  useEffect(() => {
+    let live = true
+    let opened: { l: PDFDocumentProxy; r: PDFDocumentProxy } | null = null
+    setRows([])
+    setSel(null)
+    void (async () => {
+      const [l, r] = await Promise.all([openWithPdfJs(left.bytes), openWithPdfJs(right.bytes)])
+      opened = { l, r }
+      if (!live) return
+      setDocs(opened)
+      const n = Math.max(l.numPages, r.numPages)
+      setTotal(n)
+      for (let p = 1; p <= n && live; p++) {
+        let row: LookRow
+        if (p > l.numPages) row = { page: p, share: null, only: 'right' }
+        else if (p > r.numPages) row = { page: p, share: null, only: 'left' }
+        else row = { page: p, share: diffPixels(await pagePixels(l, p - 1, 40), await pagePixels(r, p - 1, 40)).share }
+        if (live) setRows((rs) => [...rs, row])
+      }
+    })()
+    return () => {
+      live = false
+      void opened?.l.loadingTask.destroy()
+      void opened?.r.loadingTask.destroy()
+    }
+  }, [left, right])
+  const changed = rows.filter((r) => r.only || r.share)
+  const done = total !== null && rows.length === total
+  useEffect(() => {
+    if (done && sel === null && changed.length) setSel(changed[0].page)
+  }, [done, sel, changed])
+  return (
+    <>
+      <p className="summary" data-look-summary>
+        {!done ? `Looking at page ${rows.length + 1}${total ? ` of ${total}` : ''}...` : changed.length ? `${changed.length} of ${total} page${total === 1 ? '' : 's'} look different.` : `The ${total} page${total === 1 ? '' : 's'} look the same.`}
+      </p>
+      <div className="cmp-body">
+        <ul className="cmp-changes" data-look-rows>
+          {rows.map((r) => (
+            <li key={r.page}>
+              <button type="button" className={r.page === sel ? 'row lit' : 'row'} data-look-row={r.page} data-look-changed={r.only || r.share ? 'yes' : 'no'} onClick={() => setSel(r.page)}>
+                <span className="num">Page {r.page}</span>
+                <span className="what">{shareText(r)}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+        {docs && sel !== null && <LookPage key={sel} l={docs.l} r={docs.r} page={sel} />}
+      </div>
+    </>
+  )
+}
+
 function CompareDialog({ initial, onClose }: { initial: Side | null; onClose: () => void }): JSX.Element {
+  const [mode, setMode] = useState<'words' | 'look'>('words')
   const [left, setLeft] = useState<Side | null>(initial)
   const [right, setRight] = useState<Side | null>(null)
   const [result, setResult] = useState<{ cmp: PdfCompare; l: Read; r: Read } | null>(null)
@@ -174,10 +286,24 @@ function CompareDialog({ initial, onClose }: { initial: Side | null; onClose: ()
             )
           })}
         </div>
-        {error && <p className="hint error" role="alert">{error}</p>}
-        {busy && <p className="hint">Reading the text of both PDFs...</p>}
-        {!busy && !result && !error && <p className="hint">Choose two PDFs. LeafWorks compares the words on their pages, not the layout or the pictures.</p>}
-        {result && (
+        <div className="cmp-mode" role="group" aria-label="Compare by">
+          {(
+            [
+              ['words', 'Words'],
+              ['look', 'Look (pictures, lines, colour)']
+            ] as const
+          ).map(([m, label]) => (
+            <button key={m} type="button" className={mode === m ? 'btn sm lit' : 'btn sm'} aria-pressed={mode === m} data-compare-mode={m} onClick={() => setMode(m)}>
+              {label}
+            </button>
+          ))}
+        </div>
+        {mode === 'look' && left && right && <LookCompare key={`${left.name}|${right.name}|${left.bytes.length}|${right.bytes.length}`} left={left} right={right} />}
+        {mode === 'look' && !(left && right) && <p className="hint">Choose two PDFs. LeafWorks draws each page of both and marks what looks different.</p>}
+        {mode === 'words' && error && <p className="hint error" role="alert">{error}</p>}
+        {mode === 'words' && busy && <p className="hint">Reading the text of both PDFs...</p>}
+        {mode === 'words' && !busy && !result && !error && <p className="hint">Choose two PDFs. LeafWorks compares the words on their pages, not the layout or the pictures.</p>}
+        {mode === 'words' && result && (
           <>
             <p className="summary" data-compare-summary>{result.cmp.summary}</p>
             {changes.length > 0 && (

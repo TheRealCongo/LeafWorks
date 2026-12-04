@@ -16,17 +16,50 @@ export interface DialogFilter {
 }
 
 const MARKDOWN: DialogFilter = { name: 'Markdown', extensions: ['md'] }
+const WORD: DialogFilter = { name: 'Word document', extensions: ['docx'] }
 const PDF: DialogFilter = { name: 'PDF', extensions: ['pdf'] }
 
 /** The file types the open dialog offers. The first filter is the one shown. */
-export function openFilters(kind: 'doc' | 'pdf' | 'any'): DialogFilter[] {
-  if (kind === 'doc') return [MARKDOWN]
+export function openFilters(kind: 'doc' | 'pdf' | 'image' | 'any'): DialogFilter[] {
+  if (kind === 'doc') return [MARKDOWN, WORD]
   if (kind === 'pdf') return [PDF]
-  const both: DialogFilter = { name: 'Markdown and PDF', extensions: ['md', 'pdf'] }
-  return [both, MARKDOWN, PDF, { name: 'All files', extensions: ['*'] }]
+  if (kind === 'image') return [{ name: 'Pictures', extensions: ['png', 'jpg', 'jpeg', 'gif', 'bmp'] }]
+  const all: DialogFilter = { name: 'Documents and PDFs', extensions: ['md', 'docx', 'pdf'] }
+  return [all, MARKDOWN, WORD, PDF, { name: 'All files', extensions: ['*'] }]
 }
 
 export const SAVE_FILTERS: DialogFilter[] = [MARKDOWN]
+
+/** The file type Save as offers: a Word document's own, else Markdown. */
+export function saveFilters(suggestedPath: string): DialogFilter[] {
+  if (/\.docx$/i.test(suggestedPath)) return [WORD]
+  if (/\.pdf$/i.test(suggestedPath)) return [PDF]
+  return SAVE_FILTERS
+}
+
+/** A file's bytes. Errors are the plain-words ones. */
+export async function readBytes(file: string): Promise<Uint8Array> {
+  requirePath(file)
+  try {
+    const st = await fsp.stat(file)
+    if (st.isDirectory()) throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' })
+    return new Uint8Array(await fsp.readFile(file))
+  } catch (e) {
+    throw fsError(e, 'open', file)
+  }
+}
+
+/** Writes bytes atomically and returns when the file was modified. */
+export async function saveBytes(file: string, bytes: Uint8Array): Promise<{ mtimeMs: number }> {
+  requirePath(file)
+  if (!(bytes instanceof Uint8Array)) throw new Error("Couldn't save: there was nothing to write. Try saving again.")
+  try {
+    await writeAtomic(file, bytes)
+    return { mtimeMs: (await fsp.stat(file)).mtimeMs }
+  } catch (e) {
+    throw fsError(e, 'save', file)
+  }
+}
 
 // ---------------------------------------------------------------- errors
 

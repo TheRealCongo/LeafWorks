@@ -243,6 +243,8 @@ export async function forward(line: string, out: (s: string) => void = (s) => vo
 function main(): void {
   let buf = ''
   let chain = Promise.resolve()
+  // The AI app closed its end (it quit): there is no one left to answer, so stop quietly instead of throwing EPIPE.
+  process.stdout.on('error', () => process.exit(0))
   process.stdin.setEncoding('utf8')
   process.stdin.on('data', (chunk: string) => {
     buf += chunk

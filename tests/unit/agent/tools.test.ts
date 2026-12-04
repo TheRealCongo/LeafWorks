@@ -77,7 +77,7 @@ function problems(node: unknown, path: string): string[] {
 
 describe('the tool list', () => {
   it("has exactly the spec's tools, in the spec's order", () => {
-    expect(spec).toHaveLength(35)
+    expect(spec).toHaveLength(39)
     expect(TOOLS.map((t) => t.name)).toEqual(spec.map((t) => t.name))
     expect(new Set(TOOLS.map((t) => t.name)).size).toBe(TOOLS.length)
   })
@@ -164,7 +164,7 @@ describe('the tool list', () => {
     expect((props.template as Schema).enum).toBeUndefined()
     expect(TEMPLATES).toEqual(['blank', 'guide', 'opord', 'minutes', 'memo', 'sop', 'mod-readme'])
     expect(specText()).toContain('`blank`, `guide`, `opord`, `minutes`, `memo`, `sop`, `mod-readme`')
-    expect(Object.keys(props)).toEqual(['path', 'template', 'title', 'meta', 'answers', 'example'])
+    expect(Object.keys(props)).toEqual(['path', 'template', 'title', 'meta', 'answers', 'example', 'markdown'])
   })
 
   it('takes the page edits pdf_pages lists', () => {

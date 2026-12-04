@@ -125,6 +125,16 @@ test('every command is found in the palette by its label and runs from it', asyn
     }
     await runFromPalette(c)
   }
+  // Probe 1b: a Word document in front, for the Word bar's commands.
+  const needWord = needPdf.filter((c) => c.id.startsWith('word.'))
+  if (needWord.length) {
+    await page.evaluate(() => (globalThis as any).__press.word.newDoc())
+    for (const c of needWord) {
+      if (!(await available(page, c.id))) continue
+      await runFromPalette(c)
+      needPdf.splice(needPdf.indexOf(c), 1)
+    }
+  }
   const missing: string[] = []
   if (needPdf.length) {
     await showPdfPage(page)

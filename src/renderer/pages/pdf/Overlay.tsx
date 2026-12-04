@@ -6,16 +6,25 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { createPortal } from 'react-dom'
 import { Trash2 } from 'lucide-react'
 import type { Rect } from '@shared/pdf/types'
-import { addMark, isHighlight, pdfDoc, removeMarks, updateMark, usePdfs, type BoxMark, type Mark } from '../../store/pdfs'
-import { setUi, usePdfUi, type FillKind } from '../../store/pdfUi'
+import { addField, freeFieldName, listFields } from '@shared/pdf/forms'
+import { addMark, isHighlight, pdfDoc, removeMarks, transform, updateMark, usePdfs, type BoxMark, type Mark } from '../../store/pdfs'
+import { setUi, usePdfUi, type FieldKind, type FillKind } from '../../store/pdfUi'
 import { promptText } from '../../ui/dialogs'
 import { notify } from '../../store/notices'
-import { curvePath, pdfRectToPx, pxPointToPdf, pxRectToPdf, rectFromCorners, smoothStroke, textBoxSize, type PxRect, type ViewportLike } from './geometry'
+import { curvePath, pdfRectToPx, pxPointToPdf, pxRectToPdf, rectFromCorners, shapePath, smoothStroke, textBoxSize, type PxRect, type ViewportLike } from './geometry'
 import { useBridge, type Bridge } from './viewerBridge'
+import { addLinkAt } from './dialogs/Links'
 
 // Highlight colours as the page shows them (the file gets the named colour, see src/shared/pdf/annotate.ts).
 const SHOWN: Record<string, string> = { yellow: '255,235,59', green: '140,230,115', blue: '128,191,255', pink: '255,153,204', orange: '255,179,77', red: '229,51,51', black: '0,0,0' }
 const rgb = (name: string): string => SHOWN[name] ?? SHOWN.yellow
+/** Shapes are drawn in red while the colour is still the highlighter's yellow, as underlines are. */
+const shapeColor = (name: string): string => (name === 'yellow' ? 'red' : name)
+/** Pixels per point; a turned page swaps x and y, so measure the length, not the x step. */
+const pxPerPoint = (vp: ViewportLike): number => {
+  const [a, b] = [vp.convertToViewportPoint(0, 0), vp.convertToViewportPoint(1, 0)]
+  return Math.hypot(b[0] - a[0], b[1] - a[1])
+}
 
 const STAMP_COLORS: Record<string, string> = { APPROVED: '26,128,51', REVIEWED: '38,102,191', DRAFT: '102,102,102', 'NOT APPROVED': '191,38,38' }
 
@@ -77,6 +86,7 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
   const vp = view?.viewport as ViewportLike | undefined
   const [ink, setInk] = useState<{ x: number; y: number }[] | null>(null)
   const [band, setBand] = useState<PxRect | null>(null)
+  const [drag, setDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
   if (!vp) return null
 
@@ -92,10 +102,13 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
     if (tool === 'ink') {
       e.currentTarget.setPointerCapture(e.pointerId)
       setInk([p])
-    } else if (tool === 'redact') {
+    } else if (tool === 'redact' || tool === 'link') {
       e.currentTarget.setPointerCapture(e.pointerId)
       start.current = p
       setBand(rectFromCorners(p, p))
+    } else if (tool === 'shape') {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      setDrag({ from: p, to: p })
     } else {
       void place(tool, docId, page, vp, p)
     }
@@ -104,6 +117,7 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
     const p = local(e)
     if (ink) setInk((s) => (s ? [...s, p] : s))
     else if (band && start.current) setBand(rectFromCorners(start.current, p))
+    else if (drag) setDrag((s) => (s ? { ...s, to: p } : s))
   }
   const onUp = (): void => {
     if (ink) {
@@ -117,7 +131,17 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
       const b = band
       setBand(null)
       start.current = null
-      if (b.width >= 4 && b.height >= 4) addMark(docId, { kind: 'redact', page, rects: [pxRectToPdf(vp, b)], reason: usePdfUi.getState().reason })
+      if (b.width >= 4 && b.height >= 4) {
+        if (tool === 'link') void addLinkAt(docId, page, pxRectToPdf(vp, b))
+        else addMark(docId, { kind: 'redact', page, rects: [pxRectToPdf(vp, b)], reason: usePdfUi.getState().reason })
+      }
+    } else if (drag) {
+      const g = drag
+      setDrag(null)
+      const ui = usePdfUi.getState()
+      const [w, h] = [Math.abs(g.to.x - g.from.x), Math.abs(g.to.y - g.from.y)]
+      const big = ui.shape === 'line' || ui.shape === 'arrow' ? Math.hypot(w, h) >= 4 : w >= 4 && h >= 4
+      if (big) addMark(docId, { kind: 'shape', page, shape: ui.shape, from: pxPointToPdf(vp, g.from.x, g.from.y), to: pxPointToPdf(vp, g.to.x, g.to.y), color: shapeColor(ui.color), width: ui.inkWidth })
     }
   }
 
@@ -128,10 +152,15 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
       ))}
       {ink && (
         <svg className="press-live" aria-hidden="true">
-          <path d={curvePath(ink)} fill="none" stroke={`rgb(${rgb(usePdfUi.getState().color === 'yellow' ? 'black' : usePdfUi.getState().color)})`} strokeWidth={usePdfUi.getState().inkWidth * (vp.convertToViewportPoint(1, 0)[0] - vp.convertToViewportPoint(0, 0)[0])} strokeLinecap="round" strokeLinejoin="round" />
+          <path d={curvePath(ink)} fill="none" stroke={`rgb(${rgb(usePdfUi.getState().color === 'yellow' ? 'black' : usePdfUi.getState().color)})`} strokeWidth={usePdfUi.getState().inkWidth * pxPerPoint(vp)} strokeLinecap="round" strokeLinejoin="round" />
         </svg>
       )}
-      {band && <div className="press-band" style={{ left: band.left, top: band.top, width: band.width, height: band.height }} />}
+      {drag && (
+        <svg className="press-live" aria-hidden="true" data-shape-live>
+          <path d={shapePath(usePdfUi.getState().shape, drag.from, drag.to, usePdfUi.getState().inkWidth, pxPerPoint(vp))} fill="none" stroke={`rgb(${rgb(shapeColor(usePdfUi.getState().color))})`} strokeWidth={usePdfUi.getState().inkWidth * pxPerPoint(vp)} strokeLinecap="round" strokeLinejoin="round" />
+        </svg>
+      )}
+      {band && <div className={tool === 'link' ? 'press-band link' : 'press-band'} style={{ left: band.left, top: band.top, width: band.width, height: band.height }} />}
       {capturing && <div className={`press-capture tool-${tool}`} data-capture={page} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />}
     </>
   )
@@ -164,7 +193,27 @@ async function place(tool: string, docId: string, page: number, vp: ViewportLike
     setUi({ tool: 'select', signature: null })
   } else if (tool === 'fill') {
     await placeFill(docId, page, pt, ui.fill)
+  } else if (tool === 'field') {
+    await placeField(docId, page, pt, ui.fieldKind)
   }
+}
+
+/** Adds a form field where the page was clicked (its top left corner), after asking its name (and a list's choices). */
+async function placeField(docId: string, page: number, pt: { x: number; y: number }, kind: FieldKind): Promise<void> {
+  const d = pdfDoc(docId)
+  if (!d) return
+  const name = await promptText('Add a form field', 'Name of the field (what a form-filling program shows)', freeFieldName(await listFields(d.bytes).catch(() => []), kind), 'Add')
+  if (!name?.trim()) return
+  let options: string[] | undefined
+  if (kind === 'dropdown') {
+    const list = await promptText('Choices', 'The choices, with commas between them', '', 'Add')
+    if (!list) return
+    options = list.split(',')
+  }
+  const size = kind === 'checkbox' ? { w: 14, h: 14 } : kind === 'dropdown' ? { w: 140, h: 20 } : { w: 200, h: 20 }
+  const rect = { x: pt.x, y: pt.y - size.h, ...size }
+  await transform(docId, 'Add a form field', (b) => addField(b, { kind, name, page, rect, options }), { cancellable: false })
+  setUi({ tool: 'select' })
 }
 
 async function placeFill(docId: string, page: number, pt: { x: number; y: number }, kind: FillKind): Promise<void> {
@@ -204,7 +253,7 @@ function pictureUrl(bytes: Uint8Array): string {
 }
 
 function MarkView({ docId, mark: m, vp }: { docId: string; mark: Mark; vp: ViewportLike }): JSX.Element | null {
-  const scale = Math.abs(vp.convertToViewportPoint(1, 0)[0] - vp.convertToViewportPoint(0, 0)[0])
+  const scale = pxPerPoint(vp)
   const px = (r: Rect): PxRect => pdfRectToPx(vp, r)
   const style = (r: PxRect, extra: CSSProperties = {}): CSSProperties => ({ left: r.left, top: r.top, width: r.width, height: r.height, ...extra })
   const common = { 'data-mark': m.id, 'data-mark-kind': m.kind, title: `${m.author}` }
@@ -228,6 +277,15 @@ function MarkView({ docId, mark: m, vp }: { docId: string; mark: Mark; vp: Viewp
           </div>
         ))}
       </>
+    )
+  }
+  if (m.kind === 'shape') {
+    const [ax, ay] = vp.convertToViewportPoint(m.from.x, m.from.y)
+    const [bx, by] = vp.convertToViewportPoint(m.to.x, m.to.y)
+    return (
+      <svg className="press-live" aria-hidden="true" {...{ 'data-mark': m.id, 'data-mark-kind': 'shape', 'data-shape': m.shape }}>
+        <path d={shapePath(m.shape, { x: ax, y: ay }, { x: bx, y: by }, m.width, scale)} fill="none" stroke={`rgb(${rgb(m.color)})`} strokeWidth={m.width * scale} strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
     )
   }
   if (m.kind === 'ink') {

@@ -18,6 +18,8 @@ interface Tip {
   el: HTMLElement
   label: string
   keys: string
+  /** What it does, in plain words, when the element says (`data-what`). */
+  what: string
   /** Set when the control is disabled: why. */
   why: string
   left: number
@@ -29,14 +31,18 @@ function isDisabled(el: HTMLElement): boolean {
   return el.matches(':disabled, [aria-disabled="true"]')
 }
 
-/** What a tooltip says for an element: the command's label and shortcut, and why it is disabled when it is. */
-export function tipFor(el: HTMLElement): Pick<Tip, 'label' | 'keys' | 'why'> {
+/**
+ * What a tooltip says for an element: the command's label and shortcut, what it does, and why it is disabled when it is.
+ * A shortcut only the editor knows (Ctrl+B, Tab) isn't registered, so the element names it in `data-keys`; `data-what`
+ * says what the command does, and `data-why` why it can't run at the caret.
+ */
+export function tipFor(el: HTMLElement): Pick<Tip, 'label' | 'keys' | 'what' | 'why'> {
   const id = commandIdOf(el)
   const c = id ? useRegistry.getState().commands[id] : undefined
   const label = c?.label ?? el.dataset.title ?? el.getAttribute('aria-label') ?? el.textContent?.trim() ?? ''
   let why = ''
   if (isDisabled(el) || (c && !commandAvailable(c))) why = el.dataset.why ?? c?.why ?? 'It is not available right now.'
-  return { label, keys: c ? keysText(c) : '', why }
+  return { label, keys: (c ? keysText(c) : '') || el.dataset.keys || '', what: el.dataset.what ?? '', why }
 }
 
 function place(el: HTMLElement): Pick<Tip, 'left' | 'top' | 'above'> {
@@ -126,6 +132,7 @@ export function Tooltips(): JSX.Element | null {
     <div id="press-tooltip" className={tip.above ? 'tooltip above' : 'tooltip'} role="tooltip" style={{ left: tip.left, top: tip.top }}>
       <span className="tip-label">{tip.label}</span>
       {tip.keys && <span className="kbd">{tip.keys}</span>}
+      {tip.what && <span className="tip-what">{tip.what}</span>}
       {tip.why && <span className="tip-why">{tip.why}</span>}
     </div>
   )

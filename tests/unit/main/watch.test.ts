@@ -3,7 +3,7 @@ import path from 'path'
 import { afterEach, describe, expect, it } from 'vitest'
 import type { FileChange } from '@shared/api'
 import { writeAtomic } from '../../../src/main/fsAtomic'
-import { Watcher } from '../../../src/main/watch'
+import { Watcher, fingerprint, isBinaryDoc } from '../../../src/main/watch'
 import type { WatcherOptions } from '../../../src/main/watch'
 import { tmpRoot } from './tmp'
 
@@ -277,6 +277,39 @@ describe('Watcher', () => {
     w.close()
     expect(w.isWatched(a) || w.isWatched(b)).toBe(false)
     await fsp.writeFile(a, 'two\n')
+    await sleep(SETTLE)
+    expect(seen).toEqual([])
+  })
+})
+
+describe('Watcher, Word documents', () => {
+  const docxFile = (bytes: Uint8Array): string => {
+    const file = path.join(tmpRoot(), 'Brief.docx')
+    writeFileSync(file, bytes)
+    return file
+  }
+
+  it('compares a .docx by its bytes and reports a fingerprint, not its text', async () => {
+    const file = docxFile(new Uint8Array([80, 75, 3, 4, 1]))
+    const { w, seen } = start()
+    await w.watch(file)
+    // The same text when read as UTF-8 (both bytes are invalid), different bytes: still a change.
+    await fsp.writeFile(file, new Uint8Array([80, 75, 3, 4, 0xff]))
+    await waitFor(() => seen.length > 0)
+    await fsp.writeFile(file, new Uint8Array([80, 75, 3, 4, 0xfe]))
+    await waitFor(() => seen.length > 1)
+    expect(seen[0].text).toBe(fingerprint(new Uint8Array([80, 75, 3, 4, 0xff])))
+    expect(seen[1].text).toBe(fingerprint(new Uint8Array([80, 75, 3, 4, 0xfe])))
+    expect(isBinaryDoc(file)).toBe(true)
+    expect(isBinaryDoc('C:\\a\\Guide.md')).toBe(false)
+  })
+
+  it('ignores our own save of a .docx', async () => {
+    const file = docxFile(new Uint8Array([1]))
+    const { w, seen } = start()
+    await w.watch(file)
+    const mine = new Uint8Array([2, 3])
+    await w.writing(file, fingerprint(mine), () => writeAtomic(file, mine))
     await sleep(SETTLE)
     expect(seen).toEqual([])
   })

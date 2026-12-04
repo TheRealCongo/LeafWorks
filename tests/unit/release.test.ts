@@ -64,7 +64,8 @@ describe('electron-builder.yml', () => {
     for (const dir of ['styles', 'templates', 'kits', 'fonts', 'mcp']) expect(builder).toContain(`from: resources/${dir}\n    to: resources/${dir}`)
     expect(builder).toContain('from: build/icon.png\n    to: icon.png')
     expect(builder).toContain('from: resources/sample\n    to: resources/sample')
-    expect(builder).toContain('from: node_modules/pdfjs-dist/standard_fonts\n    to: resources/pdfjs/standard_fonts')
+    // All of pdf.js's data (character maps, standard fonts, decoders, colour profiles, note icons), not just the fonts.
+    expect(builder).toContain('from: resources/pdfjs\n    to: resources/pdfjs')
   })
 
   it('has a script for the installer and zip and one for the folder alone', () => {

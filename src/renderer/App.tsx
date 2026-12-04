@@ -45,9 +45,10 @@ export function App(): JSX.Element {
       <SettingsPopup />
       <Palette />
       <ShortcutsDialog />
-      <DialogHost />
       <PdfDialogs />
       <SignaturePadHost />
+      {/* After the dialogs above: a question asked from inside one of them (a prompt, a confirm) shows over it. */}
+      <DialogHost />
       <IntroHost />
       <Notices />
       <Tooltips />

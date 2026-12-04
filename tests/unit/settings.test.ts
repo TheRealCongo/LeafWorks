@@ -137,3 +137,14 @@ describe('PDF additions', () => {
     expect(normalizeSettings({ pdf: { toolKeys: false } }).pdf.toolKeys).toBe(false)
   })
 })
+
+describe('saved actions and PDF/A in settings', () => {
+  it('keeps valid actions and the PDF/A switch, and drops the rest', () => {
+    const s = normalizeSettings({ pdf: { archive: true, actions: [{ id: 'a', name: 'Publish', steps: [{ op: 'flatten' }, { op: 'bogus' }] }, { id: 'b', name: '', steps: [{ op: 'flatten' }] }] } })
+    expect(s.pdf.archive).toBe(true)
+    expect(s.pdf.actions).toEqual([{ id: 'a', name: 'Publish', steps: [{ op: 'flatten' }] }])
+    const plain = normalizeSettings({ pdf: { archive: 'yes', actions: 'junk' } })
+    expect(plain.pdf.archive).toBeUndefined()
+    expect(plain.pdf.actions).toBeUndefined()
+  })
+})

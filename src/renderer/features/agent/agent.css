@@ -52,3 +52,6 @@ pre.snippet { margin: 0; padding: 8px 10px; background: var(--field); border: 1p
 .sugg .acts { display: flex; gap: 6px; }
 .sugg.done { opacity: 0.6; }
 .pad-head { margin: 0 0 4px; }
+.agents-other { margin-top: 8px; }
+.agents-other summary { cursor: pointer; color: var(--muted); padding: 4px 0; }
+.agents-other[open] summary { color: var(--fg); margin-bottom: 6px; }

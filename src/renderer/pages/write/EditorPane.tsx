@@ -1,12 +1,14 @@
 /**
- * The Write page's Editor pane: tabs for the open documents, the changed-on-disk banner, the find bar, and the
- * focused document's editor (Draft view, drawn in the house style's own colors).
+ * The Write page's Editor pane: tabs for the open documents (TG and Word), the formatting bar for the kind of file in
+ * front (the TG bar for .md, the Word bar for .docx), the changed-on-disk banner, the find bar, and the focused
+ * document's editor (Draft view, drawn in the house style's own colors; a Word document on its page).
  */
 import { useLayoutEffect, useRef } from 'react'
-import { FilePlus, FolderOpen, History, MessageSquarePlus, Search, X } from 'lucide-react'
+import { FilePlus, FileText, FolderOpen, History, MessageSquarePlus, Search, X } from 'lucide-react'
 import { DocTabs } from '../../ui/DocTabs'
 import { Pane } from '../../ui/Pane'
 import { closeDocument, focusDocument, keepMine, mergeFromDisk, reloadDocument, session, useDocs, newDocument } from '../../store/documents'
+import { closeWord, dismissWordBanner, focusWord, newWordDocument, reloadWordFromDisk, useWords, wordSession } from '../../store/words'
 import { openHistory } from './HistoryDialog'
 import { pickAndOpen } from './fileCommands'
 import { CommentsDrawer } from '../../features/comments/CommentsDrawer'
@@ -14,23 +16,46 @@ import { MarginPins } from '../../features/comments/MarginPins'
 import { BlockDialogs } from './BlockDialogs'
 import { CommandStrip, EditorContextMenu, openEditorMenu } from './CommandStrip'
 import { FindBar, openFind } from './FindReplace'
+import { FormatBar } from './FormatBar'
+import { WordBar } from './WordBar'
+import { WordComments } from './WordComments'
+import { installWordCommands } from './wordCommands'
 import { runCommand } from '../../ui/registry'
 
 export { openFind, useFindBar } from './FindReplace'
 
+installWordCommands()
+
 function WriteTabs(): JSX.Element | null {
   const docs = useDocs((s) => s.docs)
   const focused = useDocs((s) => s.focused)
+  const words = useWords((s) => s.docs)
+  const word = useWords((s) => s.focused)
   return (
     <DocTabs
-      tabs={docs.map((d) => ({ id: d.id, name: d.name, path: d.path, dirty: d.dirty }))}
-      focused={focused}
-      onFocus={focusDocument}
-      onClose={(id) => void closeDocument(id)}
+      tabs={[...docs.map((d) => ({ id: d.id, name: d.name, path: d.path, dirty: d.dirty })), ...words.map((d) => ({ id: d.id, name: d.name, path: d.path, dirty: d.dirty }))]}
+      focused={focused ?? word}
+      onFocus={(id) => (wordSession(id) ? focusWord(id) : focusDocument(id))}
+      onClose={(id) => void (wordSession(id) ? closeWord(id) : closeDocument(id))}
       label="Open documents"
       attr="data-doc-tab"
     />
   )
+}
+
+/** Adopts a Word document's page (its editor) into the pane. */
+function WordHost({ id }: { id: string }): JSX.Element {
+  const box = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const s = wordSession(id)
+    const el = box.current
+    if (!s || !el) return
+    el.appendChild(s.host)
+    return () => {
+      if (s.host.parentElement === el) el.removeChild(s.host)
+    }
+  }, [id])
+  return <div ref={box} className="lw-word-host" data-word-host={id} />
 }
 
 function Banner({ id }: { id: string }): JSX.Element | null {
@@ -62,6 +87,33 @@ function Banner({ id }: { id: string }): JSX.Element | null {
   )
 }
 
+/** A Word document's file changed or went away on disk. There is no merge for Word: reload or keep yours. */
+function WordBanner({ id }: { id: string }): JSX.Element | null {
+  const banner = useWords((s) => s.docs.find((d) => d.id === id)?.banner ?? null)
+  if (!banner) return null
+  if (banner === 'deleted') {
+    return (
+      <div className="banner warn" role="alert" data-banner="deleted">
+        <span>This file was deleted or moved on disk. Save to write it back, or close it.</span>
+        <button type="button" className="btn sm" onClick={() => dismissWordBanner(id)}>
+          Dismiss
+        </button>
+      </div>
+    )
+  }
+  return (
+    <div className="banner warn" role="alert" data-banner="changed">
+      <span>This file changed on disk while you have unsaved changes. Reload keeps your version in History first.</span>
+      <button type="button" className="btn sm" data-banner-action="reload" onClick={() => void reloadWordFromDisk(id)}>
+        Reload
+      </button>
+      <button type="button" className="btn sm primary" data-banner-action="keep" onClick={() => dismissWordBanner(id)}>
+        Keep mine
+      </button>
+    </div>
+  )
+}
+
 /** Adopts the focused session's editor element. */
 function EditorHost({ id }: { id: string }): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
@@ -84,7 +136,7 @@ function EditorHost({ id }: { id: string }): JSX.Element {
 function Empty(): JSX.Element {
   return (
     <div className="placeholder empty-doc">
-      <p>Open a TG document to write in it, or start a new one.</p>
+      <p>Open a document to write in it, or start a new one: a TG document (.md) or a Word document (.docx).</p>
       <div className="acts">
         <button type="button" className="btn primary" onClick={() => void pickAndOpen()}>
           <FolderOpen />
@@ -92,10 +144,14 @@ function Empty(): JSX.Element {
         </button>
         <button type="button" className="btn" onClick={() => newDocument()}>
           <FilePlus />
-          New
+          New TG document
+        </button>
+        <button type="button" className="btn" data-new-word onClick={() => newWordDocument()}>
+          <FileText />
+          New Word document
         </button>
       </div>
-      <p className="hint">You can also drop a .md file on the window.</p>
+      <p className="hint">You can also drop a .md or .docx file on the window.</p>
     </div>
   )
 }
@@ -103,13 +159,26 @@ function Empty(): JSX.Element {
 export function EditorPane(): JSX.Element {
   const focused = useDocs((s) => s.focused)
   const d = useDocs((s) => s.docs.find((x) => x.id === s.focused))
+  const word = useWords((s) => s.focused)
+  const w = useWords((s) => s.docs.find((x) => x.id === s.focused))
+  const front = d ?? w
   return (
     <Pane
       id="editor"
       title="Editor"
-      badge={d ? `${d.name}${d.dirty ? ' ●' : ''}` : undefined}
+      badge={front ? `${front.name}${front.dirty ? ' ●' : ''}` : undefined}
       actions={
-        d && (
+        !d && w ? (
+          <>
+            <button type="button" className="iconbtn" aria-label="Add a comment" title="Add a comment on the selected words (Ctrl+Alt+M)" data-comment-add onMouseDown={(e) => e.preventDefault()} onClick={() => runCommand('review.addComment')}>
+              <MessageSquarePlus />
+            </button>
+            <button type="button" className="iconbtn" aria-label="History" title={w.path ? 'History: earlier versions of this file' : 'Save the document first: history is kept for saved files.'} data-history disabled={!w.path} onClick={() => void openHistory(w.id)}>
+              <History />
+            </button>
+          </>
+        ) : (
+          d && (
           <>
             <CommandStrip />
             <button type="button" className="iconbtn" aria-label="Add a comment" title="Add a comment on the selected words (Ctrl+Alt+M)" data-comment-add onMouseDown={(e) => e.preventDefault()} onClick={() => runCommand('review.addComment')}>
@@ -122,16 +191,26 @@ export function EditorPane(): JSX.Element {
               <History />
             </button>
           </>
+          )
         )
       }
     >
       <WriteTabs />
+      {focused && <FormatBar />}
+      {!focused && word && <WordBar />}
+      {!focused && word && <WordBanner id={word} />}
+      {!focused && word && <FindBar id={word} />}
       {focused && <Banner id={focused} />}
       {focused && <FindBar id={focused} />}
       {focused ? (
         <div className="editor-row">
           <EditorHost id={focused} />
           <CommentsDrawer />
+        </div>
+      ) : word ? (
+        <div className="editor-row">
+          <WordHost id={word} />
+          <WordComments id={word} />
         </div>
       ) : (
         <Empty />

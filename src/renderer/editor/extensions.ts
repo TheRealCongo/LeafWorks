@@ -180,7 +180,8 @@ export function applyDocToEditor(editor: Editor, next: PressDoc, link: TgSession
 
 // ---------------------------------------------------------------- keyboard
 
-function topLevel(state: EditorState): { node: PmNode; pos: number; index: number } | null {
+/** The top-level node the selection starts in, with its position and index. */
+export function topLevel(state: EditorState): { node: PmNode; pos: number; index: number } | null {
   const $from = state.selection.$from
   if ($from.depth < 1) {
     const node = state.doc.nodeAt($from.pos)
@@ -201,7 +202,8 @@ function insertAfter(editor: Editor, node: PmNode): boolean {
   return true
 }
 
-function newPara(editor: Editor, numbered: boolean): PmNode {
+/** An empty paragraph, numbered or not, with a new id. */
+export function newPara(editor: Editor, numbered: boolean): PmNode {
   return editor.schema.nodes[NODE.para].create({ id: newId('b_'), numbered, label: null })
 }
 
@@ -255,7 +257,7 @@ function moveCell(editor: Editor, dir: 1 | -1): boolean {
 }
 
 /** Whether a part (or front part) comes before `pos`: paragraphs there are numbered. */
-function numberedHere(doc: PmNode, pos: number): boolean {
+export function numberedHere(doc: PmNode, pos: number): boolean {
   let found = false
   doc.forEach((n, offset) => {
     if (offset < pos && (n.type.name === NODE.part || n.type.name === NODE.front)) found = true
@@ -263,7 +265,7 @@ function numberedHere(doc: PmNode, pos: number): boolean {
   return found
 }
 
-const TEXT_BLOCKS: ReadonlySet<string> = new Set([NODE.para, NODE.bullet, NODE.note, NODE.subhead, NODE.band])
+export const TEXT_BLOCKS: ReadonlySet<string> = new Set([NODE.para, NODE.bullet, NODE.note, NODE.subhead, NODE.band])
 
 /** Ctrl+Shift+Enter: a page break after this block (in place of it when it is an empty text block), then room to write. */
 export function insertPageBreak(editor: Editor): boolean {

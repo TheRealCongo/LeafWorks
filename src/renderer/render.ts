@@ -70,6 +70,40 @@ async function render(html: string, sheets: Sheet[], ids: string[] = []): Promis
 
 window.__pressRender = render
 
+/** Where a page of a Word document starts: the paragraph (its index in the document) and the character in it. */
+export interface WordPageStart {
+  page: number
+  wpi: number
+  offset: number
+}
+
+/**
+ * Lays out a Word document (store/words.ts pagedWord with `map`) and says where each page after the first starts.
+ * Paragraphs carry `data-wpi` (their index), `data-wpo` (where their text starts in the document's paragraph, for one
+ * split at a page break) and `data-wlen` (their text's length): a paragraph Paged.js split across pages continues with
+ * the rest of its text, so the page starts that many characters in.
+ */
+async function wordMap(html: string, sheets: Sheet[]): Promise<{ pages: number; starts: WordPageStart[] }> {
+  const r = await render(html, sheets, [])
+  const starts: WordPageStart[] = []
+  document.querySelectorAll('#pages .pagedjs_page').forEach((p, i) => {
+    if (i === 0) return
+    const el = p.querySelector<HTMLElement>('.pagedjs_page_content [data-wpi]')
+    if (!el) return
+    const len = Number(el.dataset.wlen) || 0
+    const cont = el.hasAttribute('data-split-from') ? Math.max(0, len - (el.textContent ?? '').length) : 0
+    starts.push({ page: i + 1, wpi: Number(el.dataset.wpi), offset: (Number(el.dataset.wpo) || 0) + cont })
+  })
+  return { pages: r.pages, starts }
+}
+
+declare global {
+  interface Window {
+    __pressWordMap: typeof wordMap
+  }
+}
+window.__pressWordMap = wordMap
+
 // pdf.js runs its worker on this thread: nothing is fetched or started, and the window needs no worker permission.
 ;(globalThis as { pdfjsWorker?: unknown }).pdfjsWorker = { WorkerMessageHandler }
 

@@ -39,7 +39,11 @@ test('Settings › Agents with BaseWorks and its connector: a Connect button, no
   await expect(page.locator('[data-agents-server]')).toContainText(`127.0.0.1:${e.port}`)
   await expect(page.locator('[data-agents-mode="suggest"]')).toBeVisible()
   await expect(page.locator('[data-agents-connect]')).toBeVisible()
-  await expect(page.locator('[data-snippet]')).toHaveCount(0)
+  // The setups for an AI app BaseWorks doesn't list are there, folded away until asked for.
+  await expect(page.locator('[data-snippet]').first()).toBeHidden()
+  await page.locator('[data-agents-other] summary').click()
+  await expect(page.locator('[data-snippet]')).toHaveCount(3)
+  await expect(page.locator('[data-snippet]').first()).toBeVisible()
   // In a test run the button starts nothing; it must not report a problem either.
   await page.locator('[data-agents-connect]').click()
   await page.waitForTimeout(300)

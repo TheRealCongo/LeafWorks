@@ -1,12 +1,17 @@
 /**
- * The Write page's dialogs for the insert commands: Insert table (rows and columns), Insert reference (a picker) and
- * Insert symbol (a short list to search). They are built with Modal from ui/dialogs.tsx; the commands that open them
- * are in blockCommands.ts.
+ * The Write page's dialogs for the insert commands: Insert table (rows and columns), Insert reference (a picker),
+ * Insert symbol (a short list to search), Link (the words and the web address) and Insert chapter or appendix (its
+ * title and header words). They are built with Modal from ui/dialogs.tsx; the commands that open them are in
+ * blockCommands.ts.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link2, Omega } from 'lucide-react'
 import { referenceTargets } from '../../editor/refs'
 import { editorDoc } from '../../editor/docState'
+import type { Editor } from '@tiptap/core'
+import { checkLinkAddress, checkPart, insertPart, linkAt, setLink, type PartKind } from '../../editor/format'
+import { insertWordTable } from '../../word/commands'
+import { useWords, wordSession } from '../../store/words'
 import { codeOf, recentSymbols, rememberSymbol, searchSymbols } from '../../editor/symbols'
 import { session, useDocs } from '../../store/documents'
 import { Modal } from '../../ui/dialogs'
@@ -35,6 +40,8 @@ function TableDialog({ docId }: { docId: string }): JSX.Element {
     later(() => {
       const s = session(docId)
       if (s) insertTableAt(s, r, c)
+      const w = wordSession(docId)
+      if (w) insertWordTable(w.editor, r, c)
     })
   }
   const field = (label: string, value: string, set: (v: string) => void, first = false): JSX.Element => (
@@ -82,6 +89,142 @@ function TableDialog({ docId }: { docId: string }): JSX.Element {
         {field('Columns', cols, setCols)}
       </div>
       <p className="fine">The table gets a caption, and the cursor goes into it. Column widths start equal.</p>
+      {error && (
+        <p className="fine err" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------- Link, and Insert chapter or appendix
+
+/** A labelled text field of these dialogs; Enter in it submits. */
+function TextField({ label, value, set, onEnter, first = false, hook, placeholder }: { label: string; value: string; set: (v: string) => void; onEnter: () => void; first?: boolean; hook: string; placeholder?: string }): JSX.Element {
+  return (
+    <label className="lw-form-field">
+      <span className="cap">{label}</span>
+      <input
+        className="field"
+        value={value}
+        autoFocus={first}
+        placeholder={placeholder}
+        data-field={hook}
+        spellCheck={hook !== 'href'}
+        onChange={(e) => set(e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            onEnter()
+          }
+        }}
+      />
+    </label>
+  )
+}
+
+function LinkDialog({ docId }: { docId: string }): JSX.Element {
+  // What the dialog is for is read once, as it opens; the editor keeps its selection meanwhile.
+  const [was] = useState(() => {
+    const state = editorOf(docId)?.state
+    const href = state ? linkAt(state) : null
+    return { href, needsText: !!state && state.selection.empty && href === null }
+  })
+  const [text, setText] = useState('')
+  const [href, setHref] = useState(was.href ?? 'https://')
+  const [error, setError] = useState('')
+  const finish = (address: string): void => {
+    close()
+    later(() => {
+      const editor = editorOf(docId)
+      if (editor) setLink(editor, address, text.trim())
+    })
+  }
+  const submit = (): void => {
+    if (was.needsText && !text.trim()) return setError('Type the words the link shows.')
+    const bad = checkLinkAddress(href.trim())
+    if (bad) return setError(bad)
+    finish(href.trim())
+  }
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v)
+    setError('')
+  }
+  return (
+    <Modal
+      title={was.href ? 'Change link' : 'Link'}
+      onClose={close}
+      className="lw-form-dialog"
+      actions={
+        <>
+          {was.href && (
+            <button type="button" className="btn" data-link-remove onClick={() => finish('')}>
+              Remove link
+            </button>
+          )}
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" data-dialog-ok onClick={submit}>
+            {was.href ? 'Change' : 'Link'}
+          </button>
+        </>
+      }
+    >
+      {was.needsText && <TextField label="Words to show" hook="text" value={text} set={edit(setText)} onEnter={submit} first />}
+      <TextField label="Web address" hook="href" value={href} set={edit(setHref)} onEnter={submit} first={!was.needsText} />
+      <p className="fine">Only http and https addresses. In the PDF the words are a link to it.</p>
+      {error && (
+        <p className="fine err" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+function PartDialog({ docId, kind }: { docId: string; kind: PartKind }): JSX.Element {
+  const word = kind === 'chapter' ? 'chapter' : 'appendix'
+  const [title, setTitle] = useState('')
+  const [header, setHeader] = useState('')
+  const [error, setError] = useState('')
+  const submit = (): void => {
+    const bad = checkPart(title, header)
+    if (bad) return setError(bad)
+    close()
+    later(() => {
+      const s = session(docId)
+      if (s) insertPart(s.editor, kind, title, header)
+    })
+  }
+  const edit = (set: (v: string) => void) => (v: string) => {
+    set(v)
+    setError('')
+  }
+  return (
+    <Modal
+      title={`Insert ${word}`}
+      onClose={close}
+      className="lw-form-dialog"
+      actions={
+        <>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" data-dialog-ok onClick={submit}>
+            Insert
+          </button>
+        </>
+      }
+    >
+      <TextField label="Title" hook="title" value={title} set={edit(setTitle)} onEnter={submit} first placeholder={kind === 'chapter' ? 'Battle drills' : 'Hand signals'} />
+      <TextField label="Header words, 1 to 3" hook="header" value={header} set={edit(setHeader)} onEnter={submit} placeholder="Battle Drills" />
+      <p className="fine">
+        The {word} starts after the block with the cursor; what follows belongs to it until the next chapter or appendix.
+        LeafWorks numbers it and its paragraphs. The header words are printed big above its title band.
+      </p>
       {error && (
         <p className="fine err" role="alert">
           {error}
@@ -214,10 +357,10 @@ function SymbolDialog({ docId }: { docId: string }): JSX.Element {
         close()
         rememberSymbol(sym.char)
         later(() => {
-          const live = session(docId)
-          if (!live) return
-          live.editor.view.focus()
-          live.editor.view.dispatch(live.editor.state.tr.insertText(sym.char).scrollIntoView())
+          const editor = editorOf(docId)
+          if (!editor) return
+          editor.view.focus()
+          editor.view.dispatch(editor.state.tr.insertText(sym.char).scrollIntoView())
         })
       }}
     />
@@ -228,8 +371,20 @@ function SymbolDialog({ docId }: { docId: string }): JSX.Element {
 export function BlockDialogs(): JSX.Element | null {
   const dialog = useBlockUi((s) => s.dialog)
   const focused = useDocs((s) => s.focused)
-  if (!dialog || !focused) return null
-  if (dialog === 'table') return <TableDialog key="table" docId={focused} />
+  const word = useWords((s) => s.focused)
+  // Table, link and symbol work in a Word document too; the rest are TG's.
+  const target = focused ?? word
+  if (!dialog || !target) return null
+  if (dialog === 'table') return <TableDialog key="table" docId={target} />
+  if (dialog === 'link') return <LinkDialog key="link" docId={target} />
+  if (dialog === 'symbol') return <SymbolDialog key="symbol" docId={target} />
+  if (!focused) return null
   if (dialog === 'reference') return <ReferenceDialog key="reference" docId={focused} />
-  return <SymbolDialog key="symbol" docId={focused} />
+  if (dialog === 'chapter' || dialog === 'appendix') return <PartDialog key={dialog} docId={focused} kind={dialog} />
+  return null
+}
+
+/** The editor of the document with this id: a TG document's or a Word document's. */
+function editorOf(docId: string): Editor | undefined {
+  return session(docId)?.editor ?? wordSession(docId)?.editor
 }

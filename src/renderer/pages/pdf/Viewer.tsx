@@ -24,11 +24,18 @@ import {
   Copy as CopyIcon,
   Underline,
   Strikethrough,
-  TextCursorInput
+  TextCursorInput,
+  Shapes,
+  Square,
+  Circle,
+  Cloud,
+  Minus,
+  MoveUpRight
 } from 'lucide-react'
 import { EventBus, PDFFindController, PDFLinkService, PDFViewer, ScrollMode, SpreadMode } from './pdfViewerLib'
 import type { PDFDocumentProxy } from 'pdfjs-dist'
 import { searchNotes } from '@shared/pdf/noteSearch'
+import type { ShapeKind } from '@shared/pdf/annotate'
 import { DocTabs } from '../../ui/DocTabs'
 import { Pane } from '../../ui/Pane'
 import { Chip } from '../../ui/Chip'
@@ -41,6 +48,8 @@ import { CST_LEGEND, cstEntry } from '@shared/pdf/cst'
 import { mergeLineRects, pxRectToPdf, type PxRect } from './geometry'
 import { fileNotes, pendingNotes, type Note } from './notes'
 import { Overlays } from './Overlay'
+import { signatureSummary, useSignatureChecks } from './dialogs/Signatures'
+import { openDialog } from './dialogs/dialogStore'
 import { pdfjs } from './pdfjsEnv'
 import { openSignaturePad } from './SignaturePad'
 import { pickStamp } from './StampMenu'
@@ -98,8 +107,14 @@ function Empty(): JSX.Element {
 
 /** What the file is or lacks, said in the pane: signed, scans, locked. */
 function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
-  const items: { key: string; tone: 'warn' | 'info'; text: string }[] = []
-  if (d.signed) items.push({ key: 'signed', tone: 'warn', text: 'This PDF is signed. Any change loses the signature in the saved copy, so only Save as is offered.' })
+  const checks = useSignatureChecks(d)
+  const items: { key: string; tone: 'warn' | 'info'; text: string; sig?: string }[] = []
+  if (d.signed) {
+    const keep = ' Any change loses the signature in the saved copy, so only Save as is offered.'
+    const sum = checks && checks.length ? signatureSummary(checks) : null
+    if (sum) items.push({ key: 'signed', tone: sum.state === 'valid' ? 'info' : 'warn', text: sum.text + keep, sig: sum.state })
+    else items.push({ key: 'signed', tone: 'warn', text: `This PDF is signed.${keep}`, sig: checks ? 'none' : 'checking' })
+  }
   if (d.locked) items.push({ key: 'locked', tone: 'warn', text: d.locked })
   if (d.noText.length > 0) {
     const list = d.noText.length > 8 ? `${d.noText.slice(0, 8).join(', ')} and ${d.noText.length - 8} more` : d.noText.join(', ')
@@ -109,8 +124,13 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
   return (
     <div className="pdf-flags">
       {items.map((i) => (
-        <div key={i.key} className={i.tone === 'warn' ? 'banner warn' : 'banner'} data-pdf-flag={i.key}>
-          {i.text}
+        <div key={i.key} className={i.tone === 'warn' ? 'banner warn' : 'banner'} data-pdf-flag={i.key} {...(i.sig ? { 'data-sig-state': i.sig } : {})}>
+          <span>{i.text}</span>
+          {i.key === 'signed' && (
+            <button type="button" className="btn sm" data-open-signatures onClick={() => openDialog({ kind: 'signatures', docId: d.id })}>
+              Signatures
+            </button>
+          )}
         </div>
       ))}
     </div>
@@ -145,6 +165,8 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
       linkService: link,
       findController: finder,
       annotationMode: pdfjs.AnnotationMode.ENABLE_FORMS,
+      // Icons for notes that have no look of their own (resources/pdfjs/images, copied by electron.vite.config.ts).
+      imageResourcesPath: 'press-res://pdfjs/images/',
       annotationEditorMode: pdfjs.AnnotationEditorType.DISABLE,
       textLayerMode: 1
     })
@@ -307,13 +329,23 @@ const TOOLS: { tool: Tool; label: string; key?: string; icon: JSX.Element }[] = 
   { tool: 'note', label: 'Note', key: 'N', icon: <StickyNote /> },
   { tool: 'text', label: 'Free text', key: 'T', icon: <Type /> },
   { tool: 'ink', label: 'Ink', key: 'D', icon: <Pencil /> },
+  { tool: 'shape', label: 'Shapes', icon: <Shapes /> },
   { tool: 'stamp', label: 'Stamp', icon: <Stamp /> },
   { tool: 'signature', label: 'Signature', key: 'S', icon: <PenLine /> },
   { tool: 'redact', label: 'Redaction mark', key: 'R', icon: <EyeOff /> }
 ]
 
+const SHAPES: { shape: ShapeKind; label: string; icon: JSX.Element }[] = [
+  { shape: 'square', label: 'Rectangle', icon: <Square /> },
+  { shape: 'circle', label: 'Oval', icon: <Circle /> },
+  { shape: 'cloud', label: 'Cloud', icon: <Cloud /> },
+  { shape: 'line', label: 'Line', icon: <Minus /> },
+  { shape: 'arrow', label: 'Arrow', icon: <MoveUpRight /> }
+]
+
 function Toolbar({ d }: { d: PdfDoc }): JSX.Element {
   const tool = usePdfUi((s) => s.tool)
+  const shape = usePdfUi((s) => s.shape)
   const variant = usePdfUi((s) => s.variant)
   const color = usePdfUi((s) => s.color)
   const layout = usePdfUi((s) => s.layout)
@@ -377,7 +409,16 @@ function Toolbar({ d }: { d: PdfDoc }): JSX.Element {
           </button>
         )
       })}
-      {(tool === 'highlight' || tool === 'ink' || tool === 'text') && (
+      {tool === 'shape' && (
+        <span className="shape-picks" role="group" aria-label="Shape">
+          {SHAPES.map((s) => (
+            <button key={s.shape} type="button" className={shape === s.shape ? 'iconbtn lit' : 'iconbtn'} aria-label={s.label} title={s.label} aria-pressed={shape === s.shape} data-shape-pick={s.shape} onClick={() => setUi({ shape: s.shape })}>
+              {s.icon}
+            </button>
+          ))}
+        </span>
+      )}
+      {(tool === 'highlight' || tool === 'ink' || tool === 'text' || tool === 'shape') && (
         <span className="swatches sm" role="group" aria-label="Colour">
           {MARK_COLORS.map((c) => {
             const cst = tool === 'highlight' ? cstEntry(c) : undefined
@@ -458,7 +499,11 @@ interface Hit {
 
 function FindBar({ d }: { d: PdfDoc }): JSX.Element | null {
   const bridge = useBridge((s) => s.current)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(() => usePdfUi.getState().findQuery)
+  const asked = usePdfUi((s) => s.findQuery)
+  useEffect(() => {
+    if (asked) setQuery(asked)
+  }, [asked])
   const [matchCase, setMatchCase] = useState(false)
   const [whole, setWhole] = useState(false)
   const [count, setCount] = useState<{ current: number; total: number } | null>(null)

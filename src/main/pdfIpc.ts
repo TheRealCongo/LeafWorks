@@ -8,19 +8,22 @@ import { app, BrowserWindow, clipboard, dialog, safeStorage } from 'electron'
 import type { OpenDialogOptions, SaveDialogOptions } from 'electron'
 import { promises as fsp } from 'fs'
 import path, { join } from 'path'
+import tls from 'tls'
 import type { PrintPage, PrintResult, SavedSignature, Settings } from '@shared/api'
 import { recentKey, requirePath } from './files'
 import { History } from './history'
 import { handle } from './ipc'
-import { readBinary, saveBinary, writeNewFiles } from './pdfFiles'
+import { listPdfFiles, readBinary, saveBinary, writeNewFiles } from './pdfFiles'
 import { printHtml, type PrintPageSpec } from './printPages'
 import type { SettingsStore } from './settings'
 import { SignatureStore } from './signatures'
+import { checkSignatures } from './sigCheck'
 
 const PDF = { name: 'PDF', extensions: ['pdf'] }
 const IMAGES = { name: 'Pictures', extensions: ['png', 'jpg', 'jpeg'] }
-const pickFilters = (kind: 'pdf' | 'merge' | 'image'): { name: string; extensions: string[] }[] =>
-  kind === 'pdf' ? [PDF] : kind === 'image' ? [IMAGES] : [{ name: 'PDF and pictures', extensions: ['pdf', 'png', 'jpg', 'jpeg'] }, PDF, IMAGES]
+const COMMENTS = { name: 'Comments (FDF, XFDF)', extensions: ['fdf', 'xfdf'] }
+const pickFilters = (kind: 'pdf' | 'merge' | 'image' | 'comments'): { name: string; extensions: string[] }[] =>
+  kind === 'pdf' ? [PDF] : kind === 'image' ? [IMAGES] : kind === 'comments' ? [COMMENTS] : [{ name: 'PDF and pictures', extensions: ['pdf', 'png', 'jpg', 'jpeg'] }, PDF, IMAGES]
 
 const isTest = (): boolean => process.env.PRESS_TEST === '1'
 
@@ -66,8 +69,9 @@ export function registerPdfIpc(settings: SettingsStore, getWin: () => BrowserWin
     return { mtimeMs, copy: copy?.file ?? null }
   })
 
-  handle('press:pdf.pick', async (kind: 'pdf' | 'merge' | 'image'): Promise<string[] | null> => {
+  handle('press:pdf.pick', async (kind: 'pdf' | 'merge' | 'image' | 'comments'): Promise<string[] | null> => {
     if (isTest()) return nextPick<string[]>(kind) ?? null
+    if (kind === 'comments') return open({ title: 'Choose a comments file', filters: pickFilters(kind), properties: ['openFile'] })
     return open({ title: kind === 'image' ? 'Add pictures' : 'Choose PDFs', filters: pickFilters(kind), properties: ['openFile', 'multiSelections'] })
   })
 
@@ -87,6 +91,33 @@ export function registerPdfIpc(settings: SettingsStore, getWin: () => BrowserWin
   handle('press:pdf.pickFolder', async (title: string): Promise<string | null> => {
     if (isTest()) return nextPick<string>('folder') ?? null
     return (await open({ title: String(title || 'Choose a folder'), properties: ['openDirectory', 'createDirectory'] }))?.[0] ?? null
+  })
+
+  handle('press:pdf.listPdfs', (dir: string, sub: boolean) => listPdfFiles(String(dir), sub === true))
+
+  // Signatures are checked against the root certificates Windows trusts (Node reads the system store); an older
+  // runtime without that falls back to the list Node carries.
+  handle('press:pdf.checkSignatures', (bytes: Uint8Array) => {
+    const roots = typeof tls.getCACertificates === 'function' ? tls.getCACertificates('system') : [...tls.rootCertificates]
+    return checkSignatures(new Uint8Array(bytes), roots)
+  })
+
+  // A certificate from the Signatures panel, or exported comments.
+  const DATA_FILES = { cer: ['Save the certificate', 'Certificate'], fdf: ['Export comments', 'FDF comments'], xfdf: ['Export comments', 'XFDF comments'] } as const
+  handle('press:pdf.saveDataFile', async (bytes: Uint8Array, name: string, ext: 'cer' | 'fdf' | 'xfdf'): Promise<string | null> => {
+    const kind = DATA_FILES[ext]
+    if (!kind) throw new Error('LeafWorks saves .cer, .fdf and .xfdf files here.')
+    let file: string | null
+    if (isTest()) file = nextPick<string>('save') ?? null
+    else {
+      const opts: SaveDialogOptions = { title: kind[0], defaultPath: join(app.getPath('documents'), `${String(name || 'file').replace(/[\\/:*?"<>|]+/g, ' ').trim()}.${ext}`), filters: [{ name: kind[1], extensions: [ext] }] }
+      const win = parent()
+      const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
+      file = r.canceled || !r.filePath ? null : r.filePath
+    }
+    if (!file) return null
+    await fsp.writeFile(requirePath(file), new Uint8Array(bytes))
+    return file
   })
 
   handle('press:pdf.writeFiles', (dir: string, files: { name: string; bytes: Uint8Array }[]) => writeNewFiles(requirePath(dir), files))
@@ -133,7 +164,9 @@ export function registerPdfIpc(settings: SettingsStore, getWin: () => BrowserWin
       const html = printHtml(String(title || 'PDF'), specs)
       await fsp.writeFile(join(dir, 'print.html'), html, 'utf8')
       if (isTest()) {
-        lastPrint = { dryRun: true, pages: pages.length, printed: false, sizes: specs.map((s) => [Math.round(s.width), Math.round(s.height)]) }
+        // A PNG gives its size in pixels at bytes 16-23 (the IHDR chunk).
+        const px = (b: Uint8Array): [number, number] => { const v = new DataView(b.buffer, b.byteOffset, b.byteLength); return [v.getUint32(16), v.getUint32(20)] }
+        lastPrint = { dryRun: true, pages: pages.length, printed: false, sizes: specs.map((s) => [Math.round(s.width), Math.round(s.height)]), pixels: pages.map((p) => px(new Uint8Array(p.png))) }
         await cleanup()
         return lastPrint
       }

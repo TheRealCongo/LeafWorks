@@ -4,6 +4,7 @@ import { promises as fsp } from 'fs'
 import path from 'path'
 import { samePath } from '@shared/agent/outPath'
 import { addAnnotations, markRedactions, type AnnotationItem, type RedactionItem } from '@shared/pdf/annotate'
+import { exportComments, importComments, summarizeComments } from '@shared/pdf/commentData'
 import { PdfError } from '@shared/pdf/errors'
 import { fillForm, type FillValue } from '@shared/pdf/forms'
 import { pdfInfo } from '@shared/pdf/info'
@@ -209,7 +210,13 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
     case 'pdf_annotate':
     case 'pdf_mark_redactions': {
       const p = resolvePath(String(a.path), env.base)
-      const items = (a.items as ({ rect?: number[] } & Record<string, unknown>)[]).map(({ rect, ...rest }) => ({ ...rest, ...(rect ? { rect: toRect(rect) } : {}) }))
+      const point = (v: unknown): { x: number; y: number } | undefined => (Array.isArray(v) && v.length >= 2 ? { x: Number(v[0]), y: Number(v[1]) } : undefined)
+      const items = (a.items as ({ rect?: number[]; from?: number[]; to?: number[] } & Record<string, unknown>)[]).map(({ rect, from, to, ...rest }) => ({
+        ...rest,
+        ...(rect ? { rect: toRect(rect) } : {}),
+        ...(from ? { from: point(from) } : {}),
+        ...(to ? { to: point(to) } : {})
+      }))
       return inTurn(async () => {
         const out = await outFor(p, a.out_path, env)
         const input = await readPdf(p)
@@ -230,6 +237,38 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
         const input = await readPdf(p)
         await writeAtomic(out, await pdfToDraft(input))
         return { json: { path: out, pages: (await pdfInfo(input, { skipText: true })).pageCount, note: 'A draft: check the headings, numbers and any <!-- check: ... --> comments.' } }
+      })
+    }
+    case 'pdf_export_comments': {
+      const p = resolvePath(String(a.path), env.base)
+      const format = a.format === 'fdf' ? 'fdf' : a.format === 'summary' ? 'summary' : 'xfdf'
+      return inTurn(async () => {
+        const out = await outFor(p, a.out_path, env, format === 'summary' ? '.pdf' : `.${format}`)
+        const input = await readPdf(p)
+        if (format === 'summary') {
+          const bytes = await summarizeComments(input, path.basename(p))
+          await writeAtomic(out, bytes)
+          return { json: { path: out, pages: (await pdfInfo(bytes, { skipText: true })).pageCount } }
+        }
+        const { data, count } = await exportComments(input, format, path.basename(p))
+        await writeAtomic(out, data)
+        return { json: { path: out, comments: count } }
+      })
+    }
+    case 'pdf_import_comments': {
+      const p = resolvePath(String(a.path), env.base)
+      const from = resolvePath(String(a.from), env.base)
+      return inTurn(async () => {
+        const out = await outFor(p, a.out_path, env, '.pdf', [p, from])
+        let data: Uint8Array
+        try {
+          data = new Uint8Array(await fsp.readFile(from))
+        } catch {
+          throw new PdfError('input', `There is no comments file at ${from}. Check the path.`)
+        }
+        const r = await importComments(await readPdf(p), data)
+        await writeAtomic(out, r.bytes)
+        return { json: { path: out, added: r.added, skipped: r.skipped } }
       })
     }
     default:

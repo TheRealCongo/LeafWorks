@@ -5,6 +5,7 @@ import { releaseOf } from '@shared/styles/manifest'
 import { registerBottomItem, registerCommand, registerPage, registerPane, registerReadout } from '../../ui/registry'
 import { exportPackage } from '../../features/packages'
 import { currentDoc, useDocs } from '../../store/documents'
+import { exportWordPdf, useWords } from '../../store/words'
 import { setPage } from '../../store/pages'
 import { ProgressChip } from '../../ui/ProgressChip'
 import { useProofOf } from '../../store/proof'
@@ -18,16 +19,20 @@ registerPane({ page: 'proof', id: 'preflight', label: 'Preflight', order: 20, wi
 registerPane({ page: 'proof', id: 'export', label: 'Export', order: 30, width: 300, defaultVisible: true, Component: ExportPane })
 
 const hasDoc = (): boolean => !!useDocs.getState().focused
+/** Export PDF works for a Word document in front too (printed as its page shows it). */
+const canExport = (): boolean => hasDoc() || !!useWords.getState().focused
+const exportFront = (): Promise<unknown> => (useWords.getState().focused ? exportWordPdf() : exportDocument())
 
-registerCommand({ id: 'proof.export', label: 'Export PDF', keys: 'Ctrl+E', when: hasDoc, run: () => exportDocument() })
+registerCommand({ id: 'proof.export', label: 'Export PDF', keys: 'Ctrl+E', when: canExport, run: () => void exportFront() })
 registerCommand({ id: 'proof.package', label: 'Export package', group: 'File', when: hasDoc, why: 'Open a document first.', run: () => exportPackage(useDocs.getState().focused) })
-registerCommand({ id: 'proof.open', label: 'Proof: the pages as they print', when: hasDoc, run: () => setPage('proof') })
+registerCommand({ id: 'proof.open', label: 'Proof: the pages as they print', when: canExport, run: () => setPage('proof') })
 
 function ExportButton(): JSX.Element | null {
   const has = useDocs((s) => !!s.focused)
-  if (!has) return null
+  const word = useWords((s) => !!s.focused)
+  if (!has && !word) return null
   return (
-    <button type="button" className="btn" data-file-action="export" title="Export PDF (Ctrl+E)" onClick={() => void exportDocument()}>
+    <button type="button" className="btn" data-file-action="export" title="Export PDF (Ctrl+E)" onClick={() => void exportFront()}>
       <FileOutput />
       <span className="lbl">Export</span>
     </button>
@@ -43,7 +48,9 @@ registerReadout({
   order: 30,
   mono: true,
   useValue: () => {
-    const id = useDocs((s) => s.focused)
+    const tg = useDocs((s) => s.focused)
+    const word = useWords((s) => s.focused)
+    const id = tg ?? word
     const p = useProofOf(id)
     return id && p.pages ? String(p.pages) : '—'
   }

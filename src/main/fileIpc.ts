@@ -9,23 +9,27 @@ import { createCloseGuard } from './closeGuard'
 import type { CloseGuard } from './closeGuard'
 import { registerDocProtocol, registerDocScheme as declareDocScheme } from './docProtocol'
 import {
-  SAVE_FILTERS,
   addToRecent,
   fileExists,
   figureStatus,
   importFigure,
   openFilters,
+  readBytes,
   readDocument,
   requirePath,
-  saveDocument
+  saveBytes,
+  saveDocument,
+  saveFilters
 } from './files'
 import { currentWorkFolder } from './general'
 import { appHistory } from './history'
 import { RES_PRIVILEGES, RES_SCHEME, registerResProtocol } from './render/resProtocol'
 import { handle } from './ipc'
+import { takeTestPick } from './pdfIpc'
+import { lastWordPrint, wordMap, wordPdf, wordPrint } from './render/wordPdf'
 import type { SettingsStore } from './settings'
 import { styleDir, userStylesDir } from './userStyles'
-import { Watcher } from './watch'
+import { Watcher, fingerprint, isBinaryDoc } from './watch'
 
 const guards = new WeakMap<BrowserWindow, CloseGuard>()
 
@@ -111,10 +115,15 @@ export function registerFileIpc(settings: SettingsStore, getWin: () => BrowserWi
   })
 
   // ---- dialogs
-  handle('press:files.pickOpen', async (kind: 'doc' | 'pdf' | 'any'): Promise<string[] | null> => {
+  handle('press:files.pickOpen', async (kind: 'doc' | 'pdf' | 'image' | 'any'): Promise<string[] | null> => {
+    // A test run answers from the queue the test filled (press:test.queuePick 'open'), when it filled one.
+    if (process.env.PRESS_TEST === '1') {
+      const queued = takeTestPick<string[] | null>('open')
+      if (queued !== undefined) return queued
+    }
     const opts: OpenDialogOptions = {
-      title: 'Open',
-      filters: openFilters(kind === 'doc' || kind === 'pdf' ? kind : 'any'),
+      title: kind === 'image' ? 'Insert picture' : 'Open',
+      filters: openFilters(kind === 'doc' || kind === 'pdf' || kind === 'image' ? kind : 'any'),
       properties: ['openFile', 'multiSelections']
     }
     const win = parent()
@@ -122,6 +131,10 @@ export function registerFileIpc(settings: SettingsStore, getWin: () => BrowserWi
     return r.canceled || r.filePaths.length === 0 ? null : r.filePaths
   })
   handle('press:files.pickSave', async (suggestedPath: string): Promise<string | null> => {
+    if (process.env.PRESS_TEST === '1') {
+      const queued = takeTestPick<string | null>('docsave')
+      if (queued !== undefined) return queued
+    }
     const suggested = String(suggestedPath ?? '')
     // A document that was never saved starts in the work folder.
     const folder = path.isAbsolute(suggested) ? '' : (await currentWorkFolder()).path
@@ -129,7 +142,7 @@ export function registerFileIpc(settings: SettingsStore, getWin: () => BrowserWi
     const opts: SaveDialogOptions = {
       title: 'Save as',
       defaultPath: path.isAbsolute(suggested) ? suggested : path.join(folder, suggested),
-      filters: SAVE_FILTERS
+      filters: saveFilters(suggested)
     }
     const win = parent()
     const r = win ? await dialog.showSaveDialog(win, opts) : await dialog.showSaveDialog(opts)
@@ -145,6 +158,24 @@ export function registerFileIpc(settings: SettingsStore, getWin: () => BrowserWi
   handle('press:files.save', (file: string, text: string) =>
     watcher.writing(requirePath(file), text, () => saveDocument(file, text))
   )
+  handle('press:word.exportPdf', (html: string, css: string, out: string, pdfa?: boolean) => wordPdf(html, css, out, pdfa === true))
+  handle('press:word.print', (html: string, css: string, title: string) => wordPrint(html, css, title))
+  handle('press:word.pageMap', (html: string, css: string) => wordMap(html, css))
+  if (process.env.PRESS_TEST === '1') handle('press:test.lastWordPrint', () => lastWordPrint())
+  handle('press:files.readBytes', async (file: string) => {
+    const bytes = await readBytes(file)
+    if (isBinaryDoc(file)) watcher.noteText(file, fingerprint(bytes))
+    return bytes
+  })
+  handle('press:files.saveBytes', async (file: string, bytes: Uint8Array) => {
+    requirePath(file)
+    if (!isBinaryDoc(file) || !(bytes instanceof Uint8Array)) return saveBytes(file, bytes)
+    // Whatever is in the file now is kept in history first, so saving over a Word document never loses a version.
+    const print = fingerprint(bytes)
+    const before = await readBytes(file).catch(() => null)
+    if (before && fingerprint(before) !== print) await history.keepFile(file, before, 'docx', 'before-save').catch(() => {})
+    return watcher.writing(file, print, () => saveBytes(file, bytes))
+  })
   handle('press:files.exists', (file: string) => fileExists(file))
   handle('press:files.watch', (file: string) => watcher.watch(requirePath(file)))
   handle('press:files.unwatch', (file: string) => watcher.unwatch(requirePath(file)))
@@ -166,6 +197,11 @@ export function registerFileIpc(settings: SettingsStore, getWin: () => BrowserWi
   // ---- history
   handle('press:history.list', (docPath: string) => history.list(requirePath(docPath)))
   handle('press:history.read', (docPath: string, file: string) => history.read(requirePath(docPath), String(file)))
+  handle('press:history.keepBytes', (docPath: string, bytes: Uint8Array, reason: HistoryEntry['reason']) => {
+    if (!(bytes instanceof Uint8Array)) throw new Error("Couldn't keep a copy: there was nothing to keep. Try again.")
+    return history.keepFile(requirePath(docPath), bytes, 'docx', reason)
+  })
+  handle('press:history.readBytes', (docPath: string, file: string) => history.readFile(requirePath(docPath), String(file)))
   handle('press:history.snapshot', (docPath: string, text: string, reason: HistoryEntry['reason']) =>
     history.snapshot(requirePath(docPath), String(text), reason)
   )

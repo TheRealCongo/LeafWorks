@@ -1,0 +1,86 @@
+/* A Word document in the Editor pane: the bar's fields and colour menus, and the page. The chrome uses the theme
+   variables; the page is paper (white, black text) as in Word, and the document's own CSS (word/css.ts) sets its fonts,
+   sizes, spacing, page size and list markers. */
+
+/* ---------- the bar ---------- */
+.lw-word-bar .lw-word-field { height: 28px; border: 1px solid var(--rule); background: var(--field); border-radius: 5px; padding: 0 6px; color: var(--fg); font: 600 12.5px var(--font-ui); }
+.lw-word-bar .lw-word-field:focus { border-color: var(--app); outline: none; box-shadow: 0 0 0 1px var(--app); }
+.lw-word-bar .lw-word-style { width: 128px; }
+.lw-word-bar .lw-word-font { width: 140px; }
+.lw-word-bar .lw-word-size { width: 54px; text-align: right; font-family: var(--font-mono); font-weight: 500; }
+.lw-word-bar .lw-word-swatch { position: relative; }
+.lw-word-bar .lw-word-swatch::after { content: ''; position: absolute; left: 8px; right: 8px; bottom: 4px; height: 3px; border-radius: 1px; background: var(--swatch, #c00000); box-shadow: 0 0 0 0.5px var(--outline); }
+.lw-word-bar .lw-word-drop { width: 16px; margin-left: -3px; }
+.lw-word-bar .lw-word-drop svg { width: 12px; height: 12px; }
+.lw-word-bar .lw-word-table-tools .cap { font-size: 10px; color: var(--dim); padding-right: 4px; }
+.lw-word-palette { position: fixed; z-index: 60; display: grid; gap: 6px; padding: 8px; background: var(--surface); border: 1px solid var(--frame); box-shadow: 0 12px 34px rgba(0,0,0,0.35); }
+.lw-word-palette > .cap { font-size: 10.5px; font-weight: 600; color: var(--dim); }
+.lw-word-palette .lw-word-none { border: 0; background: transparent; color: var(--fg); text-align: left; padding: 4px 4px; font: inherit; font-size: 12.5px; cursor: pointer; border-radius: 3px; }
+.lw-word-palette .lw-word-none:hover, .lw-word-palette .lw-word-none:focus-visible { background: var(--hover); outline: none; }
+.lw-word-swatches { display: grid; grid-template-columns: repeat(10, 18px); gap: 4px; }
+.lw-word-sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--outline); border-radius: 3px; cursor: pointer; }
+.lw-word-sw:hover, .lw-word-sw:focus-visible { outline: 2px solid var(--app); outline-offset: 1px; }
+
+/* ---------- the page ---------- */
+.pane-body:has(> .lw-word-host) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
+.lw-word-host { flex: 1; min-height: 0; display: flex; }
+.lw-word-scroll { flex: 1; min-width: 0; overflow: auto; background: var(--bg); padding: 22px 16px 80px; }
+.lw-word-page {
+  box-sizing: border-box; margin: 0 auto; background: #fff; color: #000; outline: none; user-select: text; cursor: text;
+  box-shadow: 0 1px 3px rgba(0,0,0,0.18), 0 0 0 1px rgba(0,0,0,0.06); white-space: pre-wrap; word-wrap: break-word; tab-size: 0.5in;
+}
+.lw-word-page ::selection { background: rgba(35, 120, 210, 0.3); }
+/* Where a page starts (store/words.ts page map): a dashed line across the page at that line, and its number. The mark
+   itself has no width, so it moves no text; its lines are placed against the page. */
+.lw-word-page { position: relative; }
+.lw-word-page .lw-wpage-mark { user-select: none; }
+.lw-word-page .lw-wpage-mark::before, .lw-word-page .lw-wpage-mark::after { display: inline-block; vertical-align: text-top; position: absolute; pointer-events: none; }
+.lw-word-page .lw-wpage-mark::before { content: ''; left: 0; right: 0; height: 0; margin-top: -3px; border-top: 1px dashed #9aa5b1; }
+.lw-word-page .lw-wpage-mark::after { content: 'Page ' attr(data-page); right: 8px; margin-top: -15px; padding: 0 4px; background: #fff; color: #7a8590; font: 600 9px/12px Arial, sans-serif; white-space: nowrap; }
+.lw-word-page .lw-wp { margin: 0; min-height: 1em; }
+.lw-word-page .lw-wtab { display: inline-block; min-width: 0.5in; white-space: pre; }
+.lw-word-page .lw-wbreak { display: block; height: 0; margin: 12pt 0; border-top: 1px dashed #8a8a8a; position: relative; user-select: none; }
+.lw-word-page .lw-wbreak::after { content: 'Page break'; position: absolute; left: 50%; top: -0.75em; transform: translateX(-50%); padding: 0 6px; background: #fff; color: #8a8a8a; font: 9pt Arial, sans-serif; }
+.lw-word-page .lw-wbreak.ProseMirror-selectednode, .lw-word-page .lw-wimg.ProseMirror-selectednode, .lw-word-page .lw-wraw.ProseMirror-selectednode { outline: 2px solid #2378d2; outline-offset: 2px; }
+.lw-word-page .lw-wimg { max-width: 100%; height: auto; vertical-align: bottom; }
+.lw-word-page a { color: #0563c1; text-decoration: underline; cursor: text; }
+.lw-word-page mark { padding: 0; }
+.lw-word-page table.lw-wt { border-collapse: collapse; width: 100%; margin: 0; table-layout: auto; }
+.lw-word-page table.lw-wt td { vertical-align: top; padding: 0 5.4pt; border: 1px dashed #cfd6dd; }
+.lw-word-page table.lw-wt[data-borders] td { border: 0.75pt solid #000; }
+.lw-word-page table.lw-wt td[data-merged] { border-top-color: transparent; }
+.lw-word-page table.lw-wt .lw-wp { padding-top: 0; }
+/* Table of contents entries (styles TOC1 to TOC9): the page number at the right edge after a dotted leader, as Word's
+   right tab with a dot leader draws it. */
+.lw-word-page .lw-wp[data-style^="TOC"]:not([data-style="TOCHeading"]) { display: flex; align-items: baseline; }
+.lw-word-page .lw-wp[data-style^="TOC"]:not([data-style="TOCHeading"]) > .lw-wtab,
+.lw-word-page .lw-wp[data-style^="TOC"]:not([data-style="TOCHeading"]) > :has(> .lw-wtab) { flex: 1 1 auto; min-width: 0.25in; height: 0.8em; margin: 0 3pt; border-bottom: 1px dotted currentColor; }
+/* A tab inside a run's own span (Word's TOC runs carry their run properties): the span carries the leader. */
+.lw-word-page .lw-wp[data-style^="TOC"]:not([data-style="TOCHeading"]) > :has(> .lw-wtab) > .lw-wtab { min-width: 0; }
+/* Tracked changes from the file: inserted words underlined in green, deleted ones struck through in red, as Word marks them. */
+.lw-word-page ins.lw-wins { color: #2b7a0b; text-decoration: underline; text-decoration-color: #2b7a0b; }
+.lw-word-page del.lw-wdel { color: #b3261e; text-decoration: line-through; text-decoration-color: #b3261e; }
+/* The words a comment is about (word/comments.ts), and the one picked in the Comments list. */
+.lw-word-page .lw-wcomment { background: rgba(255, 196, 0, 0.22); border-bottom: 1px solid rgba(214, 150, 0, 0.7); }
+.lw-word-page .lw-wcomment.lit { background: rgba(255, 196, 0, 0.5); }
+.lw-word-page .lw-wrawi[data-wrawi="comment"] { font: 600 0.62em Arial, sans-serif; color: #9a6a00; vertical-align: super; padding: 0 1px; }
+.editor-row > .lw-word-host { flex: 1; min-width: 0; }
+/* A content control (Word's table of contents, a cover page block): edited like the rest; its edge shows on hover. */
+.lw-word-page .lw-wcontrol { border-radius: 2px; }
+.lw-word-page .lw-wcontrol:hover, .lw-word-page .lw-wcontrol:focus-within { outline: 1px solid #c5ced6; outline-offset: 2px; }
+/* Kept as it is in the file: shown, not edited. */
+.lw-word-page .lw-wraw { margin: 4pt 0; padding: 2pt 6pt; border-left: 3px solid #b8c2cc; background: #f3f5f7; color: #333; white-space: pre-wrap; user-select: none; }
+.lw-word-page .lw-wrawi { user-select: none; }
+.lw-word-page .lw-wrawi[data-wrawi="hidden"], .lw-word-page .lw-wrawi[data-wrawi="fieldcode"] { display: inline; }
+.lw-word-page .lw-wrawi[data-wrawi="inserted"] { color: #2b7a0b; text-decoration: underline; }
+.lw-word-page .lw-wrawi[data-wrawi="deleted"] { color: #b3261e; text-decoration: line-through; }
+.lw-word-page .lw-wrawi[data-wrawi="field"], .lw-word-page .lw-wrawi[data-wrawi="control"] { background: #eef1f4; }
+.lw-word-page .lw-wrawi[data-wrawi="footnote"], .lw-word-page .lw-wrawi[data-wrawi="endnote"], .lw-word-page .lw-wrawi[data-wrawi="comment"] { font-size: 0.75em; vertical-align: super; color: #2378d2; }
+/* Footnote references count 1, 2, 3 and endnotes i, ii, iii down the page, as Word numbers them by default. */
+.lw-word-page .lw-wrawi[data-wrawi="footnote"]::before { counter-increment: wfn; content: counter(wfn); }
+.lw-word-page .lw-wrawi[data-wrawi="endnote"]::before { counter-increment: wen; content: counter(wen, lower-roman); }
+.lw-word-page .lw-wrawi[data-note] { cursor: help; }
+.lw-word-page .lw-wrawi[data-wrawi="drawing"], .lw-word-page .lw-wrawi[data-wrawi="object"], .lw-word-page .lw-wrawi[data-wrawi="equation"] { color: #5a6570; background: #eef1f4; font-size: 0.85em; }
+#app[data-focus] .lw-word-bar { display: none; }
+.lw-word-page .find-hit { background: #ffe58f; }
+.lw-word-page .find-hit.current { background: #ffb340; box-shadow: 0 0 0 1px #e08a00; }

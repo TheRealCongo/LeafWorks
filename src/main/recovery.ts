@@ -1,8 +1,8 @@
 // Recovery copies. While a document has unsaved changes, a copy of its text is written to
-// `%APPDATA%\LeafWorks\recovery\<id>.md` 30 s after the last edit; each new copy overwrites the last. `session.json`
-// beside them lists the copies. A document that is saved or closed has its copy removed, and the list goes when it is
-// empty, so a clean exit leaves nothing. After a crash the next start finds the list and offers the copies. Nothing
-// here ever writes to a document's own file.
+// `%APPDATA%\LeafWorks\recovery\<id>.md` 30 s after the last edit; each new copy overwrites the last. A Word document's
+// copy is the whole file, `<id>.docx`. `session.json` beside them lists the copies. A document that is saved or closed
+// has its copy removed, and the list goes when it is empty, so a clean exit leaves nothing. After a crash the next
+// start finds the list and offers the copies. Nothing here ever writes to a document's own file.
 import { promises as fsp } from 'fs'
 import { join } from 'path'
 import type { RecoveryItem } from '@shared/api'
@@ -61,15 +61,21 @@ export function parseSession(text: string): RecoveryItem[] {
     if (typeof x.name !== 'string' || !x.name) continue
     if (x.path !== null && typeof x.path !== 'string') continue
     seen.add(x.id)
-    out.push({ id: x.id, path: x.path as string | null, name: x.name, at: x.at, bytes: typeof x.bytes === 'number' ? x.bytes : 0 })
+    out.push({ id: x.id, path: x.path as string | null, name: x.name, at: x.at, bytes: typeof x.bytes === 'number' ? x.bytes : 0, ...(x.kind === 'word' ? { kind: 'word' as const } : {}) })
   }
   return out
 }
 
+/** What a copy holds: a TG document's text, or a Word document's file. */
+export type CopyBody = string | Uint8Array
+
+const extOf = (kind: RecoveryItem['kind']): string => (kind === 'word' ? 'docx' : 'md')
+const sizeOf = (body: CopyBody): number => (typeof body === 'string' ? Buffer.byteLength(body, 'utf8') : body.byteLength)
+
 interface Pending {
   path: string | null
   name: string
-  text: string
+  body: CopyBody
   editedAt: number
   /** When the first edit that has no copy yet was reported. */
   firstAt: number
@@ -103,8 +109,14 @@ export class Recovery {
     this.now = opts.now ?? Date.now
   }
 
-  private file(id: string): string {
-    return join(this.dir, `${id}.md`)
+  private file(id: string, kind?: RecoveryItem['kind']): string {
+    return join(this.dir, `${id}.${extOf(kind)}`)
+  }
+
+  /** Removes a document's copy, whichever kind it is. */
+  private async remove(id: string): Promise<void> {
+    await fsp.rm(this.file(id), { force: true })
+    await fsp.rm(this.file(id, 'word'), { force: true })
   }
 
   private run<T>(fn: () => Promise<T>): Promise<T> {
@@ -130,7 +142,7 @@ export class Recovery {
     const present: RecoveryItem[] = []
     for (const it of listed) {
       try {
-        const st = await fsp.stat(this.file(it.id))
+        const st = await fsp.stat(this.file(it.id, it.kind))
         present.push({ ...it, bytes: st.size })
       } catch {
         // The copy is gone; nothing to offer.
@@ -152,16 +164,18 @@ export class Recovery {
 
   /**
    * A document has unsaved changes. A copy is written `delay` ms after `editedAt`, or `maxWait` ms after the first
-   * report that has no copy yet, whichever comes first. Reporting again moves the first of the two.
+   * report that has no copy yet, whichever comes first. Reporting again moves the first of the two. A Word document
+   * sends its file as `bytes` (its `text` is ignored).
    */
-  dirty(id: string, info: { path: string | null; name: string; text: string; editedAt: number }): void {
+  dirty(id: string, info: { path: string | null; name: string; text: string; bytes?: Uint8Array; editedAt: number }): void {
     if (!validId(id)) return
     const now = this.now()
     const p = this.pending.get(id)
+    const word = info.bytes instanceof Uint8Array
     const cur: Pending = {
       path: info.path,
-      name: info.name || 'Untitled.md',
-      text: info.text,
+      name: info.name || (word ? 'Untitled.docx' : 'Untitled.md'),
+      body: word ? info.bytes! : info.text,
       editedAt: info.editedAt,
       firstAt: p?.firstAt ?? now,
       timer: null
@@ -176,13 +190,14 @@ export class Recovery {
     const p = this.pending.get(id)
     if (!p) return Promise.resolve()
     p.timer = null
-    const text = p.text
+    const body = p.body
+    const kind = typeof body === 'string' ? undefined : ('word' as const)
     p.firstAt = this.now()
     return this.run(async () => {
       // The document may have been saved or closed while this waited its turn.
       if (!this.pending.has(id)) return
-      await writeAtomic(this.file(id), text)
-      this.items.set(id, { id, path: p.path, name: p.name, at: new Date(this.now()).toISOString(), bytes: Buffer.byteLength(text, 'utf8') })
+      await writeAtomic(this.file(id, kind), body)
+      this.items.set(id, { id, path: p.path, name: p.name, at: new Date(this.now()).toISOString(), bytes: sizeOf(body), ...(kind ? { kind } : {}) })
       await this.writeSession()
     }).catch(() => {
       // A copy that can't be written is retried on the next edit; the document itself is untouched.
@@ -196,7 +211,7 @@ export class Recovery {
     if (p?.timer) clearTimeout(p.timer)
     this.pending.delete(id)
     return this.run(async () => {
-      await fsp.rm(this.file(id), { force: true })
+      await this.remove(id)
       if (this.items.delete(id)) await this.writeSession()
     }).catch(() => {})
   }
@@ -206,33 +221,35 @@ export class Recovery {
     return [...this.left]
   }
 
-  /** A left-over copy's text. */
-  async read(id: string): Promise<string> {
-    if (!this.left.some((i) => i.id === id)) throw new Error("That recovery copy isn't there any more. Close the Recovery list and look again.")
+  /** A left-over copy: a TG document's text, or a Word document's file. */
+  async read(id: string): Promise<CopyBody> {
+    const item = this.left.find((i) => i.id === id)
+    if (!item) throw new Error("That recovery copy isn't there any more. Close the Recovery list and look again.")
     try {
-      return await fsp.readFile(this.file(id), 'utf8')
+      return item.kind === 'word' ? new Uint8Array(await fsp.readFile(this.file(id, 'word'))) : await fsp.readFile(this.file(id), 'utf8')
     } catch {
       throw new Error("Couldn't read that recovery copy: the file is gone or locked. Discard it from the list.")
     }
   }
 
   /**
-   * Hands a left-over copy to the document `newId` that now holds its text: the copy becomes that document's own, so it
-   * stays protected from the first moment, and the left-over entry is gone.
+   * Hands a left-over copy to the document `newId` that now holds it: the copy becomes that document's own, so it
+   * stays protected from the first moment, and the left-over entry is gone. A Word copy comes back as `bytes`.
    */
-  async take(id: string, newId: string): Promise<{ text: string; path: string | null; name: string }> {
+  async take(id: string, newId: string): Promise<{ text: string; bytes?: Uint8Array; path: string | null; name: string; kind?: 'word' }> {
     if (!validId(newId)) throw new Error("Couldn't open the recovery copy: the document has no usable id. Try again.")
-    const text = await this.read(id)
+    const body = await this.read(id)
     const item = this.left.find((i) => i.id === id)!
     this.left = this.left.filter((i) => i.id !== id)
     await this.run(async () => {
-      await writeAtomic(this.file(newId), text)
+      await writeAtomic(this.file(newId, item.kind), body)
       this.items.delete(id)
-      this.items.set(newId, { id: newId, path: item.path, name: item.name, at: new Date(this.now()).toISOString(), bytes: item.bytes })
+      this.items.set(newId, { id: newId, path: item.path, name: item.name, at: new Date(this.now()).toISOString(), bytes: item.bytes, ...(item.kind ? { kind: item.kind } : {}) })
       await this.writeSession()
-      await fsp.rm(this.file(id), { force: true })
+      await fsp.rm(this.file(id, item.kind), { force: true })
     })
-    return { text, path: item.path, name: item.name }
+    if (typeof body === 'string') return { text: body, path: item.path, name: item.name }
+    return { text: '', bytes: body, path: item.path, name: item.name, kind: 'word' }
   }
 
   /** Throws a left-over copy away. */
@@ -240,7 +257,7 @@ export class Recovery {
     this.left = this.left.filter((i) => i.id !== id)
     if (!validId(id)) return Promise.resolve()
     return this.run(async () => {
-      await fsp.rm(this.file(id), { force: true })
+      await this.remove(id)
       if (this.items.delete(id)) await this.writeSession()
     }).catch(() => {})
   }

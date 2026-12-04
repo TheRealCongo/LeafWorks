@@ -1,7 +1,10 @@
 // What the PDF page is set to: the tool, its colour, the layout, the selected pages. Nothing here is saved in a file.
 import { create } from 'zustand'
+import type { ShapeKind } from '@shared/pdf/annotate'
 
-export type Tool = 'select' | 'highlight' | 'note' | 'text' | 'ink' | 'stamp' | 'signature' | 'redact' | 'fill'
+export type Tool = 'select' | 'highlight' | 'note' | 'text' | 'ink' | 'stamp' | 'signature' | 'redact' | 'fill' | 'field' | 'shape' | 'link'
+/** The kind of form field the Field tool adds (Forms tab, Add a field). */
+export type FieldKind = 'text' | 'checkbox' | 'dropdown'
 export type MarkVariant = 'highlight' | 'underline' | 'strike'
 export type FillKind = 'text' | 'check' | 'cross' | 'date'
 export type Layout = 'continuous' | 'single' | 'two-up'
@@ -33,6 +36,9 @@ export interface PdfUi {
   /** The signature waiting to be placed. */
   signature: Uint8Array | null
   fill: FillKind
+  fieldKind: FieldKind
+  /** The shape the Shape tool draws. */
+  shape: ShapeKind
   /** The reason new redaction marks get, and the editable list it is chosen from. */
   reason: string
   reasons: string[]
@@ -40,6 +46,8 @@ export interface PdfUi {
   layout: Layout
   coverAlone: boolean
   findOpen: boolean
+  /** Words for the find bar to search for when it opens (Search many PDFs sets it). */
+  findQuery: string
   focusMode: boolean
   thumbsTab: 'pages' | 'outline' | 'attachments' | 'layers'
   toolsTab: 'tools' | 'notes' | 'forms' | 'redact'
@@ -59,12 +67,15 @@ export const usePdfUi = create<PdfUi>(() => {
     stamp: null,
     signature: null,
     fill: 'text',
+    fieldKind: 'text',
+    shape: 'square',
     reason: reasons[0],
     reasons,
     showReasons: false,
     layout: 'continuous',
     coverAlone: false,
     findOpen: false,
+    findQuery: '',
     focusMode: false,
     thumbsTab: 'pages',
     toolsTab: 'tools',

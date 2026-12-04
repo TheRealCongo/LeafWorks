@@ -61,6 +61,7 @@ export function agentStatus(o: {
     mode: o.mode,
     connector,
     suitePath: connector === 'connect' ? (o.suite.SuitePath ?? null) : null,
-    setup: connector === 'setup' ? setupSnippets(o.exe, o.port, o.agentFile) : null
+    // Also with BaseWorks: an AI app it doesn't list connects through `LeafWorks.exe mcp` too (docs/spec/agent-tools.md).
+    setup: setupSnippets(o.exe, o.port, o.agentFile)
   }
 }

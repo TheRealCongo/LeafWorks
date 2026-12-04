@@ -25,6 +25,7 @@ import { installTemplates } from './features/templates'
 import { refreshStyles } from './features/styles'
 import { installShell } from './shell'
 import { documentsForTests, useDocs } from './store/documents'
+import { wordForTests } from './store/words'
 import { installLastSession, reopenLastSession } from './store/lastSession'
 import { flushReviewWrites, useReview } from './store/review'
 import * as pdfStore from './store/pdfs'
@@ -95,8 +96,9 @@ async function boot(): Promise<void> {
     exportPdf: () => exportDocument(),
     review: { store: useReview, flush: flushReviewWrites },
     guided: useGuided,
-    pdf: { store: pdfStore.usePdfs, actions: pdfStore, ui: usePdfUi, bridge: useBridge },
-    lastExport: () => proofOf(useDocs.getState().focused).exported
+    pdf: { store: pdfStore.usePdfs, actions: pdfStore, ui: usePdfUi, bridge: useBridge, speech: () => import('./pages/pdf/readAloud').then((m) => ({ spoken: m.spoken, reading: m.isReading() })) },
+    lastExport: () => proofOf(useDocs.getState().focused).exported,
+    word: wordForTests
   })
   if (appInfo().test) window.__pressTest = true
 

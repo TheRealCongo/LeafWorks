@@ -31,7 +31,9 @@ export async function drawPage(doc: PDFDocumentProxy, index: number, opts: DrawO
   canvas.height = Math.ceil(vp.height)
   const ctx = canvas.getContext('2d')
   if (!ctx) throw new Error('LeafWorks could not make a picture of the page.')
-  await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: opts.annotations ? 2 : 0, background: 'rgb(255,255,255)' }).promise
+  // Mode 1 (ENABLE) draws every annotation, filled form fields included; mode 2 (ENABLE_FORMS) would leave the fields
+  // to an HTML layer this picture doesn't have, so a filled form printed blank.
+  await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: opts.annotations ? 1 : 0, background: 'rgb(255,255,255)' }).promise
   if (opts.black?.length) {
     ctx.fillStyle = '#000'
     for (const r of opts.black) {
@@ -44,4 +46,21 @@ export async function drawPage(doc: PDFDocumentProxy, index: number, opts: DrawO
   page.cleanup()
   canvas.width = canvas.height = 0
   return { png, widthPx: Math.ceil(vp.width), heightPx: Math.ceil(vp.height), widthPt: base.width, heightPt: base.height }
+}
+
+/** Page `index` (from 0) as RGBA pixels with its notes drawn, for the visual compare. */
+export async function pagePixels(doc: PDFDocumentProxy, index: number, dpi: number): Promise<{ width: number; height: number; data: Uint8ClampedArray }> {
+  const page = await doc.getPage(index + 1)
+  const base = page.getViewport({ scale: 1 })
+  const vp = page.getViewport({ scale: Math.min(dpi / 72, 4000 / Math.max(base.width, base.height)) })
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.ceil(vp.width)
+  canvas.height = Math.ceil(vp.height)
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('LeafWorks could not make a picture of the page.')
+  await page.render({ canvas, canvasContext: ctx, viewport: vp, annotationMode: 1, background: 'rgb(255,255,255)' }).promise
+  const img = ctx.getImageData(0, 0, canvas.width, canvas.height)
+  page.cleanup()
+  canvas.width = canvas.height = 0
+  return { width: img.width, height: img.height, data: img.data }
 }

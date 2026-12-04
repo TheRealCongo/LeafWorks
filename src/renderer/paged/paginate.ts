@@ -12,6 +12,7 @@
  */
 import { Handler, Previewer, registerHandlers } from 'pagedjs'
 import type { Sheet } from '@shared/styles/sheets'
+import { pageNumberText } from '../word/docx'
 
 export interface PaginateResult {
   pages: number
@@ -160,5 +161,35 @@ export async function paginate(html: string, sheets: Sheet[], into: HTMLElement)
   content.querySelectorAll('style').forEach((s) => s.remove())
   const previewer = new Previewer()
   const flow = await previewer.preview(content, sheets.map((s) => ({ [s.url]: s.text })), into)
+  fillPageFields(into)
+  numberFootnotes(into)
   return { pages: flow.total, ms: performance.now() - t0 }
+}
+
+/**
+ * Footnotes Paged.js moved to the foot of their pages (`float: footnote`): each call and its note get their number,
+ * 1, 2, 3 through the document, as `data-fn`. Paged.js's own footnote counter is not used: it reads 0 once the
+ * document's own counter rules (list numbers) are in play.
+ */
+export function numberFootnotes(into: ParentNode): void {
+  into.querySelectorAll<HTMLElement>('[data-footnote-call]').forEach((call, i) => {
+    const n = String(i + 1)
+    call.dataset.fn = n
+    const note = into.querySelector<HTMLElement>(`[data-footnote-marker="${CSS.escape(call.dataset.ref ?? '')}"]`)
+    if (note) note.dataset.fn = n
+  })
+}
+
+/**
+ * Page-number fields (a Word document's headers and footers, `[data-wfield]`): each page gets its own number in the
+ * section's format, counted from its first number, and the page count.
+ */
+export function fillPageFields(into: ParentNode): void {
+  const pages = Array.from(into.querySelectorAll<HTMLElement>('.pagedjs_page'))
+  pages.forEach((page, i) => {
+    for (const el of Array.from(page.querySelectorAll<HTMLElement>('[data-wfield]'))) {
+      const start = Number(el.dataset.start) || 1
+      el.textContent = el.dataset.wfield === 'PAGE' ? pageNumberText(start + i, el.dataset.fmt ?? 'decimal') : String(pages.length)
+    }
+  })
 }

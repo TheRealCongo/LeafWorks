@@ -20,6 +20,8 @@ export interface TextItem {
   size: number
   /** True when the font's name says bold. Left out when fonts weren't read. */
   bold?: boolean
+  /** True when the font's name says italic or oblique (read with `bold`); left out otherwise. */
+  italic?: boolean
   /** From 1. */
   page: number
 }
@@ -47,6 +49,7 @@ export interface ImageBox extends Rect {
 type RawItem = { str: string; transform: number[]; width: number; height: number; fontName: string; hasEOL: boolean }
 
 const BOLD_FONT = /bold|black|heavy|demi/i
+const ITALIC_FONT = /italic|oblique/i
 
 async function eachPage(
   bytes: Uint8Array,
@@ -94,6 +97,7 @@ export async function extractItems(bytes: Uint8Array, opts: ExtractOptions = {})
   const out: TextItem[] = []
   // Font ids stay the same through one open file, so what a page tells us about a font holds for the next page.
   const boldFont = new Map<string, boolean>()
+  const italicFont = new Map<string, boolean>()
   await eachPage(bytes, opts, async (page, n) => {
     const items = rawItems(await page.getTextContent())
     if (opts.bold) {
@@ -101,9 +105,10 @@ export async function extractItems(bytes: Uint8Array, opts: ExtractOptions = {})
       if (unseen.length > 0) {
         await page.getOperatorList() // this is what makes pdf.js hand over the page's fonts
         for (const i of unseen) {
-          type Font = { name?: string; bold?: boolean }
+          type Font = { name?: string; bold?: boolean; italic?: boolean }
           const font = page.commonObjs.has(i.fontName) ? (page.commonObjs.get(i.fontName) as Font) : null
           boldFont.set(i.fontName, font ? font.bold === true || BOLD_FONT.test(font.name ?? '') : false)
+          italicFont.set(i.fontName, font ? font.italic === true || ITALIC_FONT.test(font.name ?? '') : false)
         }
       }
     }
@@ -112,6 +117,7 @@ export async function extractItems(bytes: Uint8Array, opts: ExtractOptions = {})
       const [a, b, , , x, y] = it.transform
       const item: TextItem = { str: it.str, x, y, w: it.width, size: Math.hypot(a, b) || it.height, page: n }
       if (opts.bold) item.bold = boldFont.get(it.fontName) ?? false
+      if (opts.bold && italicFont.get(it.fontName)) item.italic = true
       out.push(item)
     }
   })

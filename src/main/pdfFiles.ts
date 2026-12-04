@@ -74,3 +74,29 @@ export async function writeNewFiles(dir: string, files: { name: string; bytes: U
   }
   return targets
 }
+
+/**
+ * The PDFs in a folder, and in its subfolders when `sub` is set, sorted by path. Folders that can't be read are
+ * passed over; at most `max` files are listed.
+ */
+export async function listPdfFiles(dir: string, sub: boolean, max = 5000): Promise<string[]> {
+  requirePath(dir)
+  const out: string[] = []
+  const walk = async (d: string, depth: number): Promise<void> => {
+    let entries: import('fs').Dirent[]
+    try {
+      entries = await fsp.readdir(d, { withFileTypes: true })
+    } catch {
+      return
+    }
+    entries.sort((a, b) => a.name.localeCompare(b.name))
+    for (const e of entries) {
+      if (out.length >= max) return
+      const full = path.join(d, e.name)
+      if (e.isFile() && /\.pdf$/i.test(e.name)) out.push(full)
+      else if (sub && e.isDirectory() && depth < 12 && !e.name.startsWith('.')) await walk(full, depth + 1)
+    }
+  }
+  await walk(dir, 0)
+  return out
+}

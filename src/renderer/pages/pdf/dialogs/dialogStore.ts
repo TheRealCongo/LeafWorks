@@ -2,8 +2,11 @@
 import { create } from 'zustand'
 
 export type DialogSpec =
-  | { kind: 'extract' | 'crop' | 'replace' | 'split' | 'marks' | 'sanitize' | 'properties' | 'export' | 'print' | 'redact'; docId: string }
+  | { kind: 'extract' | 'crop' | 'replace' | 'split' | 'marks' | 'sanitize' | 'properties' | 'export' | 'print' | 'redact' | 'signatures' | 'links' | 'taborder' | 'access'; docId: string }
+  | { kind: 'field'; docId: string; name: string }
   | { kind: 'merge'; docId?: string }
+  | { kind: 'searchfiles' }
+  | { kind: 'actions' }
 
 export const useDialog = create<{ open: DialogSpec | null }>(() => ({ open: null }))
 

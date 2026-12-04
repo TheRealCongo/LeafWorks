@@ -1,4 +1,4 @@
-import { PDFDict, PDFDocument, PDFName } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFName } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { addAnnotations, markRedactions, readRedactionMarks, redactionAnnots, removeRedactAnnots } from '@shared/pdf/annotate'
 import { PdfError } from '@shared/pdf/errors'
@@ -98,5 +98,28 @@ describe('redaction marks in the file', () => {
 
   it('refuses a page that is not there', async () => {
     await expect(removeRedactAnnots(pdfFixture('text.pdf'), [{ page: 9, index: 0 }])).rejects.toBeInstanceOf(PdfError)
+  })
+})
+
+describe('shapes', () => {
+  it('writes a rectangle, an oval, a cloud, a line and an arrow, each with its own appearance', async () => {
+    const base = await makePdf([{ lines: ['Shapes page'] }])
+    const at = (x: number, y: number) => ({ x, y })
+    const out = await addAnnotations(base, [
+      { kind: 'shape', shape: 'square', page: 1, rect: { x: 72, y: 600, w: 100, h: 50 } },
+      { kind: 'shape', shape: 'circle', page: 1, rect: { x: 200, y: 600, w: 80, h: 80 }, color: 'blue' },
+      { kind: 'shape', shape: 'cloud', page: 1, rect: { x: 300, y: 600, w: 120, h: 60 }, text: 'Check this area' },
+      { kind: 'shape', shape: 'line', page: 1, from: at(72, 500), to: at(272, 500), width: 3 },
+      { kind: 'shape', shape: 'arrow', page: 1, from: at(72, 450), to: at(272, 400) }
+    ], { author: 'Tester' })
+    const doc = await PDFDocument.load(out)
+    const annots = doc.getPage(0).node.Annots()!
+    const dicts = Array.from({ length: annots.size() }, (_, i) => annots.lookup(i, PDFDict))
+    expect(dicts.map((d) => d.get(PDFName.of('Subtype'))!.toString())).toEqual(['/Square', '/Circle', '/Square', '/Line', '/Line'])
+    expect(dicts[2].lookup(PDFName.of('BE'), PDFDict).get(PDFName.of('S'))!.toString()).toBe('/C')
+    expect(dicts[4].lookup(PDFName.of('LE'), PDFArray).get(1).toString()).toBe('/OpenArrow')
+    expect(dicts[3].lookup(PDFName.of('LE'), PDFArray).get(1).toString()).toBe('/None')
+    for (const d of dicts) expect(d.lookup(PDFName.of('AP'), PDFDict).get(PDFName.of('N'))).toBeTruthy()
+    await expect(addAnnotations(base, [{ kind: 'shape', shape: 'arrow', page: 1 }], { author: 'T' })).rejects.toThrow('"from" and "to"')
   })
 })

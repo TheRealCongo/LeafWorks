@@ -34,6 +34,11 @@ const api: PressApi = {
     pickSave: inv('press:files.pickSave'),
     read: inv('press:files.read'),
     save: inv('press:files.save'),
+    readBytes: inv('press:files.readBytes'),
+    exportWordPdf: inv('press:word.exportPdf'),
+    printWord: inv('press:word.print'),
+    wordPageMap: inv('press:word.pageMap'),
+    saveBytes: inv('press:files.saveBytes'),
     exists: inv('press:files.exists'),
     watch: inv('press:files.watch'),
     unwatch: inv('press:files.unwatch'),
@@ -78,7 +83,9 @@ const api: PressApi = {
   history: {
     list: inv('press:history.list'),
     read: inv('press:history.read'),
-    snapshot: inv('press:history.snapshot')
+    snapshot: inv('press:history.snapshot'),
+    keepBytes: inv('press:history.keepBytes'),
+    readBytes: inv('press:history.readBytes')
   },
   export: {
     pdf: inv('press:export.pdf'),
@@ -105,12 +112,16 @@ const api: PressApi = {
     clipboardImage: inv('press:pdf.clipboardImage'),
     copyText: inv('press:pdf.copyText'),
     rememberPage: inv('press:pdf.rememberPage'),
-    print: inv('press:pdf.print')
+    print: inv('press:pdf.print'),
+    checkSignatures: inv('press:pdf.checkSignatures'),
+    listPdfs: inv('press:pdf.listPdfs'),
+    saveDataFile: inv('press:pdf.saveDataFile')
   },
   test: {
     queuePick: inv('press:test.queuePick'),
     lastPrint: inv('press:test.lastPrint'),
-    lastCopied: inv('press:test.lastCopied')
+    lastCopied: inv('press:test.lastCopied'),
+    lastWordPrint: inv('press:test.lastWordPrint')
   },
   signatures: {
     list: inv('press:signatures.list'),

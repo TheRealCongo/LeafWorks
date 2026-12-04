@@ -13,7 +13,12 @@ import { emptySidecar, type Sidecar } from '@shared/review/sidecar'
 import type { FigureStatus } from '@shared/preflight/rules'
 import type { PressDoc } from '@shared/tg/model'
 import { apply, currentDoc, currentText, info, openDocument, saveDocument, session, useDocs } from '../../store/documents'
-import { setPage } from '../../store/pages'
+import { setPage, usePages } from '../../store/pages'
+import { isDirty as pdfDirty, openPdf, usePdfs } from '../../store/pdfs'
+import { disposeWordSession, openDetachedWord, openWordDocument, pagedWord, saveWord, useWords, wordBytes, wordInfo, wordSession, type WordSession } from '../../store/words'
+import { isWordRead, runWordTool, WordToolError } from '../../word/agentTools'
+import { blankDocx } from '../../word/template'
+import { fillWordFromPdf, NO_TEXT, readPdfForWord } from '../../pages/pdf/toWordDoc'
 import { adoptThreads, liveThreads } from '../../store/review'
 import { useSettings } from '../../store/settings'
 import { noteRunTouched } from './runs'
@@ -45,8 +50,25 @@ async function figureLookup(docPath: string | null, doc: PressDoc, tool: string,
   return (p) => known[p] ?? (IMAGE.test(p) ? 'ok' : 'not-image')
 }
 
+/**
+ * What agents see as open: TG documents, Word documents and PDFs, each with its kind, and the one in front (the PDF page's
+ * PDF while that page is showing, else the Word or TG document in front on the Write page).
+ */
 function contextOf(): unknown {
   const st = useDocs.getState()
+  const words = useWords.getState()
+  const pdfs = usePdfs.getState()
+  const onPdf = usePages.getState().page === 'pdf'
+  const front = onPdf && pdfs.focused ? pdfs.focused : (words.focused ?? st.focused)
+  const tg = st.docs.map((d) => ({ id: d.id, kind: 'tg', path: d.path, name: d.name, style: d.style, dirty: d.dirty, focused: d.id === front }))
+  const word = words.docs.map((d) => ({ id: d.id, kind: 'word', path: d.path, name: d.name, dirty: d.dirty, focused: d.id === front }))
+  const pdf = pdfs.docs.map((d) => ({ id: d.id, kind: 'pdf', path: d.path, name: d.name, pages: d.pages, dirty: pdfDirty(d), focused: d.id === front }))
+  const ws = wordSession(front)
+  if (ws) {
+    const { from, to, empty } = ws.editor.state.selection
+    return { documents: [...tg, ...word, ...pdf], focused: front, selection: { doc: ws.id, text: empty ? '' : ws.editor.state.doc.textBetween(from, to, ' ').slice(0, 2000) } }
+  }
+  if (onPdf && pdfs.focused) return { documents: [...tg, ...word, ...pdf], focused: front, selection: null }
   const focused = st.focused
   const s = session(focused)
   let selection: unknown = null
@@ -60,10 +82,94 @@ function contextOf(): unknown {
       text: empty ? '' : s.editor.state.doc.textBetween(from, to, ' ').slice(0, 2000)
     }
   }
-  return {
-    documents: st.docs.map((d) => ({ id: d.id, path: d.path, name: d.name, style: d.style, dirty: d.dirty, focused: d.id === focused })),
-    focused,
-    selection
+  return { documents: [...tg, ...word, ...pdf], focused, selection }
+}
+
+/** `runId|path` pairs whose before-agent copy of a Word document is kept. */
+const wordSnapped = new Set<string>()
+
+async function keepBefore(runId: string, path: string | null, bytes: () => Uint8Array): Promise<void> {
+  if (!path) return
+  const key = `${runId}|${path.toLowerCase()}`
+  if (wordSnapped.has(key)) return
+  if (wordSnapped.size > 500) wordSnapped.clear()
+  wordSnapped.add(key)
+  await window.press.history.keepBytes(path, bytes(), 'before-agent').catch(() => {})
+}
+
+interface WordArgs {
+  tool: string
+  args: Args
+  /** An open Word document, or a .docx path that isn't open. */
+  docId?: string
+  path?: string
+  image?: { bytes: Uint8Array; ext: string; name: string }
+  title?: string
+  markdown?: string
+  /** from_pdf: the PDF's bytes, read by main. */
+  pdf?: Uint8Array
+}
+
+/**
+ * A tool on a Word document (word/agentTools.ts). An open one is edited in its window, unsaved like any edit; a file
+ * that isn't open is read without a tab, changed, and written back at once, with its before-agent copy in History.
+ */
+async function runWord(a: WordArgs, meta: AgentCallMeta): Promise<AgentToolResult> {
+  const author = agentAuthor(meta.client, useSettings.getState().settings.profile.name).name
+  const run = async (s: WordSession): Promise<{ result: unknown; changed: boolean }> => {
+    if (a.tool === 'paged') return { result: { ...pagedWord(s), name: (s.path ?? wordInfo(s.id)?.name ?? 'Document.docx').split(/[\\/]/).pop() }, changed: false }
+    if (!isWordRead(a.tool)) await keepBefore(meta.runId, s.path, () => wordBytes(s))
+    return runWordTool(s, { tool: a.tool, args: a.args, gate: meta.gate === 'suggest' ? 'suggest' : 'run', author, ...(a.image ? { image: a.image } : {}) })
+  }
+  try {
+    if (a.tool === 'from_pdf') {
+      const { blocks, pictures } = await readPdfForWord(new Uint8Array(a.pdf!))
+      if (!blocks.some((b) => b.kind !== 'image')) return errorResult(NO_TEXT)
+      const s = openDetachedWord(blankDocx(), a.path ?? null)
+      try {
+        fillWordFromPdf(s, blocks, pictures)
+        await window.press.files.saveBytes(a.path!, wordBytes(s))
+        return textResult({ path: a.path, headings: blocks.filter((b) => b.kind === 'heading').length, paragraphs: blocks.filter((b) => b.kind === 'para').length, pictures: pictures.size, note: 'A draft: check the headings, lists and pictures.' })
+      } finally {
+        disposeWordSession(s)
+      }
+    }
+    if (a.tool === 'create') {
+      const s = openDetachedWord(blankDocx(), a.path ?? null)
+      try {
+        const body = [a.title ? `<!-- style: Title -->\n${a.title.replace(/[\\*[\]<{~]/g, (c) => `\\${c}`)}` : '', a.markdown ?? ''].filter(Boolean).join('\n\n')
+        if (body) await runWordTool(s, { tool: 'replace_blocks', args: { from: 'start', to: 'end', markdown: body }, gate: 'run', author })
+        await window.press.files.saveBytes(a.path!, wordBytes(s))
+        return textResult({ ok: true, path: a.path, blocks: s.editor.state.doc.childCount })
+      } finally {
+        disposeWordSession(s)
+      }
+    }
+    if (a.docId) {
+      const s = wordSession(a.docId)
+      if (!s) return errorResult('That Word document was closed in LeafWorks. Call get_context for what is open now.')
+      if (a.tool === 'save') {
+        if (!s.path) return errorResult('This Word document has never been saved, so it has no file yet. Ask the user to save it with Ctrl+S first.')
+        return (await saveWord(s.id)) ? textResult({ ok: true, path: s.path }) : errorResult('LeafWorks could not save the document. The user has a message about why.')
+      }
+      return textResult((await run(s)).result)
+    }
+    const path = String(a.path)
+    const bytes = await window.press.files.readBytes(path)
+    const s = openDetachedWord(bytes, path)
+    try {
+      const out = await run(s)
+      if (out.changed) {
+        await window.press.files.saveBytes(path, wordBytes(s))
+        return textResult(typeof out.result === 'object' && out.result !== null ? { ...out.result, opened: 'headless' } : out.result)
+      }
+      return textResult(out.result)
+    } finally {
+      disposeWordSession(s)
+    }
+  } catch (e) {
+    if (e instanceof WordToolError) return errorResult(e.message)
+    return errorResult(e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e))
   }
 }
 
@@ -118,11 +224,14 @@ export async function handleCall(tool: string, args: Args, meta: AgentCallMeta):
     }
     case 'open': {
       const path = String(args.path)
-      const id = await openDocument(path)
+      const pdf = /\.pdf$/i.test(path)
+      const id = pdf ? await openPdf(path) : /\.docx$/i.test(path) ? await openWordDocument(path) : await openDocument(path)
       if (!id) return errorResult(`LeafWorks could not open ${path}. Check the path.`)
-      setPage('write')
+      setPage(pdf ? 'pdf' : 'write')
       return textResult({ id, path })
     }
+    case 'word':
+      return runWord(args as unknown as WordArgs, meta)
     case 'save': {
       const id = String(args.docId)
       const s = session(id)

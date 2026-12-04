@@ -38,6 +38,8 @@ export interface PressTestHook {
   guided?: unknown
   /** The review store (comments: threads, drafts, where each is) and a call that writes the waiting sidecars (brief 08). */
   review?: unknown
+  /** Word documents: the store, the document in front as editor JSON and text, saving to a path, a new document. */
+  word?: unknown
 }
 
 /** Adds `part` to window.__press when this is a test run; does nothing otherwise. */

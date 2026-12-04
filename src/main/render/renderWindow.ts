@@ -94,6 +94,50 @@ export async function renderPdf(html: string, sheets: Sheet[], ids: string[] = [
   }
 }
 
+/**
+ * Lays a Word document out in pages and returns where each page starts (render.ts wordMap), for the page lines in the
+ * editor. Nothing is printed.
+ */
+export async function wordPageMap(html: string, sheets: Sheet[]): Promise<{ pages: number; starts: { page: number; wpi: number; offset: number }[] }> {
+  const win = openRenderWindow()
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await loadRenderPage(win)
+    const job = win.webContents.executeJavaScript(`window.__pressWordMap(${JSON.stringify(html)}, ${JSON.stringify(sheets)})`, true)
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Laying out the pages took longer than two minutes.')), TIMEOUT_MS)
+    })
+    return await Promise.race([job, timeout])
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
+/**
+ * Lays `html` out in pages as renderPdf does, then opens the system's print dialog for that window (a Word document's
+ * Print). `dryRun` (test runs) lays the pages out and stops there. Resolves when the dialog is done.
+ */
+export async function printLaidOut(html: string, sheets: Sheet[], title: string, dryRun: boolean): Promise<{ pages: number; printed: boolean; reason?: string }> {
+  const win = openRenderWindow()
+  let timer: NodeJS.Timeout | undefined
+  try {
+    await loadRenderPage(win)
+    const job = win.webContents.executeJavaScript(`(document.title = ${JSON.stringify(title)}, window.__pressRender(${JSON.stringify(html)}, ${JSON.stringify(sheets)}, []))`, true) as Promise<LaidOut>
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('Laying out the pages took longer than two minutes.')), TIMEOUT_MS)
+    })
+    const laid = await Promise.race([job, timeout])
+    if (dryRun) return { pages: laid.pages, printed: false }
+    return await new Promise((resolve) => {
+      win.webContents.print({ silent: false, printBackground: true }, (success, reason) => resolve({ pages: laid.pages, printed: success, reason: success ? undefined : reason }))
+    })
+  } finally {
+    if (timer) clearTimeout(timer)
+    if (!win.isDestroyed()) win.destroy()
+  }
+}
+
 export interface PageImage {
   png: Buffer
   width: number

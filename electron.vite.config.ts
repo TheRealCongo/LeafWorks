@@ -22,6 +22,9 @@ function pdfjsData(): Plugin {
       for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
         if (existsSync(resolve(from, dir))) cpSync(resolve(from, dir), resolve(__dirname, 'resources/pdfjs', dir), { recursive: true })
       }
+      // The note icons the viewer draws for a note that has no look of its own (annotation-note.svg and the rest).
+      const images = resolve(from, 'web/images')
+      if (existsSync(images)) cpSync(images, resolve(__dirname, 'resources/pdfjs/images'), { recursive: true, filter: (f) => !/\.\w+$/.test(f) || /annotation-[\w-]+\.svg$/i.test(f) })
     }
   }
 }

@@ -7,6 +7,7 @@ import { openPath, openRequests } from '../../features/open/openPath'
 import { importPackage } from '../../features/packages'
 import { closeAll, closeDocument, focusedSession, newDocument, onDiskChange, redo, saveDocument, saveDocumentAs, undo, useDocs } from '../../store/documents'
 import { cycleDocument } from '../../store/nav'
+import { closeAllWords, closeWord, focusedWord, onWordDiskChange, saveWord, saveWordAs } from '../../store/words'
 import { closeAllPdfs, closePdf, focusedPdf, redoPdf, savePdf, undoPdf, usePdfs } from '../../store/pdfs'
 import { setUi } from '../../store/pdfUi'
 import { setPage, usePages } from '../../store/pages'
@@ -38,7 +39,11 @@ function newDoc(): void {
   setPage('write')
 }
 
-const hasDoc = (): boolean => !!useDocs.getState().focused || onPdf()
+/** A Word document is in front on the Write page: file commands act on it. */
+const onWord = (): boolean => !onPdf() && !!focusedWord()
+const hasDoc = (): boolean => !!useDocs.getState().focused || onPdf() || onWord()
+/** Find works in TG documents, Word documents and PDFs. */
+const canFind = (): boolean => !!useDocs.getState().focused || onPdf() || onWord()
 
 function NewButton(): JSX.Element {
   return (
@@ -62,8 +67,8 @@ export function installFileCommands(): void {
   registerCommand({ id: 'file.new', label: 'New document', keys: 'Ctrl+N', group: 'File', run: newDoc })
   registerCommand({ id: 'file.open', label: 'Open a document or PDF', keys: 'Ctrl+O', group: 'File', run: pickAndOpen })
   registerCommand({ id: 'file.importPackage', label: 'Import a package', group: 'File', run: pickAndImport })
-  registerCommand({ id: 'file.save', label: 'Save', keys: 'Ctrl+S', group: 'File', when: hasDoc, why: 'Open a document first.', run: async () => void (await (onPdf() ? savePdf() : saveDocument())) })
-  registerCommand({ id: 'file.saveAs', label: 'Save as', keys: 'Ctrl+Shift+S', group: 'File', when: hasDoc, why: 'Open a document first.', run: async () => void (await (onPdf() ? savePdf(undefined, { as: true }) : saveDocumentAs())) })
+  registerCommand({ id: 'file.save', label: 'Save', keys: 'Ctrl+S', group: 'File', when: hasDoc, why: 'Open a document first.', run: async () => void (await (onPdf() ? savePdf() : onWord() ? saveWord() : saveDocument())) })
+  registerCommand({ id: 'file.saveAs', label: 'Save as', keys: 'Ctrl+Shift+S', group: 'File', when: hasDoc, why: 'Open a document first.', run: async () => void (await (onPdf() ? savePdf(undefined, { as: true }) : onWord() ? saveWordAs() : saveDocumentAs())) })
   registerCommand({
     id: 'file.close',
     label: 'Close the document',
@@ -71,7 +76,7 @@ export function installFileCommands(): void {
     group: 'File',
     when: hasDoc,
     why: 'Open a document first.',
-    run: async () => void (await (onPdf() ? closePdf(usePdfs.getState().focused!) : closeDocument(useDocs.getState().focused!)))
+    run: async () => void (await (onPdf() ? closePdf(usePdfs.getState().focused!) : onWord() ? closeWord(focusedWord()!.id) : closeDocument(useDocs.getState().focused!)))
   })
   registerCommand({ id: 'doc.next', label: 'Next document', keys: 'Ctrl+Tab', altKeys: ['Ctrl+F6'], group: 'File', when: () => useDocs.getState().docs.length > 1, why: 'Only one document is open.', run: () => cycleDocument(1) })
   registerCommand({ id: 'doc.prev', label: 'Previous document', keys: 'Ctrl+Shift+Tab', altKeys: ['Ctrl+Shift+F6'], group: 'File', when: () => useDocs.getState().docs.length > 1, why: 'Only one document is open.', run: () => cycleDocument(-1) })
@@ -80,25 +85,35 @@ export function installFileCommands(): void {
     label: 'Find',
     keys: 'Ctrl+F',
     group: 'Write',
-    when: hasDoc,
+    when: canFind,
     why: 'Open a document first.',
     run: () => {
       if (usePages.getState().page === 'pdf' && usePdfs.getState().focused) setUi({ findOpen: true })
       else (setPage('write'), openFind(false))
     }
   })
-  registerCommand({ id: 'edit.replace', label: 'Find and replace', keys: 'Ctrl+H', group: 'Write', when: () => !!useDocs.getState().focused, why: 'Open a document first.', run: () => (setPage('write'), openFind(true)) })
-  registerCommand({ id: 'edit.undo', label: 'Undo', group: 'Write', when: hasDoc, why: 'Open a document first.', run: () => (onPdf() ? undoPdf() : undo()) })
-  registerCommand({ id: 'edit.redo', label: 'Redo', group: 'Write', when: hasDoc, why: 'Open a document first.', run: () => (onPdf() ? redoPdf() : redo()) })
-  registerCommand({ id: 'doc.history', label: 'Document history: snapshots', group: 'File', when: () => !!focusedSession()?.path, why: 'Save the document first: history is kept for saved files.', run: () => openHistory(useDocs.getState().focused!) })
+  registerCommand({ id: 'edit.replace', label: 'Find and replace', keys: 'Ctrl+H', group: 'Write', when: () => !!useDocs.getState().focused || onWord(), why: 'Open a document first.', run: () => (setPage('write'), openFind(true)) })
+  registerCommand({ id: 'edit.undo', label: 'Undo', group: 'Write', when: hasDoc, why: 'Open a document first.', run: () => (onPdf() ? undoPdf() : onWord() ? void focusedWord()!.editor.commands.undo() : undo()) })
+  registerCommand({ id: 'edit.redo', label: 'Redo', group: 'Write', when: hasDoc, why: 'Open a document first.', run: () => (onPdf() ? redoPdf() : onWord() ? void focusedWord()!.editor.commands.redo() : redo()) })
+  registerCommand({
+    id: 'doc.history',
+    label: 'Document history: snapshots',
+    group: 'File',
+    when: () => !!(focusedSession()?.path ?? (onWord() && focusedWord()?.path)),
+    why: 'Save the document first: history is kept for saved files.',
+    run: () => openHistory(useDocs.getState().focused ?? focusedWord()!.id)
+  })
 
   registerBottomItem({ id: 'new', side: 'left', order: 10, Component: NewButton })
   registerBottomItem({ id: 'open', side: 'left', order: 20, Component: OpenButton })
 
   window.press.app.onOpenFiles((requests) => void openRequests(requests))
-  window.press.files.onChanged((c) => void onDiskChange(c.path, c.text))
+  window.press.files.onChanged((c) => void (/\.docx$/i.test(c.path) ? onWordDiskChange(c.path, c.text) : onDiskChange(c.path, c.text)))
   window.press.app.onCloseRequested(() => {
-    void closeAll().then((ok) => (ok ? closeAllPdfs() : false)).then((ok) => window.press.app.allowClose(ok))
+    void closeAll()
+      .then((ok) => (ok ? closeAllWords() : false))
+      .then((ok) => (ok ? closeAllPdfs() : false))
+      .then((ok) => window.press.app.allowClose(ok))
   })
 
   // Drop .md and .pdf files on the window to open them.

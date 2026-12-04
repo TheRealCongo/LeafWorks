@@ -1,11 +1,13 @@
 // The Forms tab: every field of the PDF with its value. Values are written into the file. A PDF without fields can
 // still be filled in by placing text, a check mark, a cross mark or the date on the page.
 import { useEffect, useState } from 'react'
+import { SlidersHorizontal } from 'lucide-react'
 import { fillForm, listFields, type FormFieldInfo } from '@shared/pdf/forms'
 import { transform, patchPdf, type PdfDoc } from '../../store/pdfs'
-import { setUi, usePdfUi, type FillKind } from '../../store/pdfUi'
+import { setUi, usePdfUi, type FieldKind, type FillKind } from '../../store/pdfUi'
 import { Chip } from '../../ui/Chip'
 import { Toggle } from '../../ui/Toggle'
+import { openDialog } from './dialogs/dialogStore'
 
 const KIND: Record<string, string> = { text: 'Text', checkbox: 'Check box', radio: 'Choice', dropdown: 'List', optionlist: 'List', button: 'Button', signature: 'Signature' }
 
@@ -60,6 +62,9 @@ function Field({ f, d }: { f: FormFieldInfo; d: PdfDoc }): JSX.Element {
         {f.required && <abbr title="Required"> *</abbr>}
       </span>
       <span className="cap">{KIND[f.type] ?? f.type}</span>
+      <button type="button" className="iconbtn fprops" aria-label={`Properties of ${f.name}`} title={d.locked ?? 'Properties'} disabled={!!d.locked} data-field-props-open onClick={() => openDialog({ kind: 'field', docId: d.id, name: f.name })}>
+        <SlidersHorizontal />
+      </button>
       {control}
     </li>
   )
@@ -83,6 +88,12 @@ export function FormPane({ d }: { d: PdfDoc }): JSX.Element {
     }
   }, [d.bytes, d.locked])
 
+  const fieldKind = usePdfUi((s) => s.fieldKind)
+  const fieldKinds: [FieldKind, string][] = [
+    ['text', 'Text box'],
+    ['checkbox', 'Check box'],
+    ['dropdown', 'List']
+  ]
   const place = (k: FillKind): void => setUi({ fill: k, tool: 'fill' })
   const kinds: [FillKind, string][] = [
     ['text', 'Text'],
@@ -102,10 +113,22 @@ export function FormPane({ d }: { d: PdfDoc }): JSX.Element {
               <Field key={f.name} f={f} d={d} />
             ))}
           </ul>
+          <button type="button" className="btn sm" disabled={!!d.locked} data-tab-order-open onClick={() => openDialog({ kind: 'taborder', docId: d.id })}>
+            Tab order
+          </button>
           <Toggle label="Flatten the form on save" on={d.flatten} disabled={!!d.locked} onChange={(on) => patchPdf(d.id, { flatten: on })} />
           <p className="hint">Flattening draws the values into the page and removes the fields in the saved file, so they can't be edited.</p>
         </>
       )}
+      <div className="band-title">Add a field</div>
+      <div className="chips">
+        {fieldKinds.map(([k, label]) => (
+          <Chip key={k} lit={tool === 'field' && fieldKind === k} disabled={!!d.locked} data-add-field={k} onClick={() => setUi({ fieldKind: k, tool: 'field' })} title={d.locked ?? 'Pick, then click the page where its top left corner goes'}>
+            {label}
+          </Chip>
+        ))}
+      </div>
+      <p className="hint">A real form field that any PDF reader can fill in. Pick one, then click the page where it goes.</p>
       <div className="band-title">Place on the page</div>
       <div className="chips">
         {kinds.map(([k, label]) => (

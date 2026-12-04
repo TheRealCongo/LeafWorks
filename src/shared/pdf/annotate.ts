@@ -16,7 +16,9 @@ import { extractItems, findQuote, type QuoteHit, type TextItem } from './text'
 import type { Rect, RedactionMark } from './types'
 import { pdfSafe, wrapText } from './winAnsi'
 
-export type AnnotationKind = 'highlight' | 'underline' | 'strike' | 'note' | 'free_text' | 'ink' | 'stamp'
+export type AnnotationKind = 'highlight' | 'underline' | 'strike' | 'note' | 'free_text' | 'ink' | 'stamp' | 'shape'
+/** The shapes a `shape` annotation can be. */
+export type ShapeKind = 'square' | 'circle' | 'cloud' | 'line' | 'arrow'
 
 export interface AnnotationItem {
   kind: AnnotationKind
@@ -38,8 +40,12 @@ export interface AnnotationItem {
   color?: string
   /** Ink: the strokes, each a list of points in page points. Needs `page`. */
   strokes?: { x: number; y: number }[][]
-  /** Ink: the line width in points. Default 2. */
+  /** Ink and shapes: the line width in points. Default 2. */
   width?: number
+  /** Shape: which one. A box shape takes `rect`; a line or an arrow takes `from` and `to` (the arrow points at `to`). Needs `page`. */
+  shape?: ShapeKind
+  from?: { x: number; y: number }
+  to?: { x: number; y: number }
   /** Stamp: its words (APPROVED, REVIEWED, DRAFT, NOT APPROVED). A stamp with no label needs `image`. Needs `page` and `rect`. */
   label?: string
   /** Stamp: a PNG or JPG to place in the rect instead of words. */
@@ -265,6 +271,62 @@ class Writer {
     this.add(page, entries, text, this.appearance(box(outer), content))
   }
 
+  /**
+   * A shape: a rectangle (Square), an oval (Circle), a cloud (a Square with the cloudy border effect), a line, or an
+   * arrow (a Line with an open arrow at its end). `a` and `b` are the corners of a box, or the ends of a line.
+   */
+  shape(page: PDFPage, kind: ShapeKind, a: { x: number; y: number }, b: { x: number; y: number }, width: number, text: string | undefined, color: Rgb): void {
+    const pad = width / 2 + (kind === 'arrow' ? width * 4 + 6 : kind === 'cloud' ? 6 : 1)
+    const x0 = Math.min(a.x, b.x)
+    const y0 = Math.min(a.y, b.y)
+    const x1 = Math.max(a.x, b.x)
+    const y1 = Math.max(a.y, b.y)
+    const outer = { x: x0 - pad, y: y0 - pad, w: x1 - x0 + 2 * pad, h: y1 - y0 + 2 * pad }
+    const stroke = `${rgbOps(color, 'RG')} ${num(width)} w 1 J 1 j`
+    if (kind === 'line' || kind === 'arrow') {
+      let path = `${num(a.x)} ${num(a.y)} m ${num(b.x)} ${num(b.y)} l`
+      if (kind === 'arrow') {
+        // Two short strokes back from the tip, 30 degrees either side of the line.
+        const ang = Math.atan2(b.y - a.y, b.x - a.x)
+        const len = width * 4 + 6
+        for (const turn of [Math.PI - Math.PI / 6, Math.PI + Math.PI / 6]) path += ` ${num(b.x)} ${num(b.y)} m ${num(b.x + len * Math.cos(ang + turn))} ${num(b.y + len * Math.sin(ang + turn))} l`
+      }
+      const entries = { Subtype: 'Line', Rect: box(outer), L: [a.x, a.y, b.x, b.y], LE: [PDFName.of('None'), PDFName.of(kind === 'arrow' ? 'OpenArrow' : 'None')], C: color, BS: { W: width } }
+      this.add(page, entries, text, this.appearance(box(outer), `${stroke} ${path} S`))
+      return
+    }
+    const inner = [x0 + width / 2, y0 + width / 2, x1 - width / 2, y1 - width / 2]
+    let path: string
+    if (kind === 'circle') {
+      // An ellipse from four Bezier curves (k = 0.5523 of each radius).
+      const [cx, cy, rx, ry] = [(inner[0] + inner[2]) / 2, (inner[1] + inner[3]) / 2, (inner[2] - inner[0]) / 2, (inner[3] - inner[1]) / 2]
+      const k = 0.5523
+      path = `${num(cx + rx)} ${num(cy)} m ${num(cx + rx)} ${num(cy + k * ry)} ${num(cx + k * rx)} ${num(cy + ry)} ${num(cx)} ${num(cy + ry)} c ${num(cx - k * rx)} ${num(cy + ry)} ${num(cx - rx)} ${num(cy + k * ry)} ${num(cx - rx)} ${num(cy)} c ${num(cx - rx)} ${num(cy - k * ry)} ${num(cx - k * rx)} ${num(cy - ry)} ${num(cx)} ${num(cy - ry)} c ${num(cx + k * rx)} ${num(cy - ry)} ${num(cx + rx)} ${num(cy - k * ry)} ${num(cx + rx)} ${num(cy)} c h`
+    } else if (kind === 'cloud') {
+      // Scallops: half-circle bumps along each side, going round the box.
+      const corners = [[inner[0], inner[1]], [inner[2], inner[1]], [inner[2], inner[3]], [inner[0], inner[3]]]
+      path = `${num(corners[0][0])} ${num(corners[0][1])} m`
+      for (let s = 0; s < 4; s++) {
+        const [sx, sy] = corners[s]
+        const [ex, ey] = corners[(s + 1) % 4]
+        const lenS = Math.hypot(ex - sx, ey - sy)
+        const n = Math.max(1, Math.round(lenS / 14))
+        const [dx, dy] = [(ex - sx) / n, (ey - sy) / n]
+        // Outward normal for a box drawn anticlockwise from its bottom-left corner.
+        const [ox, oy] = [dy / Math.hypot(dx, dy || 1e-9), -dx / Math.hypot(dx || 1e-9, dy)]
+        for (let i = 0; i < n; i++) {
+          const [px, py] = [sx + dx * i, sy + dy * i]
+          const bulge = Math.hypot(dx, dy) * 0.66
+          path += ` ${num(px + ox * bulge)} ${num(py + oy * bulge)} ${num(px + dx + ox * bulge)} ${num(py + dy + oy * bulge)} ${num(px + dx)} ${num(py + dy)} c`
+        }
+      }
+      path += ' h'
+    } else path = `${num(inner[0])} ${num(inner[1])} ${num(inner[2] - inner[0])} ${num(inner[3] - inner[1])} re`
+    const entries: Record<string, unknown> = { Subtype: kind === 'circle' ? 'Circle' : 'Square', Rect: box(outer), C: color, BS: { W: width } }
+    if (kind === 'cloud') entries.BE = { S: PDFName.of('C'), I: 1 }
+    this.add(page, entries, text, this.appearance(box(outer), `${stroke} ${path} S`))
+  }
+
   /** A stamp of words (a box, the label, and the author and date under it) or of a picture. */
   async stamp(page: PDFPage, rect: Rect, item: { label?: string; image?: Uint8Array; date: string; color: Rgb }): Promise<void> {
     if (item.image) {
@@ -347,7 +409,7 @@ export async function addAnnotations(bytes: Uint8Array, items: AnnotationItem[],
   for (let i = 0; i < items.length; i++) {
     const item = items[i]
     const text = item.text?.trim() || undefined
-    const fallback: Rgb = item.kind === 'free_text' || item.kind === 'ink' ? [0, 0, 0] : item.kind === 'underline' || item.kind === 'strike' ? NAMED.red : NAMED.yellow
+    const fallback: Rgb = item.kind === 'free_text' || item.kind === 'ink' ? [0, 0, 0] : item.kind === 'shape' ? NAMED.red : item.kind === 'underline' || item.kind === 'strike' ? NAMED.red : NAMED.yellow
     const color = parseColor(item.color, item.kind === 'stamp' ? (STAMP_COLORS[(item.label ?? '').toUpperCase()] ?? [0.4, 0.4, 0.4]) : fallback)
     for (const t of targets[i]) {
       const page = doc.getPage(t.page - 1)
@@ -364,6 +426,19 @@ export async function addAnnotations(bytes: Uint8Array, items: AnnotationItem[],
         const width = item.width ?? 2
         if (!(width > 0 && width <= 40)) throw new PdfError('input', 'Ink width must be above 0 and at most 40 points.')
         w.ink(page, strokes, width, text, color)
+      } else if (item.kind === 'shape') {
+        const width = item.width ?? 2
+        if (!(width > 0 && width <= 40)) throw new PdfError('input', 'A shape line width must be above 0 and at most 40 points.')
+        const kind = item.shape
+        if (kind === 'line' || kind === 'arrow') {
+          const { from, to } = item
+          if (!from || !to || ![from.x, from.y, to.x, to.y].every(Number.isFinite)) throw new PdfError('input', `A ${kind} needs a page, and "from" and "to" points.`)
+          w.shape(page, kind, from, to, width, text, color)
+        } else if (kind === 'square' || kind === 'circle' || kind === 'cloud') {
+          const r = t.rects[0]
+          if (!r || !(r.w > 0 && r.h > 0)) throw new PdfError('input', `A ${kind === 'square' ? 'rectangle' : kind === 'circle' ? 'oval' : 'cloud'} needs a page and a rect.`)
+          w.shape(page, kind, { x: r.x, y: r.y }, { x: r.x + r.w, y: r.y + r.h }, width, text, color)
+        } else throw new PdfError('input', 'A shape needs "shape": square, circle, cloud, line or arrow.')
       } else if (item.kind === 'stamp') {
         if (t.rects.length === 0) throw new PdfError('input', 'A stamp needs a page and a rect.')
         if (!item.label?.trim() && !item.image) throw new PdfError('input', 'A stamp needs a label or a picture.')

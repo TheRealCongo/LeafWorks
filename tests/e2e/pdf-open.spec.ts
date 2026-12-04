@@ -229,7 +229,8 @@ test('an encrypted PDF asks for its password (press), a damaged one says so, a s
   await page.locator('.popup .btn.primary').click()
   await drawn(page, 'encrypted.pdf')
   await expect(page.locator('.page[data-page-number="1"] canvas').first()).toBeVisible()
-  await expect(page.locator('[data-pdf-flag="locked"]')).toContainText('protected')
+  // Its owner allows everything, so opened with its password it can be changed (and is saved protected again).
+  await expect(page.locator('[data-pdf-flag="locked"]')).toHaveCount(0)
 
   // Damaged but readable: pdf.js rebuilds what it needs. The message names the damage and says what Press can do.
   await stubOpenDialog(app, [damagedButReadable('broken.pdf')])

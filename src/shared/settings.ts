@@ -1,4 +1,5 @@
 import type { AgentMode, RunnerConfig, Settings, ThemeDef, WindowState } from './api'
+import { cleanActions } from './pdf/batchSteps'
 
 /** Colors offered for the profile in comments and presence (the same as Planner's). */
 export const PROFILE_COLORS = ['#f2c14e', '#4ea3f2', '#6fcf6f', '#f27e4e', '#c58af2', '#4ed6c8', '#f26d8f', '#b8c45a']
@@ -132,7 +133,7 @@ export function normalizeSettings(raw: unknown): Settings {
       mode: oneOf<AgentMode>(agents.mode, ['off', 'suggest', 'edit'], d.agents.mode),
       runner: normalizeRunner(agents.runner)
     },
-    pdf: { openPdfsIn: oneOf(pdf.openPdfsIn, ['press', 'ask'] as const, d.pdf.openPdfsIn), ...(pdf.toolKeys === false ? { toolKeys: false } : {}) },
+    pdf: { openPdfsIn: oneOf(pdf.openPdfsIn, ['press', 'ask'] as const, d.pdf.openPdfsIn), ...(pdf.toolKeys === false ? { toolKeys: false } : {}), ...(cleanActions(pdf.actions).length ? { actions: cleanActions(pdf.actions) } : {}), ...(pdf.archive === true ? { archive: true } : {}) },
     welcomeSeen: str(r.welcomeSeen, d.welcomeSeen),
     window: normalizeWindow(r.window),
     ui: { page: typeof ui.page === 'string' && ui.page ? ui.page : d.ui.page, panes },

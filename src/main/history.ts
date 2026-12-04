@@ -26,9 +26,10 @@ const REASONS: ReadonlySet<string> = new Set<HistoryEntry['reason']>([
 
 /**
  * `<stamp>.md.gz` as this module writes it: 2026-10-15T18-02-11Z, with -2, -3 when the second is taken. A PDF's
- * before-save copy is `<stamp>.pdf`, the original as it was.
+ * before-save copy is `<stamp>.pdf`, the original as it was; a Word document's copies are `<stamp>.docx`.
  */
-const SNAPSHOT_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z(?:-\d+)?\.(?:md\.gz|pdf)$/
+const SNAPSHOT_FILE = /^\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}Z(?:-\d+)?\.(?:md\.gz|pdf|docx)$/
+const KEPT_FILE = /\.(?:pdf|docx)$/
 
 /** The history folder's name for a document: the first 16 hex characters of the SHA-256 of its lower-cased path. */
 export function historyKey(docPath: string): string {
@@ -125,15 +126,28 @@ export class History {
    * compressed: a PDF is compressed already.
    */
   snapshotPdf(docPath: string, bytes: Uint8Array): Promise<HistoryEntry> {
-    const run = this.chain.catch(() => {}).then(() => this.takePdf(docPath, bytes))
+    return this.keepFile(docPath, bytes, 'pdf', 'before-save')
+  }
+
+  /**
+   * Keeps a whole file as it is (`<stamp>.pdf` or `<stamp>.docx`, not compressed: both are compressed already), with
+   * the same pruning as text snapshots.
+   */
+  keepFile(docPath: string, bytes: Uint8Array, ext: 'pdf' | 'docx', reason: HistoryEntry['reason']): Promise<HistoryEntry> {
+    const run = this.chain.catch(() => {}).then(() => this.takeFile(docPath, bytes, ext, reason))
     this.chain = run
     return run
   }
 
   /** A kept PDF's bytes. */
-  async readPdf(docPath: string, file: string): Promise<Uint8Array> {
-    if (!SNAPSHOT_FILE.test(file) || !file.endsWith('.pdf')) {
-      throw new Error("That isn't a saved copy of this PDF. Pick one from the history list.")
+  readPdf(docPath: string, file: string): Promise<Uint8Array> {
+    return this.readFile(docPath, file)
+  }
+
+  /** A kept file's bytes (a PDF's or a Word document's copy). */
+  async readFile(docPath: string, file: string): Promise<Uint8Array> {
+    if (!SNAPSHOT_FILE.test(file) || !KEPT_FILE.test(file)) {
+      throw new Error("That isn't a saved copy of this file. Pick one from the history list.")
     }
     try {
       return new Uint8Array(await fsp.readFile(join(this.dir(docPath), file)))
@@ -142,17 +156,20 @@ export class History {
     }
   }
 
-  private async takePdf(docPath: string, bytes: Uint8Array): Promise<HistoryEntry> {
+  private async takeFile(docPath: string, bytes: Uint8Array, ext: 'pdf' | 'docx', reason: HistoryEntry['reason']): Promise<HistoryEntry> {
+    if (!REASONS.has(reason) || (ext !== 'pdf' && ext !== 'docx')) {
+      throw new Error("Couldn't keep a copy: LeafWorks doesn't know that kind of copy. Try saving again.")
+    }
     const dir = this.dir(docPath)
     await fsp.mkdir(dir, { recursive: true })
     const entries = await this.readIndex(dir)
     const at = this.now()
     const stamp = snapshotStamp(at)
     const taken = new Set(entries.map((e) => e.file))
-    let file = `${stamp}.pdf`
-    for (let n = 2; taken.has(file) || (await exists(join(dir, file))); n++) file = `${stamp}-${n}.pdf`
+    let file = `${stamp}.${ext}`
+    for (let n = 2; taken.has(file) || (await exists(join(dir, file))); n++) file = `${stamp}-${n}.${ext}`
     await writeAtomic(join(dir, file), bytes)
-    const entry: HistoryEntry = { file, at: at.toISOString(), reason: 'before-save', bytes: bytes.byteLength }
+    const entry: HistoryEntry = { file, at: at.toISOString(), reason, bytes: bytes.byteLength }
     entries.push(entry)
     const drop = expired([...entries].reverse(), at)
     await this.writeIndex(dir, entries.filter((e) => !drop.includes(e)))
@@ -204,6 +221,7 @@ async function exists(file: string): Promise<boolean> {
 
 /** The snapshot and, when there was one, its sidecar and PDF (docs/spec/files.md lists them with the same stamp). */
 async function removeSnapshot(dir: string, file: string): Promise<void> {
+  if (KEPT_FILE.test(file)) return void (await fsp.rm(join(dir, file), { force: true }).catch(() => {}))
   const stem = file.replace(/\.md\.gz$/, '')
   for (const name of [file, `${stem}.press.json.gz`, `${stem}.pdf`]) {
     await fsp.rm(join(dir, name), { force: true }).catch(() => {})

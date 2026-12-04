@@ -4,13 +4,14 @@
 // snapshots of both, so page operations and marks share one undo list until the file is saved.
 import { create } from 'zustand'
 import { newId } from '@shared/ids'
-import { addAnnotations, markRedactions, type AnnotationItem, type RedactionItem } from '@shared/pdf/annotate'
+import { addAnnotations, markRedactions, type AnnotationItem, type RedactionItem, type ShapeKind } from '@shared/pdf/annotate'
 import { PdfError } from '@shared/pdf/errors'
 import { flattenForm } from '@shared/pdf/forms'
 import { pdfInfo } from '@shared/pdf/info'
 import { applyPageOps, type PageOp } from '@shared/pdf/pageOps'
 import { outputPath } from '@shared/pdf/outName'
 import { readProperties } from '@shared/pdf/properties'
+import { permissionsOf, protectPdf, unlockPdf } from '@shared/pdf/security'
 import { burnIn, type BurnItem } from '@shared/pdf/sign'
 import type { Rect } from '@shared/pdf/types'
 import { chooseDialog, promptText } from '../ui/dialogs'
@@ -72,13 +73,22 @@ export interface BurnMark extends MarkBase {
   burn: 'text' | 'check' | 'cross' | 'date'
   text?: string
 }
+/** A rectangle, oval or cloud between two corners, or a line or arrow from `from` to `to` (the arrow points at `to`). */
+export interface ShapeMark extends MarkBase {
+  kind: 'shape'
+  shape: ShapeKind
+  from: { x: number; y: number }
+  to: { x: number; y: number }
+  color: string
+  width: number
+}
 export interface RedactMark extends MarkBase {
   kind: 'redact'
   rects: Rect[]
   reason: string
 }
 
-export type Mark = HighlightMark | NoteMark | TextBoxMark | InkMark | StampMark | SignatureMark | BurnMark | RedactMark
+export type Mark = HighlightMark | NoteMark | TextBoxMark | InkMark | StampMark | SignatureMark | BurnMark | RedactMark | ShapeMark
 
 /** Marks drawn as a box that can be moved and resized until the file is saved. */
 export type BoxMark = TextBoxMark | StampMark | SignatureMark | BurnMark
@@ -103,6 +113,13 @@ export interface PdfDoc {
   password?: string
   /** Why Press can't change this file (password, damage), or null. */
   locked: string | null
+  /**
+   * The password the file is encrypted with when it is saved (AES-256), or null to save it plain. A protected file
+   * opened with its password is held decrypted in `bytes`, in memory only.
+   */
+  protect: string | null
+  /** The protection the file on disk has (as `protect`), so a password added or removed counts as a change. */
+  protectSaved: string | null
   bytes: Uint8Array
   /** The bytes as on disk, or null for a new PDF. */
   saved: Uint8Array | null
@@ -137,7 +154,7 @@ export const pdfDoc = (id: string | null | undefined): PdfDoc | undefined => (id
 export const focusedPdf = (): PdfDoc | undefined => pdfDoc(usePdfs.getState().focused)
 
 export function isDirty(d: PdfDoc): boolean {
-  return d.saved === null || d.bytes !== d.saved || d.pending.length > 0 || d.formEdits
+  return d.saved === null || d.bytes !== d.saved || d.pending.length > 0 || d.formEdits || d.protect !== d.protectSaved
 }
 
 export function patchPdf(id: string, p: Partial<PdfDoc>): void {
@@ -234,6 +251,10 @@ async function writeMarks(bytes: Uint8Array, marks: Mark[]): Promise<Uint8Array>
         break
       case 'ink':
         annots.push({ kind: 'ink', page: m.page, strokes: m.strokes, width: m.width, color: m.color })
+        break
+      case 'shape':
+        if (m.shape === 'line' || m.shape === 'arrow') annots.push({ kind: 'shape', shape: m.shape, page: m.page, from: m.from, to: m.to, width: m.width, color: m.color })
+        else annots.push({ kind: 'shape', shape: m.shape, page: m.page, rect: { x: Math.min(m.from.x, m.to.x), y: Math.min(m.from.y, m.to.y), w: Math.abs(m.to.x - m.from.x), h: Math.abs(m.to.y - m.from.y) }, width: m.width, color: m.color })
         break
       case 'stamp':
         annots.push({ kind: 'stamp', page: m.page, rect: m.rect, label: m.label, image: m.image })
@@ -379,8 +400,9 @@ async function askPassword(name: string, again: boolean): Promise<string | null>
 
 /** Adds a PDF to the open list (after reading it) and focuses it. Returns its id, or null when it can't be opened. */
 export async function addPdf(file: OpenedPdf, opts: { saved: boolean; page?: number }): Promise<string | null> {
-  const { bytes } = file
+  let { bytes } = file
   let password: string | undefined
+  let protect: string | null = null
   let info: Awaited<ReturnType<typeof pdfInfo>>
   let pageCount = 0
   let fieldCount = 0
@@ -398,7 +420,18 @@ export async function addPdf(file: OpenedPdf, opts: { saved: boolean; page?: num
       }
     }
     if (info.encrypted) {
-      locked = "This PDF is protected. LeafWorks can read it, search it and convert it to a document, but it can't change it yet: LeafWorks doesn't keep passwords or encrypt files."
+      // Opened with its password and its owner allows everything: edited decrypted in memory, encrypted again on save.
+      // A file whose owner set limits is only read: LeafWorks has no right to drop them by saving it again.
+      if ((await permissionsOf(bytes)).full) {
+        try {
+          bytes = await unlockPdf(bytes, password ?? '')
+          protect = password || null
+        } catch {
+          locked = "This PDF is protected and LeafWorks couldn't unlock it to change it. It can read it, search it and convert it to a document."
+        }
+      } else {
+        locked = "Its owner limited what may be done with this PDF (for example no changes, printing or copying). LeafWorks keeps to that: it can read it, search it and convert it to a document, but not change it."
+      }
     }
     pageCount = info.pageCount
     fieldCount = info.fields.length
@@ -433,6 +466,8 @@ export async function addPdf(file: OpenedPdf, opts: { saved: boolean; page?: num
     name: file.name,
     password,
     locked,
+    protect,
+    protectSaved: opts.saved ? protect : null,
     bytes,
     saved: opts.saved ? bytes : null,
     pending: [],
@@ -596,10 +631,14 @@ export async function savePdf(id: string | null = usePdfs.getState().focused, op
   try {
     const r = await runWithProgress(
       `Saving ${nameOf(target)}`,
-      async () => window.press.pdf.save(target as string, d.flatten && d.fields > 0 ? await flattenForm(d.bytes) : d.bytes),
+      async () => {
+        const plain = d.flatten && d.fields > 0 ? await flattenForm(d.bytes) : d.bytes
+        // A protected file is encrypted again with its password (AES-256) on the way to the disk.
+        return window.press.pdf.save(target as string, d.protect ? await protectPdf(plain, d.protect) : plain)
+      },
       { cancellable: false }
     )
-    patchPdf(d.id, { path: target, name: nameOf(target), saved: d.bytes })
+    patchPdf(d.id, { path: target, name: nameOf(target), saved: d.bytes, protectSaved: d.protect })
     await window.press.files.addRecent(target, 'pdf').then((recent) => useSettings.setState((st) => ({ settings: { ...st.settings, recent } }))).catch(() => {})
     notify('ok', r.copy ? `Saved ${nameOf(target)}. The version it replaced is in history.` : `Saved ${nameOf(target)}.`)
     return true

@@ -6,6 +6,7 @@
  */
 
 import type { OpenRequest } from './openRequest'
+import type { BatchAction } from './pdf/batchSteps'
 import type { FigureSource, Thread } from './review/sidecar'
 import type { Payload } from './suite/link'
 
@@ -41,6 +42,7 @@ export interface AgentStatus {
   /** connect: BaseWorks' AI APPS page can be opened; update-suite: BaseWorks is too old; setup: a setup to copy. */
   connector: 'connect' | 'update-suite' | 'setup'
   suitePath: string | null
+  /** The setup to copy, for an AI app BaseWorks doesn't list (or a PC without BaseWorks). Always there. */
   setup: { json: string; toml: string; http: string } | null
 }
 
@@ -105,7 +107,8 @@ export interface Settings {
   recent: { path: string; kind: 'doc' | 'pdf'; openedAt: string; pinned?: boolean; page?: number }[]
   agents: { mode: AgentMode; runner: RunnerConfig }
   /** `toolKeys` (addition, brief 07): false turns the single-letter tool keys in the PDF viewer off (screen readers). Absent means on. */
-  pdf: { openPdfsIn: 'press' | 'ask'; toolKeys?: boolean }
+  /** `archive`: Export PDF writes PDF/A-2u (documents and Word documents). */
+  pdf: { openPdfsIn: 'press' | 'ask'; toolKeys?: boolean; actions?: BatchAction[]; archive?: boolean }
   /** The last version whose changelog was shown. */
   welcomeSeen: string
   /** Addition: the main window's size and place. Main writes it; the renderer never sends it. */
@@ -149,9 +152,20 @@ export interface FileText {
 /** A file changed on disk by another program (an agent, git, a teammate). Our own saves never send this. */
 export interface FileChange {
   path: string
-  /** The new text, or null when the file was deleted or can't be read. */
+  /**
+   * The new text, or null when the file was deleted or can't be read. For a Word document (.docx) it is a fingerprint
+   * of the file's bytes instead: read the file again for them.
+   */
   text: string | null
   mtimeMs: number
+}
+
+/** What Print did with a Word document. A test run (`dryRun`) lays the pages out and opens no dialog. */
+export interface WordPrintResult {
+  dryRun: boolean
+  pages: number
+  printed: boolean
+  reason?: string
 }
 
 /** One history snapshot (docs/spec/files.md, History). */
@@ -172,6 +186,8 @@ export interface RecoveryItem {
   /** When the copy was written. */
   at: string
   bytes: number
+  /** A Word document: the copy is the whole .docx. Absent for a TG document. */
+  kind?: 'word'
 }
 
 /** One outline (bookmark) entry before pagination: the block it points at, and its children. */
@@ -198,6 +214,8 @@ export interface ExportRequest {
   outline: ExportOutlineItem[]
   bookmarks: boolean
   tagged: boolean
+  /** Write PDF/A-2u (for archiving). */
+  pdfa?: boolean
   /** Text of every editorial comment and raw block: none of it may appear in the PDF (comment-leaked). */
   unpublished: string[]
   /** Which prohibited-word list the PDF check uses. */
@@ -253,6 +271,34 @@ export interface PrintPage {
   height: number
 }
 
+/** One certificate signature in a PDF, checked offline (src/main/sigCheck.ts). */
+export interface SignatureCheck {
+  /** The signature field's name. */
+  field: string
+  /** Who signed: the certificate's common name, or the name the signature gives. */
+  signer: string
+  /** ISO time it was signed, by the signer's clock, or null. */
+  signedAt: string | null
+  reason: string | null
+  location: string | null
+  /** 'intact': the signed part is unchanged and the signature matches; 'broken': it doesn't; 'unsupported': a kind LeafWorks can't check. */
+  integrity: 'intact' | 'broken' | 'unsupported'
+  /** More was saved into the file after this signature; the signed version is its first `signedLength` bytes. */
+  laterChanges: boolean
+  signedLength: number
+  /** 'trusted': the certificate leads to a root certificate Windows trusts; 'untrusted': it doesn't; 'unknown': not checked. */
+  identity: 'trusted' | 'untrusted' | 'unknown'
+  /** What was found, in plain sentences. */
+  detail: string[]
+  issuer: string | null
+  validFrom: string | null
+  validTo: string | null
+  /** Whether the certificate's dates covered the signing time. */
+  validAtSigning: boolean | null
+  /** The signer's certificate (DER), so it can be saved as a .cer file. */
+  certificate: Uint8Array | null
+}
+
 export interface PrintResult {
   /** True in a test run: the pages were built but no dialog was opened. */
   dryRun: boolean
@@ -261,6 +307,8 @@ export interface PrintResult {
   reason?: string
   /** Each page's width and height in points, rounded. */
   sizes?: [number, number][]
+  /** Test runs: each page picture's width and height in pixels. */
+  pixels?: [number, number][]
 }
 /** The result of a tool call, as MCP carries it. */
 export type AgentToolResult = import('./agent/mcpProtocol').ToolResult
@@ -375,13 +423,29 @@ export interface PressApi {
   }
   files: {
     /** The open dialog. Returns absolute paths, or null when the user cancels. */
-    pickOpen(kind: 'doc' | 'pdf' | 'any'): Promise<string[] | null>
+    pickOpen(kind: 'doc' | 'pdf' | 'image' | 'any'): Promise<string[] | null>
     /** The save dialog for a document. Returns the path, or null when the user cancels. */
     pickSave(suggestedPath: string): Promise<string | null>
     /** Reads a document. Errors say what happened in plain words. */
     read(path: string): Promise<FileText>
     /** Writes atomically (temp file beside it, then rename). The watcher ignores this write. */
     save(path: string, text: string): Promise<{ mtimeMs: number }>
+    /**
+     * Lays a Word document out in pages (its HTML with pictures inlined, headers and footers as running elements, and
+     * its CSS with @page) and prints them to a PDF at `outPath`, hidden.
+     */
+    exportWordPdf(html: string, css: string, outPath: string, pdfa?: boolean): Promise<{ bytes: number; pages: number }>
+    /** Lays a Word document out as exportWordPdf does and opens the system's print dialog. A test run stops before it. */
+    printWord(html: string, css: string, title: string): Promise<WordPrintResult>
+    /**
+     * Lays a Word document out (hidden, in its own process) and says where each page after the first starts: the
+     * paragraph's index (`data-wpi`) and the character in it. For the page lines in the editor.
+     */
+    wordPageMap(html: string, css: string): Promise<{ pages: number; starts: { page: number; wpi: number; offset: number }[] }>
+    /** Reads a file's bytes (a Word document, a picture to put in one). Errors say what happened in plain words. */
+    readBytes(path: string): Promise<Uint8Array>
+    /** Writes bytes atomically, as `save` writes text (a Word document). */
+    saveBytes(path: string, bytes: Uint8Array): Promise<{ mtimeMs: number }>
     exists(path: string): Promise<boolean>
     /** Starts or stops watching a document (fs.watch plus a 5 s poll). Also scopes press-doc:// to its folder. */
     watch(path: string): Promise<void>
@@ -456,6 +520,10 @@ export interface PressApi {
     read(docPath: string, file: string): Promise<string>
     /** Takes a snapshot of `text` (gzip) and prunes to 200 snapshots or 30 days, whichever keeps more. */
     snapshot(docPath: string, text: string, reason: HistoryEntry['reason']): Promise<HistoryEntry>
+    /** Keeps a Word document's whole file as a snapshot (`<stamp>.docx`), with the same pruning. */
+    keepBytes(docPath: string, bytes: Uint8Array, reason: HistoryEntry['reason']): Promise<HistoryEntry>
+    /** A kept file's bytes (a Word document's `.docx` or a PDF's `.pdf` copy). */
+    readBytes(docPath: string, file: string): Promise<Uint8Array>
   }
   export: {
     /** Lays out, prints, finishes and checks a PDF beside the document (or at outPath). Writes nothing on failure or cancel. */
@@ -464,14 +532,20 @@ export interface PressApi {
     cancel(jobId: string): Promise<void>
   }
   recovery: {
-    /** A document has unsaved changes: its current text and when it was last edited (ms). Main writes a copy 30 s after the last edit. */
-    dirty(id: string, info: { path: string | null; name: string; text: string; editedAt: number }): Promise<void>
+    /**
+     * A document has unsaved changes: its current text and when it was last edited (ms). Main writes a copy 30 s after
+     * the last edit. A Word document sends its whole file as `bytes`, with `text` empty.
+     */
+    dirty(id: string, info: { path: string | null; name: string; text: string; bytes?: Uint8Array; editedAt: number }): Promise<void>
     /** The document is saved or closed: its copy is removed. */
     clean(id: string): Promise<void>
     /** The copies the last run left behind (it stopped with unsaved changes), newest first. */
     list(): Promise<RecoveryItem[]>
-    /** Moves a left-over copy to the open document `newId` and returns its text. The copy is kept as that document's own. */
-    take(id: string, newId: string): Promise<{ text: string; path: string | null; name: string }>
+    /**
+     * Moves a left-over copy to the open document `newId` and returns it. The copy is kept as that document's own. A
+     * Word copy comes back as `bytes` with `kind: 'word'`.
+     */
+    take(id: string, newId: string): Promise<{ text: string; bytes?: Uint8Array; path: string | null; name: string; kind?: 'word' }>
     /** Throws a left-over copy away. */
     discard(id: string): Promise<void>
   }
@@ -491,7 +565,7 @@ export interface PressApi {
     /** Writes atomically. Whatever was in the file is kept in history first (`copy` names it). */
     save(path: string, bytes: Uint8Array): Promise<{ mtimeMs: number; copy: string | null }>
     /** The open dialog: PDFs, PDFs and pictures (merge), or pictures. Null when the user cancels. */
-    pick(kind: 'pdf' | 'merge' | 'image'): Promise<string[] | null>
+    pick(kind: 'pdf' | 'merge' | 'image' | 'comments'): Promise<string[] | null>
     pickSave(suggestedPath: string): Promise<string | null>
     pickFolder(title: string): Promise<string | null>
     /** Writes new files into a folder; none is replaced, and a failure leaves none of them. Returns the paths. */
@@ -503,12 +577,20 @@ export interface PressApi {
     rememberPage(path: string, page: number): Promise<Settings['recent']>
     /** Opens the system print dialog for these pages. In a test run it only builds them. */
     print(pages: PrintPage[], title: string): Promise<PrintResult>
+    /** The PDFs in a folder (and its subfolders when `sub`), sorted by path; at most 5,000. */
+    listPdfs(dir: string, sub: boolean): Promise<string[]>
+    /** Checks the certificate signatures in a PDF's bytes against the root certificates Windows trusts. Offline. */
+    checkSignatures(bytes: Uint8Array): Promise<SignatureCheck[]>
+    /** Saves a certificate (.cer) or comments (.fdf, .xfdf) through a save dialog. Returns the path, or null when cancelled. */
+    saveDataFile(bytes: Uint8Array, name: string, ext: 'cer' | 'fdf' | 'xfdf'): Promise<string | null>
   }
   /** Test runs only (PRESS_TEST=1): the answers file dialogs give, and what Print stopped at. Fails in a normal run. */
   test: {
-    queuePick(kind: 'pdf' | 'merge' | 'image' | 'save' | 'folder' | 'clipboard' | 'package' | 'doc', value: unknown): Promise<void>
+    queuePick(kind: 'pdf' | 'merge' | 'image' | 'comments' | 'save' | 'folder' | 'clipboard' | 'package' | 'doc' | 'open' | 'docsave', value: unknown): Promise<void>
     lastPrint(): Promise<PrintResult | null>
     lastCopied(): Promise<string | null>
+    /** What the last Print of a Word document laid out. */
+    lastWordPrint(): Promise<WordPrintResult | null>
   }
   signatures: {
     list(): Promise<SavedSignature[]>

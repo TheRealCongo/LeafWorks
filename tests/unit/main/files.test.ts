@@ -3,6 +3,7 @@ import path from 'path'
 import { describe, expect, it } from 'vitest'
 import {
   SAVE_FILTERS,
+  saveFilters,
   addToRecent,
   baseName,
   fileExists,
@@ -23,14 +24,18 @@ import { tmpRoot } from './tmp'
 const errno = (code: string): NodeJS.ErrnoException => Object.assign(new Error(`${code}: low-level text, at some/stack.js:1`), { code })
 
 describe('the open and save dialogs’ filters', () => {
-  it('offers Markdown, PDF, or both with All files', () => {
-    expect(openFilters('doc')).toEqual([{ name: 'Markdown', extensions: ['md'] }])
+  it('offers Markdown, Word, PDF, or all of them with All files', () => {
+    expect(openFilters('doc')).toEqual([{ name: 'Markdown', extensions: ['md'] }, { name: 'Word document', extensions: ['docx'] }])
     expect(openFilters('pdf')).toEqual([{ name: 'PDF', extensions: ['pdf'] }])
+    expect(openFilters('image')[0].extensions).toEqual(['png', 'jpg', 'jpeg', 'gif', 'bmp'])
     const any = openFilters('any')
-    expect(any[0].extensions).toEqual(['md', 'pdf'])
-    expect(any.map((f) => f.name)).toEqual(['Markdown and PDF', 'Markdown', 'PDF', 'All files'])
+    expect(any[0].extensions).toEqual(['md', 'docx', 'pdf'])
+    expect(any.map((f) => f.name)).toEqual(['Documents and PDFs', 'Markdown', 'Word document', 'PDF', 'All files'])
     expect(any.at(-1)?.extensions).toEqual(['*'])
     expect(SAVE_FILTERS).toEqual([{ name: 'Markdown', extensions: ['md'] }])
+    // Save as offers the file's own type: a Word document's is .docx.
+    expect(saveFilters('C:\\Docs\\Plan.docx')).toEqual([{ name: 'Word document', extensions: ['docx'] }])
+    expect(saveFilters('Untitled.md')).toEqual(SAVE_FILTERS)
   })
 })
 

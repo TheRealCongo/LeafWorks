@@ -3,6 +3,8 @@ import { installReview, addComment, showPanel, useReview } from '../../store/rev
 import { setPage, usePages } from '../../store/pages'
 import { useDocs } from '../../store/documents'
 import { registerCommand } from '../../ui/registry'
+import { focusedWord } from '../../store/words'
+import { startWordComment } from '../../pages/write/WordComments'
 import { installMentionRuns } from './mentionRun'
 
 const hasDoc = (): boolean => !!useDocs.getState().focused
@@ -15,9 +17,10 @@ export function installComments(): void {
     label: 'Add a comment on the selected words',
     keys: 'Ctrl+Alt+M',
     group: 'Write',
-    when: () => hasDoc() && usePages.getState().page === 'write',
+    when: () => (hasDoc() || !!focusedWord()) && usePages.getState().page === 'write',
     why: 'Open a document on the Write page first.',
-    run: () => void addComment()
+    // A Word document's comments go into the file itself (pages/write/WordComments.tsx).
+    run: () => void (hasDoc() ? addComment() : startWordComment())
   })
   registerCommand({
     id: 'review.comments',

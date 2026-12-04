@@ -9,6 +9,7 @@ import { createRequire } from 'module'
 import type { ExportIssue, ExportRequest, ExportResult } from '@shared/api'
 import { allStyles } from '@shared/styles/manifest'
 import { finishPdf } from '@shared/pdf/finish'
+import { toPdfA } from '@shared/pdf/pdfa'
 import { preflightPdf } from '@shared/preflight/pdf'
 import { extractPdfContent } from '@shared/preflight/pdfExtract'
 import { writeAtomic } from '../fsAtomic'
@@ -40,7 +41,7 @@ export async function exportPdf(req: ExportRequest, signal?: AbortSignal): Promi
   const ids = flatIds(req.outline)
   const printed = await renderPdf(req.html, req.sheets, ids, signal)
   if (signal?.aborted) throw new Error('Cancelled.')
-  const bytes = await finishPdf(new Uint8Array(printed.pdf), {
+  const finished = await finishPdf(new Uint8Array(printed.pdf), {
     title: req.info.title,
     subject: req.info.subject,
     author: req.info.author,
@@ -48,6 +49,7 @@ export async function exportPdf(req: ExportRequest, signal?: AbortSignal): Promi
     date: req.info.date,
     outline: req.bookmarks ? placeOutline(req.outline, printed.anchors) : []
   })
+  const bytes = req.pdfa ? await toPdfA(finished) : finished
   const content = await extractPdfContent(bytes, { standardFontDataUrl: standardFonts() })
   const checked = preflightPdf(content, { style, release: req.release, unpublished: req.unpublished, tagged: req.tagged })
   if (signal?.aborted) throw new Error('Cancelled.')

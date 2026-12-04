@@ -6,6 +6,7 @@ import { currentDoc, openDocument, revealBlock } from '../../store/documents'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
 import { openPdf } from '../../store/pdfs'
+import { openWordDocument } from '../../store/words'
 import { importPackageFromPath } from '../packages'
 
 const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path
@@ -14,7 +15,7 @@ const nameOf = (path: string): string => path.split(/[\\/]/).pop() || path
 export interface OpenedEntry {
   path: string
   at?: string
-  route: 'write' | 'pdf' | 'package' | 'unsupported'
+  route: 'write' | 'word' | 'pdf' | 'package' | 'unsupported'
 }
 
 const log: OpenedEntry[] = []
@@ -54,12 +55,14 @@ export async function openPath(path: string, at?: string): Promise<void> {
     if (id === null) return
     setPage('write')
     if (at) await revealLabel(id, at)
+  } else if (route === 'word') {
+    if ((await openWordDocument(path)) !== null) setPage('write')
   } else if (route === 'pdf') {
     if ((await openPdf(path)) !== null) setPage('pdf')
   } else if (route === 'package') {
     await importPackageFromPath(path)
   } else {
-    notify('warn', `LeafWorks opens TG documents (.md). ${nameOf(path)} isn't one.`)
+    notify('warn', `LeafWorks opens TG documents (.md), Word documents (.docx) and PDFs. ${nameOf(path)} isn't one of those.`)
   }
 }
 

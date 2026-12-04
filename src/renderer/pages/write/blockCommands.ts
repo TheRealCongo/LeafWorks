@@ -1,12 +1,14 @@
 /**
  * The commands that follow the block at the caret. Each one is a registered command (so it is also in the palette)
- * whose `when` checks the block the caret is in; the command strip and the right-click menu list the same ones.
+ * whose `when` checks the block the caret is in; the command strip and the right-click menu list the same ones. The
+ * formatting bar above the text (FormatBar.tsx) runs these too, and its own (FORMAT_COMMANDS) live here with them.
  *
  * Every change goes through an op in src/shared/ops and `apply`, so it is one undo step.
  */
 import {
-  BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, CornerDownLeft, Heading, ImagePlus, ImageUp, IndentDecrease,
-  IndentIncrease, Link2, Omega, Replace, Ruler, SeparatorHorizontal, Table, Trash2, type LucideIcon
+  BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Bold, BookMarked, BookOpen, BookPlus, CornerDownLeft, Heading,
+  ImagePlus, ImageUp, IndentDecrease, IndentIncrease, Italic, Link, Link2, List, ListOrdered, Omega, RemoveFormatting, Replace, Ruler, SeparatorHorizontal,
+  Table, Trash2, type LucideIcon
 } from 'lucide-react'
 import { create } from 'zustand'
 import type { Editor } from '@tiptap/core'
@@ -16,8 +18,10 @@ import {
   TEXT_BLOCK_TYPES, deleteBlocks, deleteTableColumn, deleteTableRow, insertFigure, insertTable, insertTableColumn, insertTableRow, setBlockType, type TextBlockType
 } from '@shared/ops/docOps'
 import { newId } from '@shared/ids'
+import { styleForDoc } from '@shared/styles/manifest'
 import { editorDoc } from '../../editor/docState'
 import { hexToChar, insertPageBreak, newParagraphAfter } from '../../editor/extensions'
+import { clearFormatting, hasFormatting, hasFront, insertFront, marksAllowed, numberedBlocked, toggleFormat, toggleNumbered } from '../../editor/format'
 import { NODE } from '../../editor/schema'
 import { apply, focusedSession, type Session } from '../../store/documents'
 import { paneVisible, setPage, togglePane, usePages } from '../../store/pages'
@@ -37,6 +41,8 @@ export interface Caret {
   /** In a table's or figure's caption. */
   inCaption: boolean
   level?: 1 | 2
+  /** In a paragraph: whether it is numbered. */
+  numbered?: boolean
 }
 
 const TYPE_OF: Record<string, Block['type']> = {
@@ -58,6 +64,7 @@ export function readCaret(editor: Editor): Caret | null {
   if (!top || !type) return null
   const caret: Caret = { id: String(top.attrs.id), type, inCaption: false }
   if (type === 'bullet') caret.level = top.attrs.level === 2 ? 2 : 1
+  if (type === 'para') caret.numbered = !!top.attrs.numbered
   if (type === 'table') {
     let rows = 0
     top.forEach((child) => {
@@ -131,14 +138,16 @@ export interface SpellHit {
 
 export interface BlockUi {
   /** The dialog the Write page shows, if any. */
-  dialog: null | 'reference' | 'symbol' | 'table'
-  /** Whether the strip's Turn into menu is open. */
+  dialog: null | 'reference' | 'symbol' | 'table' | 'link' | 'chapter' | 'appendix'
+  /** Whether the formatting bar's paragraph style menu (Turn into) is open. */
   turnInto: boolean
+  /** Whether the formatting bar's Chapter menu is open. */
+  parts: boolean
   /** Where the right-click menu is open. */
   context: { x: number; y: number; spell?: SpellHit } | null
 }
 
-export const useBlockUi = create<BlockUi>(() => ({ dialog: null, turnInto: false, context: null }))
+export const useBlockUi = create<BlockUi>(() => ({ dialog: null, turnInto: false, parts: false, context: null }))
 
 // ---------------------------------------------------------------- commands
 
@@ -154,6 +163,10 @@ export interface BlockCommand {
   icon: LucideIcon
   /** A few words on the button beside the icon. */
   short?: string
+  /** What it does, in plain words: the second line of its tooltip in the formatting bar. */
+  what?: string
+  /** Why it can't run when the caret is somewhere it doesn't apply (the formatting bar shows every button). */
+  elsewhere?: (c: Caret | null) => string
   /** Whether the command is for the block at the caret. Without a caret: only the global commands. */
   appliesTo: (c: Caret | null) => boolean
   /** Why it can't run right now, or null. */
@@ -167,6 +180,8 @@ const holdsReference = (c: Caret | null): boolean =>
   !!c && (c.type === 'para' || c.type === 'note' || c.type === 'bullet' || (c.type === 'table' && ((c.table?.row ?? -1) >= 0 || c.inCaption)) || (c.type === 'figure' && c.inCaption))
 const inTable = (c: Caret | null): boolean => c?.type === 'table'
 const NO_CELL = 'Put the cursor in a table cell first.'
+const CLICK_TEXT = 'Click in the text first.'
+const TEXT_ONLY = 'Put the cursor in a paragraph, heading, bullet or note first.'
 const cell = (c: Caret | null): NonNullable<Caret['table']> => c!.table!
 
 /** Brings the Write page and its Editor pane on screen, for the dialogs and menus that live there. */
@@ -178,7 +193,7 @@ function showEditor(): void {
 
 function openDialog(dialog: NonNullable<BlockUi['dialog']>): void {
   showEditor()
-  useBlockUi.setState({ dialog, context: null })
+  useBlockUi.setState({ dialog, context: null, turnInto: false, parts: false })
 }
 
 /** Runs an op that changes the table, then puts the caret in the cell it names. */
@@ -192,16 +207,19 @@ function figureOf(s: Session, id: string): BlockOf<'figure'> | undefined {
 
 const TURN_LABEL: Record<TextBlockType, string> = { para: 'paragraph', bullet: 'bullet', note: 'note', subhead: 'subhead', band: 'band' }
 
+/** Turns the text block at the caret into another type, keeping the caret where it was in the text. */
+function turnBlock(c: Caret, s: Session, to: TextBlockType): void {
+  const at = caretOffset(s)
+  if (apply(s.id, (d) => setBlockType(d, { id: c.id }, to))) placeCaret(s, c.id, at)
+}
+
 /** The five "Turn into" choices. */
 export const TURN_INTO: BlockCommand[] = TEXT_BLOCK_TYPES.map((to) => ({
   id: `write.turnInto.${to}`,
   label: `Turn into ${TURN_LABEL[to]}`,
   icon: Replace,
   appliesTo: (c) => isText(c) && c!.type !== to,
-  run: (c, s) => {
-    const at = caretOffset(s)
-    if (apply(s.id, (d) => setBlockType(d, { id: c!.id }, to))) placeCaret(s, c!.id, at)
-  }
+  run: (c, s) => turnBlock(c!, s, to)
 }))
 
 export const BLOCK_COMMANDS: BlockCommand[] = [
@@ -221,7 +239,9 @@ export const BLOCK_COMMANDS: BlockCommand[] = [
     label: 'Turn into',
     icon: Replace,
     short: 'Turn into',
+    what: 'What this block is: paragraph, section band, subhead, bullet or note.',
     appliesTo: (c) => isText(c),
+    elsewhere: (c) => (c ? `A ${KIND_NAME[c.type].toLowerCase()} can't be turned into a paragraph, heading, bullet or note.` : CLICK_TEXT),
     run: () => {
       showEditor()
       useBlockUi.setState({ turnInto: true, context: null })
@@ -349,7 +369,9 @@ export const BLOCK_COMMANDS: BlockCommand[] = [
     label: 'Bullet level up',
     hint: 'Shift+Tab',
     icon: IndentDecrease,
+    what: 'Moves a sub-point back out to the first level.',
     appliesTo: (c) => c?.type === 'bullet',
+    elsewhere: () => 'Put the cursor in a bullet first.',
     blocked: (c) => (c!.level === 1 ? 'This bullet is already at level 1.' : null),
     run: (c, s) => setLevel(c!, s, 1)
   },
@@ -358,7 +380,9 @@ export const BLOCK_COMMANDS: BlockCommand[] = [
     label: 'Bullet level down',
     hint: 'Tab',
     icon: IndentIncrease,
+    what: 'Makes this bullet a sub-point of the one above.',
     appliesTo: (c) => c?.type === 'bullet',
+    elsewhere: () => 'Put the cursor in a bullet first.',
     blocked: (c) => (c!.level === 2 ? 'Bullets go two levels deep.' : null),
     run: (c, s) => setLevel(c!, s, 2)
   }
@@ -430,21 +454,30 @@ export function insertReferenceText(s: Session, text: string): void {
 
 /** Commands for the editor as a whole: they need a document, not a block. */
 export const GLOBAL_COMMANDS: BlockCommand[] = [
-  { id: 'write.insertTable', label: 'Insert table', icon: Table, appliesTo: () => true, run: () => openDialog('table') },
+  {
+    id: 'write.insertTable',
+    label: 'Insert table',
+    icon: Table,
+    what: 'Rows and columns with a header row and a numbered caption. Tab moves to the next cell.',
+    appliesTo: () => true,
+    run: () => openDialog('table')
+  },
   {
     id: 'write.insertFigure',
     label: 'Insert figure',
     icon: ImagePlus,
+    what: 'A picture with a numbered caption. The file is copied next to the document.',
     appliesTo: () => true,
     blocked: (_c, s) => (s.path ? null : 'Save the document first, so the picture can be copied next to it.'),
     run: (_c, s) => insertFigureAt(s)
   },
-  { id: 'write.insertSymbol', label: 'Insert symbol', icon: Omega, appliesTo: () => true, run: () => openDialog('symbol') },
+  { id: 'write.insertSymbol', label: 'Insert symbol', icon: Omega, what: 'Degrees, plus-minus, arrows, fractions and other characters, found by name.', appliesTo: () => true, run: () => openDialog('symbol') },
   {
     id: 'write.insertPageBreak',
     label: 'Insert page break',
     keys: 'Ctrl+Shift+Enter',
     icon: SeparatorHorizontal,
+    what: 'What follows starts on a new page in the PDF.',
     appliesTo: () => true,
     run: (_c, s) => {
       s.editor.view.focus()
@@ -464,9 +497,136 @@ export const GLOBAL_COMMANDS: BlockCommand[] = [
   }
 ]
 
+// ---------------------------------------------------------------- the formatting bar's own commands
+
+/** Why the text at the caret can't take bold, italic or a link, or null when it can. */
+function plainOnly(c: Caret | null, s: Session): string | null {
+  if (!c) return CLICK_TEXT
+  if (marksAllowed(s.editor.state)) return null
+  if (c.type === 'part') return 'A chapter or appendix title is plain text: it takes no bold, italic or link.'
+  if (c.type === 'comment') return 'An editorial comment is plain text. It is never published.'
+  if (c.type === 'raw') return 'A raw block is kept exactly as typed, so it takes no formatting.'
+  return CLICK_TEXT
+}
+
+/** Why the document's style can't have parts, or null. */
+function noParts(s: Session): string | null {
+  const style = styleForDoc(editorDoc(s.editor.state))
+  return style.structure.parts === 'none' ? `The ${style.name} style has no chapters or appendixes.` : null
+}
+
+/** Commands for the formatting bar above the text. The palette lists them too; the right-click menu doesn't. */
+export const FORMAT_COMMANDS: BlockCommand[] = [
+  {
+    id: 'write.bold',
+    label: 'Bold',
+    hint: 'Ctrl+B',
+    icon: Bold,
+    what: 'Makes the selected words bold, or the next words you type. Typing **words** does the same.',
+    appliesTo: () => true,
+    blocked: plainOnly,
+    run: (_c, s) => void toggleFormat(s.editor, 'bold')
+  },
+  {
+    id: 'write.italic',
+    label: 'Italic',
+    hint: 'Ctrl+I',
+    icon: Italic,
+    what: 'Makes the selected words italic, or the next words you type. Typing *words* does the same.',
+    appliesTo: () => true,
+    blocked: plainOnly,
+    run: (_c, s) => void toggleFormat(s.editor, 'italic')
+  },
+  {
+    id: 'write.link',
+    label: 'Link',
+    icon: Link,
+    what: 'Makes the selected words open a web address. With nothing selected it asks for the words too; in a link it changes or removes it.',
+    appliesTo: () => true,
+    blocked: plainOnly,
+    run: () => openDialog('link')
+  },
+  {
+    id: 'write.clearFormatting',
+    label: 'Clear formatting',
+    icon: RemoveFormatting,
+    what: 'Takes bold, italic and links off the selected words, or off the formatted words the cursor is in.',
+    appliesTo: () => true,
+    blocked: (c, s) => plainOnly(c, s) ?? (hasFormatting(s.editor.state) ? null : 'Nothing to clear here. Select bold, italic or linked words, or put the cursor in them.'),
+    run: (_c, s) => void clearFormatting(s.editor)
+  },
+  {
+    id: 'write.bulletList',
+    label: 'Bullet list',
+    icon: List,
+    what: 'Turns this paragraph into a bullet, or a bullet back into a paragraph. Typing - and a space at the start does the same.',
+    appliesTo: () => true,
+    blocked: (c) => (isText(c) ? null : TEXT_ONLY),
+    run: (c, s) => turnBlock(c!, s, c!.type === 'bullet' ? 'para' : 'bullet')
+  },
+  {
+    id: 'write.numbered',
+    label: 'Numbered paragraph',
+    icon: ListOrdered,
+    what: 'Numbers this paragraph (1-4.) or takes its number off. LeafWorks works out the numbers and keeps references to them right.',
+    appliesTo: () => true,
+    blocked: (_c, s) => numberedBlocked(s.editor.state, s.link.numbering()),
+    run: (_c, s) => void toggleNumbered(s.editor, s.link.numbering())
+  },
+  {
+    id: 'write.insertPart',
+    label: 'Insert chapter or appendix',
+    icon: BookPlus,
+    short: 'Chapter',
+    what: 'A new chapter or appendix with its own title band and paragraph numbers, or a Preface or Introduction.',
+    appliesTo: () => true,
+    blocked: (_c, s) => noParts(s),
+    run: () => {
+      showEditor()
+      useBlockUi.setState({ parts: true, turnInto: false, context: null })
+    }
+  },
+  {
+    id: 'write.insertChapter',
+    label: 'Insert chapter',
+    icon: BookPlus,
+    what: 'Chapters are numbered 1, 2, 3, and their paragraphs 1-1, 1-2.',
+    appliesTo: () => true,
+    blocked: (_c, s) => noParts(s),
+    run: () => openDialog('chapter')
+  },
+  {
+    id: 'write.insertAppendix',
+    label: 'Insert appendix',
+    icon: BookMarked,
+    what: 'Appendixes are lettered A, B, C, and their paragraphs A-1, A-2.',
+    appliesTo: () => true,
+    blocked: (_c, s) => noParts(s),
+    run: () => openDialog('appendix')
+  },
+  {
+    id: 'write.insertPreface',
+    label: 'Insert preface',
+    icon: BookOpen,
+    what: 'Goes at the top of the document. Its paragraphs are numbered P-1, P-2.',
+    appliesTo: () => true,
+    blocked: (_c, s) => noParts(s) ?? (hasFront(s.editor.state.doc, 'Preface') ? 'This document has a Preface already.' : null),
+    run: (_c, s) => void insertFront(s.editor, 'Preface')
+  },
+  {
+    id: 'write.insertIntroduction',
+    label: 'Insert introduction',
+    icon: BookOpen,
+    what: 'Goes before the first chapter. Its paragraphs are numbered I-1, I-2.',
+    appliesTo: () => true,
+    blocked: (_c, s) => noParts(s) ?? (hasFront(s.editor.state.doc, 'Introduction') ? 'This document has an Introduction already.' : null),
+    run: (_c, s) => void insertFront(s.editor, 'Introduction')
+  }
+]
+
 // ---------------------------------------------------------------- availability and running
 
-const ALL: BlockCommand[] = [...BLOCK_COMMANDS, ...TURN_INTO, ...GLOBAL_COMMANDS]
+const ALL: BlockCommand[] = [...BLOCK_COMMANDS, ...TURN_INTO, ...GLOBAL_COMMANDS, ...FORMAT_COMMANDS]
 
 export function findBlockCommand(id: string): BlockCommand | undefined {
   return ALL.find((c) => c.id === id)
@@ -475,6 +635,12 @@ export function findBlockCommand(id: string): BlockCommand | undefined {
 /** Why a command can't run on this caret, or null. */
 export function blockedReason(c: BlockCommand, caret: Caret | null, s: Session): string | null {
   return c.blocked?.(caret, s) ?? null
+}
+
+/** Why a command can't run here at all: the caret is somewhere it doesn't apply, or it is blocked. Null when it can run. */
+export function whyNot(c: BlockCommand, caret: Caret | null, s: Session): string | null {
+  if (!c.appliesTo(caret)) return c.elsewhere?.(caret) ?? CLICK_TEXT
+  return blockedReason(c, caret, s)
 }
 
 /** Whether a command is for the block under the focused document's caret. */
@@ -503,7 +669,10 @@ export async function runBlockCommand(c: BlockCommand): Promise<void> {
 let installed = false
 
 /** Commands the palette lists under Insert; the rest are under Write. */
-const INSERT = new Set(['write.insertReference', 'write.insertTable', 'write.insertFigure', 'write.insertSymbol', 'write.insertPageBreak', 'write.hexToCharacter'])
+const INSERT = new Set([
+  'write.insertReference', 'write.insertTable', 'write.insertFigure', 'write.insertSymbol', 'write.insertPageBreak', 'write.hexToCharacter',
+  'write.link', 'write.insertPart', 'write.insertChapter', 'write.insertAppendix', 'write.insertPreface', 'write.insertIntroduction'
+])
 
 /** Registers every block command with the registry, once. */
 export function installBlockCommands(): void {

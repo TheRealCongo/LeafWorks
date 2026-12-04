@@ -272,3 +272,27 @@ describe('PDF copies', () => {
     await expect(h.readPdf(doc, '2026-10-15T18-02-11Z.pdf')).rejects.toThrow('no longer there')
   })
 })
+
+describe('Word document copies', () => {
+  it('keeps a .docx as <stamp>.docx with its reason, lists it, reads it back, and prunes it like the rest', async () => {
+    const { h, doc, clock } = setup()
+    const word = path.join(path.dirname(doc), 'Brief.docx')
+    const bytes = new Uint8Array([80, 75, 3, 4, 9])
+    const a = await h.keepFile(word, bytes, 'docx', 'before-save')
+    const b = await h.keepFile(word, new Uint8Array([1]), 'docx', 'before-reload')
+    expect([a.file, b.file]).toEqual(['2026-10-15T18-02-11Z.docx', '2026-10-15T18-02-11Z-2.docx'])
+    expect(a).toMatchObject({ reason: 'before-save', bytes: 5 })
+    expect((await h.list(word)).map((e) => e.reason)).toEqual(['before-reload', 'before-save'])
+    expect([...(await h.readFile(word, a.file))]).toEqual([...bytes])
+    clock.now = T0 + 40 * DAY
+    await h.keepFile(word, new Uint8Array([2]), 'docx', 'recovery')
+    expect((await h.list(word)).length).toBe(3)
+  })
+
+  it('refuses names that are not kept copies, and kinds it does not know', async () => {
+    const { h, doc } = setup()
+    await expect(h.readFile(doc, '2026-10-15T18-02-11Z.md.gz')).rejects.toThrow("isn't a saved copy")
+    await expect(h.readFile(doc, '..\\2026-10-15T18-02-11Z.docx')).rejects.toThrow("isn't a saved copy")
+    await expect(h.keepFile(doc, new Uint8Array([1]), 'exe' as 'docx', 'save')).rejects.toThrow("doesn't know")
+  })
+})

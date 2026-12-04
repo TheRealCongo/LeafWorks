@@ -9,8 +9,8 @@ import { useSettings } from '../../store/settings'
 
 const MODE_TEXT: Record<AgentMode, string> = {
   off: 'Off. AI apps can read nothing but documents and PDFs they are pointed at, and can change nothing.',
-  suggest: 'Suggest. AI apps can read and comment. Their edits to a document arrive as suggestions you accept or reject in Review.',
-  edit: 'Edit. AI apps change documents directly. Each run is one undo step, with a snapshot taken first.'
+  suggest: 'Suggest. AI apps can read and comment. Their edits arrive as suggestions you accept or reject: in Review for a TG document, as tracked changes in the Word bar for a Word document.',
+  edit: 'Edit. AI apps change documents directly. Each run is one undo step (each change, in a Word document), with a copy kept in History first.'
 }
 
 async function copy(label: string, text: string): Promise<void> {
@@ -81,6 +81,15 @@ export function AgentsTab(): JSX.Element {
         </>
       )}
       {status.connector === 'update-suite' && <p data-agents-update>Update BaseWorks to connect AI apps. This version of BaseWorks doesn't have the AI APPS page yet.</p>}
+      {status.connector !== 'setup' && status.setup && (
+        <details className="agents-other" data-agents-other>
+          <summary>An AI app BaseWorks doesn't list</summary>
+          <p className="hint">Copy the setup that fits it. LeafWorks starts itself when the app uses a tool.</p>
+          <Snippet label="JSON (Claude Code, Claude Desktop, Cursor)" text={status.setup.json} />
+          <Snippet label="TOML (Codex)" text={status.setup.toml} />
+          <Snippet label="HTTP (an app that calls a URL)" text={status.setup.http} />
+        </details>
+      )}
       {status.connector === 'setup' && status.setup && (
         <>
           <p data-agents-setup>BaseWorks isn't installed here, so connect an AI app yourself. Copy the setup that fits it. LeafWorks starts itself when the app uses a tool.</p>

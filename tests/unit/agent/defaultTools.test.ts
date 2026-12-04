@@ -20,7 +20,7 @@ describe('scripts/default-tools.mjs', () => {
   it('writes the tool list tools.ts gives for the version in package.json', () => {
     const out = join(tmp, 'mcp', 'agent-tools.default.json')
     const said = run(out)
-    expect(said).toContain('35 tools')
+    expect(said).toContain('39 tools')
     expect(said).toContain(`version ${version}`)
     const text = readFileSync(out, 'utf8')
     expect(JSON.parse(text)).toEqual(toolFile(version))

@@ -16,6 +16,11 @@ import {
   Pencil,
   PenLine,
   Printer,
+  Shrink,
+  FileType,
+  LockKeyhole,
+  LockKeyholeOpen,
+  FileKey,
   RotateCcw,
   RotateCw,
   Scissors,
@@ -29,16 +34,35 @@ import {
   Copy,
   Hash,
   FileDown,
-  ListChecks
+  ListChecks,
+  Square,
+  Circle,
+  Cloud,
+  Minus,
+  MoveUpRight,
+  Link,
+  Link2,
+  FileUp,
+  Volume2,
+  ListEnd,
+  Square as StopIcon,
+  FolderSearch,
+  ListOrdered,
+  Accessibility
 } from 'lucide-react'
-import { fromImages } from '@shared/pdf/pageOps'
+import { fromImages, isImageFile } from '@shared/pdf/pageOps'
 import { flattenForm } from '@shared/pdf/forms'
 import { CST_RED_COMMENT } from '@shared/pdf/cst'
 import { pdfToDrafts } from '@shared/pdf/toDoc'
 import { redAnchors } from '@shared/cst/redAnchors'
 import { notify } from '../../store/notices'
 import { setPage, usePages } from '../../store/pages'
-import { bakedBytes, focusedPdf, openNewPdf, transform, usePdfs, type PdfDoc } from '../../store/pdfs'
+import { focusedWord, printWord } from '../../store/words'
+import { reduceSize } from './reduceSize'
+import { convertToWord } from './toWordDoc'
+import { bakedBytes, focusedPdf, openNewPdf, openPdf, patchPdf, suggestName, transform, usePdfs, type PdfDoc } from '../../store/pdfs'
+import { readDigitalId, signPdf } from '@shared/pdf/certSign'
+import { promptText } from '../../ui/dialogs'
 import { currentDoc, newDocument, newDocumentFromText } from '../../store/documents'
 import { addComments } from '../../store/review'
 import { setTool, setUi, usePdfUi, type FillKind } from '../../store/pdfUi'
@@ -51,8 +75,8 @@ import { deleteSelected, insertBlank, insertFromFile, movePagesPrompt, rotatePag
 import { pickStamp } from './StampMenu'
 import { REVIEW_TOOLS } from './reviewTools'
 
-export type Band = 'Organize' | 'Mark up' | 'Forms and sign' | 'Protect' | 'Convert'
-export const BANDS: Band[] = ['Organize', 'Mark up', 'Forms and sign', 'Protect', 'Convert']
+export type Band = 'Organize' | 'Mark up' | 'Forms and sign' | 'Protect' | 'Convert' | 'Read aloud'
+export const BANDS: Band[] = ['Organize', 'Mark up', 'Forms and sign', 'Protect', 'Convert', 'Read aloud']
 
 export interface PdfTool {
   id: string
@@ -116,6 +140,23 @@ export async function convertToDocument(d: PdfDoc): Promise<void> {
   }
 }
 
+/**
+ * Add a picture: a PNG or JPG placed where the page is clicked, then moved or resized like a signature, and drawn into
+ * the page itself when the PDF is saved.
+ */
+async function addPicture(): Promise<void> {
+  const paths = await window.press.pdf.pick('image')
+  if (!paths?.[0]) return
+  try {
+    const { bytes } = await window.press.pdf.read(paths[0])
+    if (!isImageFile(bytes)) throw new Error("That file isn't a PNG or JPG picture.")
+    setUi({ tool: 'signature', signature: bytes })
+    notify('info', 'Click the page where the picture goes. Drag it to move it, or its corner to resize it.')
+  } catch (e) {
+    notify('error', e instanceof Error ? e.message : String(e))
+  }
+}
+
 async function newFromPictures(): Promise<void> {
   const paths = await window.press.pdf.pick('image')
   if (!paths?.length) return
@@ -155,6 +196,8 @@ export const TOOLS: PdfTool[] = [
   { id: 'crop', band: 'Organize', label: 'Crop pages', icon: Crop, edits: true, run: (d) => d && openDialog({ kind: 'crop', docId: d.id }) },
   { id: 'merge', band: 'Organize', label: 'Merge PDFs', icon: Merge, needsDoc: false, run: (d) => openDialog({ kind: 'merge', docId: d?.id }) },
   { id: 'split', band: 'Organize', label: 'Split PDF', icon: Split, run: (d) => d && openDialog({ kind: 'split', docId: d.id }) },
+  { id: 'search-files', band: 'Organize', label: 'Search PDFs in a folder', icon: FolderSearch, needsDoc: false, run: () => openDialog({ kind: 'searchfiles' }) },
+  { id: 'actions', band: 'Organize', label: 'Actions (run steps on many PDFs)', icon: ListOrdered, needsDoc: false, run: () => openDialog({ kind: 'actions' }) },
   { id: 'from-pictures', band: 'Organize', label: 'New PDF from pictures', icon: ImagePlus, needsDoc: false, run: () => newFromPictures() },
   { id: 'from-clipboard', band: 'Organize', label: 'New PDF from the clipboard', icon: ClipboardPaste, needsDoc: false, run: () => newFromClipboard() },
 
@@ -162,11 +205,28 @@ export const TOOLS: PdfTool[] = [
   { id: 'note', band: 'Mark up', label: 'Note', icon: StickyNote, edits: true, run: () => setTool('note') },
   { id: 'free-text', band: 'Mark up', label: 'Free text', icon: Type, edits: true, run: () => setTool('text') },
   { id: 'ink', band: 'Mark up', label: 'Ink', icon: Pencil, edits: true, run: () => setTool('ink') },
+  { id: 'shape-rectangle', band: 'Mark up', label: 'Rectangle', icon: Square, edits: true, run: () => setUi({ tool: 'shape', shape: 'square' }) },
+  { id: 'shape-oval', band: 'Mark up', label: 'Oval', icon: Circle, edits: true, run: () => setUi({ tool: 'shape', shape: 'circle' }) },
+  { id: 'shape-cloud', band: 'Mark up', label: 'Cloud', icon: Cloud, edits: true, run: () => setUi({ tool: 'shape', shape: 'cloud' }) },
+  { id: 'shape-line', band: 'Mark up', label: 'Line', icon: Minus, edits: true, run: () => setUi({ tool: 'shape', shape: 'line' }) },
+  { id: 'shape-arrow', band: 'Mark up', label: 'Arrow', icon: MoveUpRight, edits: true, run: () => setUi({ tool: 'shape', shape: 'arrow' }) },
   { id: 'stamp', band: 'Mark up', label: 'Stamp', icon: Stamp, edits: true, run: () => void pickStamp() },
+  { id: 'add-link', band: 'Mark up', label: 'Add a link', icon: Link, edits: true, run: () => { setUi({ tool: 'link' }); notify('info', 'Drag a box over the page where the link goes.') } },
+  { id: 'edit-links', band: 'Mark up', label: 'Edit links', icon: Link2, run: (d) => d && openDialog({ kind: 'links', docId: d.id }) },
   { id: 'notes-list', band: 'Mark up', label: 'Notes list', icon: ListChecks, run: () => setUi({ toolsTab: 'notes' }) },
+  { id: 'accessibility', band: 'Protect', label: 'Accessibility check', icon: Accessibility, run: (d) => d && openDialog({ kind: 'access', docId: d.id }) },
+  { id: 'read-page', band: 'Read aloud', label: 'Read this page aloud', icon: Volume2, run: (d) => void (d && import('./readAloud').then((m) => m.readAloud(d, false))) },
+  { id: 'read-to-end', band: 'Read aloud', label: 'Read to the end aloud', icon: ListEnd, run: (d) => void (d && import('./readAloud').then((m) => m.readAloud(d, true))) },
+  { id: 'stop-reading', band: 'Read aloud', label: 'Stop reading', icon: StopIcon, needsDoc: false, run: () => void import('./readAloud').then((m) => m.stopReading()) },
+  { id: 'summarize-comments', band: 'Mark up', label: 'Summarize comments', icon: FileText, run: (d) => void (d && import('./commentFiles').then((m) => m.summarize(d))) },
+  { id: 'export-comments', band: 'Mark up', label: 'Export comments (FDF, XFDF)', icon: FileDown, run: (d) => void (d && import('./commentFiles').then((m) => m.exportFile(d))) },
+  { id: 'import-comments', band: 'Mark up', label: 'Import comments (FDF, XFDF)', icon: FileUp, edits: true, run: (d) => void (d && import('./commentFiles').then((m) => m.importFile(d))) },
 
   { id: 'forms', band: 'Forms and sign', label: 'Form fields', icon: TextCursorInput, run: () => setUi({ toolsTab: 'forms' }) },
   { id: 'signature', band: 'Forms and sign', label: 'Sign with a picture of your signature', icon: PenLine, edits: true, run: () => void chooseSignature() },
+  { id: 'add-picture', band: 'Mark up', label: 'Add a picture', icon: ImagePlus, edits: true, run: () => void addPicture() },
+  { id: 'check-signatures', band: 'Forms and sign', label: 'Check signatures', icon: ShieldCheck, run: (d) => d && openDialog({ kind: 'signatures', docId: d.id }) },
+  { id: 'sign-certificate', band: 'Forms and sign', label: 'Sign with a digital ID (.pfx)', icon: FileKey, edits: true, run: (d) => void (d && signWithCertificate(d)) },
   { id: 'add-text', band: 'Forms and sign', label: 'Add text', icon: Type, edits: true, run: fill('text') },
   { id: 'add-check', band: 'Forms and sign', label: 'Add a check mark', icon: Hash, edits: true, run: fill('check') },
   { id: 'add-cross', band: 'Forms and sign', label: 'Add a cross mark', icon: Hash, edits: true, run: fill('cross') },
@@ -183,14 +243,87 @@ export const TOOLS: PdfTool[] = [
   { id: 'mark-redaction', band: 'Protect', label: 'Mark for redaction', icon: EyeOff, edits: true, run: () => (setUi({ toolsTab: 'redact' }), setTool('redact')) },
   { id: 'apply-redactions', band: 'Protect', label: 'Apply redactions', icon: ShieldCheck, edits: true, run: (d) => d && openDialog({ kind: 'redact', docId: d.id }) },
   { id: 'sanitize', band: 'Protect', label: 'Remove hidden information', icon: ShieldCheck, edits: true, run: (d) => d && openDialog({ kind: 'sanitize', docId: d.id }) },
+  { id: 'protect-password', band: 'Protect', label: 'Protect with a password', icon: LockKeyhole, edits: true, run: (d) => void (d && protectWithPassword(d)) },
+  { id: 'remove-password', band: 'Protect', label: 'Remove the password', icon: LockKeyholeOpen, edits: true, run: (d) => d && removePassword(d) },
   { id: 'page-marks', band: 'Protect', label: 'Header, footer, watermark and numbers', icon: FileText, edits: true, run: (d) => d && openDialog({ kind: 'marks', docId: d.id }) },
   { id: 'properties', band: 'Protect', label: 'Properties', icon: Info, run: (d) => d && openDialog({ kind: 'properties', docId: d.id }) },
 
   { id: 'convert', band: 'Convert', label: 'Convert to a document', icon: FileText, run: (d) => void (d && convertToDocument(d)) },
+  { id: 'convert-word', band: 'Convert', label: 'Convert to a Word document', icon: FileType, run: (d) => void (d && convertToWord(d)) },
   { id: 'export', band: 'Convert', label: 'Export pages as pictures or text', icon: FileDown, run: (d) => d && openDialog({ kind: 'export', docId: d.id }) },
   { id: 'print', band: 'Convert', label: 'Print', icon: Printer, run: (d) => d && openDialog({ kind: 'print', docId: d.id }) },
+  { id: 'reduce-size', band: 'Convert', label: 'Reduce file size', icon: Shrink, edits: true, run: (d) => void (d && reduceSize(d)) },
   ...REVIEW_TOOLS
 ]
+
+/**
+ * Sign with a digital ID: a .pfx / .p12 file and its password. The document as it stands (marks drawn in) is signed and
+ * saved as a new copy, which opens; the copy is not changed afterwards, since any change would break the signature.
+ */
+async function signWithCertificate(d: PdfDoc): Promise<void> {
+  if (d.protect) {
+    notify('warn', 'Remove the password first (Protect › Remove the password): LeafWorks signs files that are not password-protected.')
+    return
+  }
+  const bytes = await bakedBytes(d.id)
+  if (!bytes) return
+  const picked = await window.press.files.pickOpen('any')
+  if (!picked?.[0]) return
+  const file = picked[0].split(/[\\/]/).pop() ?? 'the digital ID'
+  let p12: Uint8Array
+  try {
+    p12 = await window.press.files.readBytes(picked[0])
+  } catch (e) {
+    notify('error', e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e))
+    return
+  }
+  const password = await promptText('Sign with a digital ID', `The password of ${file}`, '', { password: true, confirmLabel: 'Sign' })
+  if (password === null) return
+  let who: string
+  try {
+    who = readDigitalId(p12, password).name
+  } catch (e) {
+    notify('error', e instanceof Error ? e.message : String(e))
+    return
+  }
+  const target = await window.press.pdf.pickSave(await suggestName(d, 'signed'))
+  if (!target) return
+  try {
+    const signed = await runWithProgress('Signing', () => signPdf(bytes, { p12, password, reason: `Signed by ${who}` }), { cancellable: false })
+    await window.press.pdf.save(target, signed)
+  } catch (e) {
+    notify('error', `LeafWorks couldn't sign ${d.name}: ${e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)}`)
+    return
+  }
+  notify('ok', `Signed by ${who} and saved as ${target.split(/[\\/]/).pop()}. Any change to that copy would break the signature, so save changes as a new file.`)
+  await openPdf(target)
+}
+
+/**
+ * Protect with a password: asked twice, then the PDF is encrypted with it (AES-256) when it is saved. The password
+ * both opens the file and gives full rights.
+ */
+async function protectWithPassword(d: PdfDoc): Promise<void> {
+  const first = await promptText('Protect with a password', 'The password that will open this PDF', '', { password: true, confirmLabel: 'Next' })
+  if (!first) return
+  const again = await promptText('Protect with a password', 'Type the password again', '', { password: true, confirmLabel: 'Protect' })
+  if (again === null) return
+  if (again !== first) {
+    notify('error', "The two passwords weren't the same, so nothing was changed. Try again.")
+    return
+  }
+  patchPdf(d.id, { protect: first })
+  notify('ok', `${d.name} will be protected with this password when you save it. Keep the password safe: without it the file can't be opened.`)
+}
+
+function removePassword(d: PdfDoc): void {
+  if (!d.protect) {
+    notify('info', `${d.name} has no password.`)
+    return
+  }
+  patchPdf(d.id, { protect: null })
+  notify('ok', `${d.name} will be saved without a password.`)
+}
 
 /** Why a tool can't run on this PDF, or null. */
 export function whyNot(t: PdfTool, d: PdfDoc | undefined): string | null {
@@ -231,5 +364,14 @@ export function installPdfCommands(): void {
       run: () => runTool(t.id)
     })
   }
-  registerCommand({ id: 'pdf.print.key', label: 'Print the PDF', keys: 'Ctrl+P', when: () => usePages.getState().page === 'pdf' && !!usePdfs.getState().focused, run: () => runTool('print') })
+  // One Print key for what is in front: the PDF on the PDF page, else the Word document on the Write page.
+  const pdfInFront = (): boolean => usePages.getState().page === 'pdf' && !!usePdfs.getState().focused
+  registerCommand({
+    id: 'pdf.print.key',
+    label: 'Print',
+    keys: 'Ctrl+P',
+    when: () => pdfInFront() || (usePages.getState().page === 'write' && !!focusedWord()),
+    why: 'Open a PDF or a Word document first.',
+    run: () => (pdfInFront() ? runTool('print') : void printWord())
+  })
 }

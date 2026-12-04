@@ -36,14 +36,16 @@ export function writeBytes(name: string, bytes: Uint8Array): string {
 }
 
 /**
- * A copy of text.pdf with a half-written object ahead of the cross-reference table: pdf-lib refuses it, pdf.js
- * rebuilds what it needs and shows all three pages. This is the damaged file that gets "Open anyway".
+ * A copy of text.pdf whose document information (the trailer's /Info) is a half-written object: LeafWorks' PDF
+ * library refuses it (the file uses a broken object), pdf.js rebuilds what it needs and shows all three pages. This is
+ * the damaged file that gets "Open anyway". (Junk that nothing uses no longer counts as damage.)
  */
 export function damagedButReadable(name = 'Damaged.pdf'): string {
   const text = readFileSync(TEXT_PDF).toString('latin1')
   const at = text.lastIndexOf('xref')
   const junk = ['99 0 obj', '<< /Type /Junk /Kids [ (unterminated', 'endobj', ''].join('\n')
-  const bad = text.slice(0, at) + junk + text.slice(at)
+  const bad = (text.slice(0, at) + junk + text.slice(at)).replace(/\/Info \d+ 0 R/, '/Info 99 0 R')
+  if (!bad.includes('/Info 99 0 R')) throw new Error('text.pdf has no /Info to point at the broken object')
   return writeBytes(name, new Uint8Array(Buffer.from(bad, 'latin1')))
 }
 

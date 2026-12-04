@@ -48,6 +48,8 @@ export interface ExportInput {
   fileStem: string
   bookmarks: boolean
   tagged: boolean
+  /** Write PDF/A-2u. */
+  pdfa?: boolean
   /** Paper size to print on, when it is not the style's own. */
   page?: 'letter' | 'a4'
 }
@@ -80,6 +82,7 @@ export function buildExportRequest(doc: PressDoc, style: StyleManifest, printCss
     outline: input.bookmarks ? outlineSpec(doc) : [],
     bookmarks: input.bookmarks,
     tagged: input.tagged,
+    ...(input.pdfa ? { pdfa: true } : {}),
     unpublished: doc.blocks.flatMap((b) => (b.type === 'comment' || b.type === 'raw' ? [b.text] : [])),
     release: releaseOf(doc)
   }

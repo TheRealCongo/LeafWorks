@@ -1,7 +1,7 @@
 // Tools dialogs for organizing: extract, crop, replace, merge and split.
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowDown, ArrowUp, ChevronDown, ChevronRight, FilePlus, Trash } from 'lucide-react'
-import { merge, extract, cropPages, replacePages, split, isImageFile, type MergeInput } from '@shared/pdf/pageOps'
+import { merge, extract, cropPages, rangesBySize, replacePages, split, isImageFile, type MergeInput } from '@shared/pdf/pageOps'
 import { formatPageRanges, parsePageRanges } from '@shared/pdf/pageRanges'
 import { pdfInfo } from '@shared/pdf/info'
 import { readOutline } from '@shared/pdf/outline'
@@ -395,12 +395,13 @@ export function MergeDialog({ docId }: { docId?: string }): JSX.Element {
 
 // ---------------------------------------------------------------- split
 
-type SplitBy = 'ranges' | 'every' | 'outline'
+type SplitBy = 'ranges' | 'every' | 'outline' | 'size'
 
 export function SplitDialog({ d }: { d: PdfDoc }): JSX.Element {
   const [by, setBy] = useState<SplitBy>('ranges')
   const [ranges, setRanges] = useState(d.pages > 1 ? `1-${Math.ceil(d.pages / 2)}, ${Math.ceil(d.pages / 2) + 1}-${d.pages}` : '1')
   const [every, setEvery] = useState('1')
+  const [maxMb, setMaxMb] = useState('10')
   const parts = useMemo(() => {
     try {
       if (by === 'ranges') return ranges.split(',').map((r) => r.trim()).filter(Boolean)
@@ -416,6 +417,14 @@ export function SplitDialog({ d }: { d: PdfDoc }): JSX.Element {
 
   /** The ranges the split makes: the typed ones, every N pages, or one per outline entry. Null when there is no outline. */
   const rangesFor = async (bytes: Uint8Array): Promise<string[] | null> => {
+    if (by === 'size') {
+      const mb = Number(maxMb)
+      if (!(mb > 0)) {
+        notify('warn', 'Type the largest size a part may be, in MB, for example 10.')
+        return null
+      }
+      return rangesBySize(bytes, Math.floor(mb * 1048576))
+    }
     if (by !== 'outline') return parts
     const outline = await readOutline(bytes, { password: d.password }).catch(() => [])
     const starts = [...new Set([1, ...outline.map((o) => o.page).filter((p) => p >= 1 && p <= d.pages)])].sort((a, b) => a - b)
@@ -481,8 +490,14 @@ export function SplitDialog({ d }: { d: PdfDoc }): JSX.Element {
           <option value="ranges">Page ranges</option>
           <option value="every">Every N pages</option>
           <option value="outline">Outline entries</option>
+          <option value="size">File size</option>
         </select>
       </Row>
+      {by === 'size' && (
+        <Row label="Largest file (MB)" hint="Each file holds as many pages as fit; a page larger than this is a file of its own.">
+          <input className="field num" inputMode="decimal" value={maxMb} onChange={(e) => setMaxMb(e.target.value)} data-split-mb />
+        </Row>
+      )}
       {by === 'ranges' && (
         <Row label="Ranges" hint="One file for each range, for example 1-3, 4-6, 7-.">
           <input className="field" value={ranges} onChange={(e) => setRanges(e.target.value)} />

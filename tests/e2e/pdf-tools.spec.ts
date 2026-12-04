@@ -151,6 +151,13 @@ test('Convert to document opens a draft in Write; Export writes pictures and tex
   const last = await page.evaluate(() => (globalThis as any).press.test.lastPrint())
   expect(last).toMatchObject({ dryRun: true, pages: 1, printed: false })
   expect(last.sizes).toEqual([[612, 792]])
+  expect(last.pixels).toEqual([[1700, 2200]])
+  // Sharp prints twice the detail.
+  await page.evaluate(() => (globalThis as any).__press.runCommand('pdf.print.key'))
+  await page.locator('[data-print-which]').selectOption('current')
+  await page.locator('[data-print-quality]').selectOption('sharp')
+  await page.locator('[data-dialog-ok]').click()
+  await expect.poll(async () => (await page.evaluate(() => (globalThis as any).press.test.lastPrint())).pixels, { timeout: 15_000 }).toEqual([[3400, 4400]])
 })
 
 test('properties are editable and saved; Remove hidden information takes out the document information', async () => {

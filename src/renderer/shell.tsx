@@ -10,6 +10,7 @@ import { SELF_APP_ID, WORKS_APPS } from '@shared/works'
 import { appInfo } from './appInfo'
 import { AppearanceTab } from './features/theme/AppearanceTab'
 import { useDocs } from './store/documents'
+import { useWords } from './store/words'
 import { goToNextIssue } from './store/nav'
 import { installPageCommands, usePages } from './store/pages'
 import { usePdfs } from './store/pdfs'
@@ -40,6 +41,8 @@ import { openWorksApp } from './ui/Spine'
 
 /** The focused document's info, or undefined when none is open. */
 const useFocused = () => useDocs((s) => s.docs.find((d) => d.id === s.focused))
+/** The Word document in front, when one is. */
+const useFocusedWord = () => useWords((s) => s.docs.find((d) => d.id === s.focused))
 
 function Version(): JSX.Element {
   return <span className="ver">{appInfo().version}</span>
@@ -144,18 +147,29 @@ export function installShell(): void {
     Popover: DocsPopover,
     useValue: () => {
       const doc = useFocused()
+      const word = useFocusedWord()
       const docs = useDocs((s) => s.docs)
+      const words = useWords((s) => s.docs)
       const pdfs = usePdfs((s) => s.docs)
       const pdfFocused = usePdfs((s) => s.focused)
       const page = usePages((s) => s.page)
       const pdfName = pdfs.find((p) => p.id === pdfFocused)?.name
-      const all = [...docs.map((d) => d.name), ...pdfs.map((p) => p.name)]
+      const all = [...docs.map((d) => d.name), ...words.map((d) => d.name), ...pdfs.map((p) => p.name)]
       // The PDF page names its own file, or nothing: the Write document is not what is on screen there.
-      const text = page === 'pdf' ? (pdfName ?? '—') : (doc?.name ?? (all.length ? all[all.length - 1] : '—'))
+      const text = page === 'pdf' ? (pdfName ?? '—') : (doc?.name ?? word?.name ?? (all.length ? all[all.length - 1] : '—'))
       return { text, title: all.length > 1 ? all.join('\n') : undefined }
     }
   })
-  registerReadout({ id: 'style', label: 'Style', order: 20, useValue: () => useFocused()?.style ?? '—' })
+  registerReadout({
+    id: 'style',
+    label: 'Style',
+    order: 20,
+    useValue: () => {
+      const tg = useFocused()?.style
+      const word = useFocusedWord()
+      return tg ?? (word ? 'Word document' : '—')
+    }
+  })
   registerReadout({
     id: 'words',
     label: 'Words',
@@ -164,10 +178,13 @@ export function installShell(): void {
     action: 'Show the counts',
     Popover: CountsPopover,
     useValue: () => {
-      const d = useFocused()
+      const tg = useFocused()
+      const word = useFocusedWord()
       const selected = useSelection((s) => s.words)
+      const d = tg ?? word
       if (!d) return '—'
       const total = d.words.toLocaleString('en-US')
+      if (!tg) return total
       return selected > 0 ? `${selected.toLocaleString('en-US')} / ${total}` : total
     }
   })

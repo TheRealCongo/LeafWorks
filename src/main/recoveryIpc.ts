@@ -7,6 +7,7 @@ interface DirtyInfo {
   path: string | null
   name: string
   text: string
+  bytes?: Uint8Array
   editedAt: number
 }
 
@@ -16,6 +17,7 @@ export function registerRecoveryIpc(recovery: Recovery): void {
       path: typeof info?.path === 'string' ? info.path : null,
       name: String(info?.name ?? ''),
       text: String(info?.text ?? ''),
+      ...(info?.bytes instanceof Uint8Array ? { bytes: info.bytes } : {}),
       editedAt: Number.isFinite(info?.editedAt) ? info.editedAt : Date.now()
     })
   })

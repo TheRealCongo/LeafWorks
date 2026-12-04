@@ -7,13 +7,17 @@ export interface OpenRequest {
   at?: string
 }
 
-/** Where a file goes by its extension: `write` (.md), `pdf` (.pdf) or `package` (.leafworks, or .press from before the rename). Null: LeafWorks doesn't open it. */
-export type OpenRoute = 'write' | 'pdf' | 'package'
+/**
+ * Where a file goes by its extension: `write` (.md), `word` (.docx, a Word document on the Write page), `pdf` (.pdf) or
+ * `package` (.leafworks, or .press from before the rename). Null: LeafWorks doesn't open it.
+ */
+export type OpenRoute = 'write' | 'word' | 'pdf' | 'package'
 
 export function routeFor(path: string): OpenRoute | null {
   const m = /\.([a-z0-9]+)$/i.exec(path.trim())
   const ext = m ? m[1].toLowerCase() : ''
   if (ext === 'md') return 'write'
+  if (ext === 'docx') return 'word'
   if (ext === 'pdf') return 'pdf'
   if (ext === 'leafworks' || ext === 'press') return 'package'
   return null

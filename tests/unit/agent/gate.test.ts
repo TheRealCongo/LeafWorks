@@ -58,7 +58,8 @@ describe('gate', () => {
       'set_meta',
       'insert_figure',
       'insert_table',
-      'renumber'
+      'renumber',
+      'decide_changes'
     ])
     for (const t of plain) {
       expect(gate('off', t), t.name).toBe('refuse')
@@ -93,9 +94,9 @@ describe('gate', () => {
     }
   })
 
-  it('answers all 105 combinations of mode and tool', () => {
+  it('answers all 117 combinations of mode and tool', () => {
     const answers = TOOLS.flatMap((t) => MODES.map((m) => gate(m, t)))
-    expect(answers).toHaveLength(105)
+    expect(answers).toHaveLength(117)
     expect(answers.every((a) => a === 'run' || a === 'suggest' || a === 'refuse')).toBe(true)
   })
 })

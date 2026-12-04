@@ -337,6 +337,13 @@ test('through the stdio shim: outline, insert, preflight, render a page and expo
     expect(ex.isError, ex.text).toBe(false)
     expect(existsSync(out)).toBe(true)
     console.log(`shim: render_page 2 -> PNG ${width}x${height} of ${rendered.data.pages} pages; export_pdf -> ${ex.data.pages} pages`)
+
+    // A Word document through the same bridge: made, then read back as Markdown.
+    const docx = join(tmpDir('press-shim-word-'), 'Via shim.docx')
+    const made = await shim.tool(9, 'create_document', { path: docx, template: 'blank', title: 'Via the shim', markdown: '# Part one\n\n- First point' })
+    expect(made.isError, made.text).toBe(false)
+    const read = await shim.tool(10, 'read_document', { doc: docx })
+    expect(read.text).toBe('<!-- style: Title -->\nVia the shim\n\n# Part one\n\n- First point')
   } finally {
     shim.end()
   }

@@ -8,6 +8,8 @@ export interface MenuItem {
   label: string
   /** The shortcut, drawn on the right. */
   hint?: string
+  /** A second line under the label, in small type: what the choice is. */
+  detail?: string
   icon?: LucideIcon
   /** The current choice in a list of choices. */
   checked?: boolean
@@ -97,7 +99,10 @@ export function PopMenu({ at, items, label, onClose }: { at: { x: number; y: num
             }}
           >
             <span className="lead">{it.checked ? <Check /> : it.icon ? <it.icon /> : null}</span>
-            <span className="grow">{it.label}</span>
+            <span className="grow">
+              {it.label}
+              {it.detail && <span className="detail">{it.detail}</span>}
+            </span>
             {it.hint && <span className="kbd">{it.hint}</span>}
           </button>
         </div>

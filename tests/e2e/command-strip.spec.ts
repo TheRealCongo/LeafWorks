@@ -1,4 +1,5 @@
-// The command strip: buttons that follow the block at the caret, the right-click menu, Turn into, table commands.
+// The command strip: buttons that follow the block at the caret, the right-click menu, Turn into (in the formatting bar
+// above the text since the strip handed it over), table commands.
 import { readFileSync } from 'fs'
 import { expect, test, type Page } from '@playwright/test'
 import { launch, type Launched } from './helpers'
@@ -12,6 +13,8 @@ test.afterEach(async () => {
 
 const strip = (page: Page) => page.locator('.cmd-strip')
 const cmd = (page: Page, id: string) => page.locator(`.cmd-strip [data-command="${id}"]`)
+/** The formatting bar's paragraph style picker: Turn into. */
+const turnInto = (page: Page) => page.locator('[data-format-bar] [data-command="write.turnInto"]')
 
 /** Whether a registered command is available (its when() is true) right now. */
 const available = (page: Page, id: string): Promise<boolean> =>
@@ -41,7 +44,9 @@ test('the strip shows table commands with the caret in a table, and not in a par
   await cursorAtEnd(page, '1-5')
   await expect(strip(page)).toHaveAttribute('data-strip', 'para')
   await expect(cmd(page, 'write.newParagraph')).toBeVisible()
-  await expect(cmd(page, 'write.turnInto')).toBeVisible()
+  // Turn into is the formatting bar's paragraph style picker, so the strip leaves it out.
+  await expect(cmd(page, 'write.turnInto')).toHaveCount(0)
+  await expect(turnInto(page)).toBeVisible()
   await expect(cmd(page, 'write.insertReference')).toBeVisible()
   await expect(page.locator('.cmd-strip [data-command^="write.table."]')).toHaveCount(0)
   expect(await available(page, 'write.table.rowBelow')).toBe(false)
@@ -75,7 +80,7 @@ test('Turn into makes a paragraph a subhead, and one Ctrl+Z restores it', async 
   expect(await docText(page)).toBe(before)
 
   await cursorAtEnd(page, '1-5')
-  await cmd(page, 'write.turnInto').click()
+  await turnInto(page).click()
   await expect(page.locator('.popmenu')).toBeVisible()
   await page.locator('.popmenu [data-command="write.turnInto.subhead"]').click()
 

@@ -6,7 +6,7 @@
 // outline, form field tree or page labels, so merge, split and extract start fresh files without them. Rotate,
 // delete, move and the inserts edit the one file in place and keep everything else in it.
 
-import { PDFDocument, degrees } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRef, degrees } from 'pdf-lib'
 import { PdfError } from './errors'
 import { writeOutlineInto, type OutlineItem } from './finish'
 import { displaySize, loadPdf, newPdf } from './load'
@@ -107,8 +107,9 @@ function rotateIn(doc: PDFDocument, pages: PageSpec, by: number): void {
 }
 
 /**
- * pdf-lib keeps a list of the pages that removePage forgets to refresh, so getPages() would still list the pages
- * just deleted. This drops the list. (It touches a private field; pdf-lib is pinned to 1.17.1.)
+ * Drops pdf-lib's list of pages, so getPages() reads the page tree again (pdf-lib 1.17.1 forgot to after removePage;
+ * the @cantoo fork does it, and a tree rewritten here needs it either way). It touches a private field; the library
+ * is pinned.
  */
 function refreshPages(doc: PDFDocument): void {
   const cache = (doc as unknown as { pageCache?: { invalidate?: () => void } }).pageCache
@@ -126,11 +127,46 @@ function deleteIn(doc: PDFDocument, pages: PageSpec): void {
   refreshPages(doc)
 }
 
-/** Puts the pages in a new order: `order` lists the old page numbers, one each. */
+/** What a page can take from the page tree above it (ISO 32000-2, 7.7.3.4). */
+const INHERITED = ['Resources', 'MediaBox', 'CropBox', 'Rotate'].map((k) => PDFName.of(k))
+
+/**
+ * Puts the pages in a new order: `order` lists the old page numbers, one each. The page tree is rewritten in one
+ * step, not page by page (removing a page deletes its object, so it can't be added back): each page first takes
+ * what it inherited from the tree, then every page hangs straight off the root in the new order, and the tree's
+ * inner nodes go.
+ */
 function reorderIn(doc: PDFDocument, order: number[]): void {
   const pages = doc.getPages()
-  for (let i = pages.length - 1; i >= 0; i--) doc.removePage(i)
-  for (const n of order) doc.addPage(pages[n - 1]) // adding refreshes the page list
+  const ctx = doc.context
+  const rootRef = doc.catalog.get(PDFName.of('Pages'))
+  const root = doc.catalog.Pages()
+  if (!(rootRef instanceof PDFRef)) throw new PdfError('broken', "LeafWorks can't reorder this PDF's pages: its page tree is damaged. Try another copy.")
+  for (const p of pages) {
+    for (const key of INHERITED) {
+      if (p.node.has(key)) continue
+      const v = p.node.getInheritableAttribute(key)
+      if (v) p.node.set(key, v)
+    }
+  }
+  const inner: PDFRef[] = []
+  const walk = (node: PDFDict, depth: number): void => {
+    const kids = node.lookupMaybe(PDFName.of('Kids'), PDFArray)
+    for (let i = 0; kids && depth < 64 && i < kids.size(); i++) {
+      const ref = kids.get(i)
+      const kid = ref instanceof PDFRef ? ctx.lookup(ref) : undefined
+      if (ref instanceof PDFRef && kid instanceof PDFDict && kid.get(PDFName.of('Type'))?.toString() === '/Pages') {
+        inner.push(ref)
+        walk(kid, depth + 1)
+      }
+    }
+  }
+  walk(root, 0)
+  root.set(PDFName.of('Kids'), ctx.obj(order.map((n) => pages[n - 1].ref)))
+  root.set(PDFName.of('Count'), PDFNumber.of(order.length))
+  for (const n of order) pages[n - 1].node.set(PDFName.of('Parent'), rootRef)
+  for (const ref of inner) ctx.delete(ref)
+  refreshPages(doc)
 }
 
 function moveIn(doc: PDFDocument, pages: PageSpec, before: number): void {
@@ -250,6 +286,48 @@ export async function extract(bytes: Uint8Array, pages: PageSpec): Promise<Uint8
   const out = await newPdf()
   for (const page of await out.copyPages(src, picks)) out.addPage(page)
   return out.save()
+}
+
+/**
+ * The page ranges that split the PDF into parts of at most `maxBytes` each, in order (Acrobat's split by file size).
+ * Sizes are measured on real parts (fonts and pictures a part shares are counted once). A single page larger than
+ * the limit is a part of its own.
+ */
+export async function rangesBySize(bytes: Uint8Array, maxBytes: number): Promise<string[]> {
+  if (!(maxBytes > 0)) throw new PdfError('input', 'Give the largest size a part may be, above zero.')
+  const src = await loadPdf(bytes)
+  const count = src.getPageCount()
+  const sizeOf = async (a: number, b: number): Promise<number> => {
+    const part = await newPdf()
+    for (const page of await part.copyPages(src, Array.from({ length: b - a + 1 }, (_, i) => a - 1 + i))) part.addPage(page)
+    return (await part.save()).length
+  }
+  const out: string[] = []
+  let start = 1
+  while (start <= count) {
+    // Grow the part by doubling while it fits, then find the last page that still fits between the two.
+    let fits = start
+    let step = 1
+    let over = count + 1
+    while (fits < count) {
+      const next = Math.min(count, fits + step)
+      if ((await sizeOf(start, next)) <= maxBytes) {
+        fits = next
+        step *= 2
+      } else {
+        over = next
+        break
+      }
+    }
+    while (over - fits > 1 && fits < count) {
+      const mid = Math.floor((fits + over) / 2)
+      if ((await sizeOf(start, mid)) <= maxBytes) fits = mid
+      else over = mid
+    }
+    out.push(fits === start ? `${start}` : `${start}-${fits}`)
+    start = fits + 1
+  }
+  return out
 }
 
 /** One new PDF per range, in the order given: split(bytes, ['1-3', '4-9']). */

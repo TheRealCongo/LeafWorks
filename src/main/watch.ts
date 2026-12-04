@@ -1,12 +1,35 @@
 // Watches open documents for changes made by other programs (an agent, git, a teammate): fs.watch on the folder,
 // filtered by file name so it survives atomic rename-saves, plus a poll of modified time and size as the backstop.
 // A change is reported only when the text really differs from the last text we read, saved or reported for that
-// file, so our own saves (and touches that change nothing) never come back as changes.
+// file, so our own saves (and touches that change nothing) never come back as changes. A Word document (.docx) is
+// compared by a fingerprint of its bytes instead of its text.
+import { createHash } from 'crypto'
 import { watch as fsWatch, promises as fsp } from 'fs'
 import type { FSWatcher } from 'fs'
 import path from 'path'
 import type { FileChange } from '@shared/api'
 import { readWithStat } from './files'
+
+/** Files compared by their bytes, not their text. */
+export const isBinaryDoc = (file: string): boolean => /\.docx$/i.test(file)
+
+/** What the watcher compares for a binary file: a SHA-256 of its bytes. */
+export function fingerprint(bytes: Uint8Array): string {
+  return 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+}
+
+/** The file's text (or a binary file's fingerprint), modified time and size. */
+async function readKnown(file: string): Promise<{ text: string; mtimeMs: number; size: number }> {
+  if (!isBinaryDoc(file)) return readWithStat(file)
+  const fh = await fsp.open(file, 'r')
+  try {
+    const st = await fh.stat()
+    if (st.isDirectory()) throw Object.assign(new Error('EISDIR'), { code: 'EISDIR' })
+    return { text: fingerprint(await fh.readFile()), mtimeMs: st.mtimeMs, size: st.size }
+  } finally {
+    await fh.close()
+  }
+}
 
 export interface WatcherOptions {
   /** How often to look at every file's modified time and size. Default 5000 ms. */
@@ -79,7 +102,7 @@ export class Watcher {
     let stat = ''
     if (known === undefined) {
       try {
-        const r = await readWithStat(file)
+        const r = await readKnown(file)
         known = r.text
         stat = `${r.mtimeMs}:${r.size}`
       } catch {
@@ -235,7 +258,7 @@ export class Watcher {
     let mtimeMs = 0
     let unreadable = false
     try {
-      const r = await readWithStat(e.path)
+      const r = await readKnown(e.path)
       text = r.text
       stat = `${r.mtimeMs}:${r.size}`
       mtimeMs = r.mtimeMs

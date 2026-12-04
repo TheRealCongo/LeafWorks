@@ -21,6 +21,8 @@ export interface ExportJob {
   page?: 'letter' | 'a4'
   /** Export even when the source checks find errors. */
   force?: boolean
+  /** Write PDF/A-2u. */
+  pdfa?: boolean
   signal?: AbortSignal
 }
 
@@ -56,6 +58,7 @@ export async function exportDocFile(job: ExportJob): Promise<ExportOutcome> {
     fileStem: fileStem(job.docPath),
     bookmarks: true,
     tagged: true,
+    ...(job.pdfa ? { pdfa: true } : {}),
     ...(job.page ? { page: job.page } : {})
   })
   return { kind: 'done', result: await withDocAllowed(job.docPath, () => exportPdf(req, job.signal)), source }

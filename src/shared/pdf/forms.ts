@@ -5,13 +5,20 @@ import {
   PDFCheckBox,
   PDFDocument,
   PDFDropdown,
+  PDFArray,
+  PDFDict,
   PDFField,
   PDFForm,
+  PDFHexString,
+  PDFName,
+  PDFNumber,
+  PDFString,
   PDFOptionList,
   PDFRadioGroup,
   PDFRef,
   PDFSignature,
-  PDFTextField
+  PDFTextField,
+  rgb
 } from 'pdf-lib'
 import { PdfError } from './errors'
 import { loadPdf } from './load'
@@ -177,6 +184,25 @@ function giveEmptyLook(doc: PDFDocument, form: PDFForm): void {
   }
 }
 
+const AUTO_SIZE = /(^|\s)0(\.0+)?\s+Tf/
+
+/**
+ * Saves after a change to fields. pdf-lib writes the font size it worked out into a field's /DA when it draws the
+ * field, so one set to fit its text to the box (size 0) would get a fixed size on every save. The fields that had
+ * size 0 get it back, without being drawn again.
+ */
+async function saveForm(doc: PDFDocument): Promise<Uint8Array> {
+  const auto = new Set(doc.getForm().getFields().filter((f) => AUTO_SIZE.test(f.acroField.getDefaultAppearance() ?? '')).map((f) => f.getName()))
+  const out = await doc.save()
+  if (!auto.size) return out
+  const again = await loadPdf(out)
+  for (const f of again.getForm().getFields()) {
+    const da = f.acroField.getDefaultAppearance()
+    if (auto.has(f.getName()) && da) f.acroField.setDefaultAppearance(da.replace(/(\d+(?:\.\d+)?)(\s+Tf)/, '0$2'))
+  }
+  return again.save({ updateFieldAppearances: false })
+}
+
 /** pdf-lib's wording for a character its form font can't draw, turned into advice. */
 function drawError(e: unknown): PdfError {
   const text = e instanceof Error ? e.message : String(e)
@@ -215,6 +241,16 @@ export async function fillForm(
           `the fields in this PDF are: ${shown}.`
     )
   }
+  // The fields are drawn with the form font, which (a standard font) has only WinAnsi's characters; pdf-lib would
+  // draw "?" for any other one without a word, so a value with one is refused here instead.
+  const drawable = new Set(form.getDefaultFont().getCharacterSet())
+  for (const [name, value] of Object.entries(values)) {
+    if (byName.get(name)!.type !== 'text' || typeof value !== 'string') continue
+    for (const ch of value) {
+      const code = ch.codePointAt(0)!
+      if (code > 31 && !drawable.has(code)) throw new PdfError('field', "A value has characters the form font can't show; use plain letters and digits.")
+    }
+  }
   for (const [name, value] of Object.entries(values)) {
     const hit = byName.get(name)!
     setValue(hit.field, hit.type, value)
@@ -234,4 +270,260 @@ export async function fillForm(
 /** Draws every field into its page and removes the form, keeping the values as they are. */
 export async function flattenForm(bytes: Uint8Array): Promise<Uint8Array> {
   return fillForm(bytes, {}, { flatten: true })
+}
+
+/** A field to add: its kind, a name no other field has, where it goes (page from 1, a box in PDF points) and its choices. */
+export interface NewField {
+  kind: 'text' | 'checkbox' | 'dropdown'
+  name: string
+  page: number
+  rect: { x: number; y: number; w: number; h: number }
+  /** A list's choices. */
+  options?: string[]
+  /** A text box that takes several lines. */
+  multiline?: boolean
+}
+
+/** A name for the next field of a kind ("Text 1", "Check box 2"), not used yet in the PDF. */
+export function freeFieldName(fields: { name: string }[], kind: NewField['kind']): string {
+  const base = kind === 'text' ? 'Text' : kind === 'checkbox' ? 'Check box' : 'List'
+  const taken = new Set(fields.map((f) => f.name))
+  let n = 1
+  while (taken.has(`${base} ${n}`)) n++
+  return `${base} ${n}`
+}
+
+/**
+ * Adds a form field to a page (Acrobat's Prepare form): a text box, a check box or a list, with a thin grey border
+ * and a white background so it shows on the page. Nothing is written when the name is taken or the page isn't there.
+ */
+export async function addField(bytes: Uint8Array, f: NewField): Promise<Uint8Array> {
+  const doc = await loadPdf(bytes)
+  const form = doc.getForm()
+  const name = f.name.trim()
+  if (!name) throw new PdfError('field', 'A form field needs a name. Type one and try again.')
+  if (/[.]/.test(name)) throw new PdfError('field', 'A field name can\'t have a dot in it (a dot puts a field inside a group). Use a space or a dash.')
+  if (form.getFields().some((x) => x.getName() === name)) throw new PdfError('field', `There is already a field called "${name}". Pick another name.`)
+  const pages = doc.getPages()
+  if (!Number.isInteger(f.page) || f.page < 1 || f.page > pages.length) throw new PdfError('field', `Page ${f.page} isn't in this PDF; it has ${pages.length} page${pages.length === 1 ? '' : 's'}.`)
+  const page = pages[f.page - 1]
+  const box = { x: f.rect.x, y: f.rect.y, width: Math.max(8, f.rect.w), height: Math.max(8, f.rect.h), borderWidth: 1, borderColor: rgb(0.55, 0.58, 0.62), backgroundColor: rgb(1, 1, 1) }
+  if (f.kind === 'text') {
+    const t = form.createTextField(name)
+    if (f.multiline) t.enableMultiline()
+    t.addToPage(page, box)
+    t.setFontSize(f.multiline ? 10 : 0)
+  } else if (f.kind === 'checkbox') {
+    form.createCheckBox(name).addToPage(page, box)
+  } else {
+    const options = (f.options ?? []).map((o) => o.trim()).filter(Boolean)
+    if (!options.length) throw new PdfError('field', 'A list needs at least one choice. Type the choices with commas between them.')
+    const d = form.createDropdown(name)
+    d.addOptions([...new Set(options)])
+    d.addToPage(page, box)
+  }
+  try {
+    return await saveForm(doc)
+  } catch (e) {
+    throw drawError(e)
+  }
+}
+
+// ---------------------------------------------------------------- properties and tab order
+
+/** What a field's Properties dialog shows and changes (Acrobat's General and Options tabs). */
+export interface FieldProps {
+  name: string
+  type: FieldType
+  /** Shown when the pointer rests on the field (/TU). */
+  tooltip: string
+  required: boolean
+  readOnly: boolean
+  /** Text boxes: several lines, and the most characters it takes (null for no limit). */
+  multiline?: boolean
+  maxLength?: number | null
+  /** Text boxes and lists: the font size; 0 fits the text to the box. Null when the file doesn't say. */
+  fontSize?: number | null
+  /** Lists: the choices. */
+  options?: string[]
+}
+
+function fieldNamed(form: PDFForm, name: string): PDFField {
+  const field = form.getFields().find((f) => f.getName() === name)
+  if (!field) throw new PdfError('field', `There is no field called "${name}".`)
+  return field
+}
+
+function propsOf(field: PDFField): FieldProps {
+  const type = typeOf(field) ?? 'button'
+  const tu = field.acroField.dict.lookup(PDFName.of('TU'))
+  const p: FieldProps = {
+    name: field.getName(),
+    type,
+    tooltip: tu instanceof PDFString || tu instanceof PDFHexString ? tu.decodeText() : '',
+    required: field.isRequired(),
+    readOnly: field.isReadOnly()
+  }
+  const size = /(\d+(?:\.\d+)?)\s+Tf/.exec(field.acroField.getDefaultAppearance() ?? '')
+  if (field instanceof PDFTextField) {
+    p.multiline = field.isMultiline()
+    p.maxLength = field.getMaxLength() ?? null
+    p.fontSize = size ? Number(size[1]) : null
+  } else if (field instanceof PDFDropdown || field instanceof PDFOptionList) {
+    p.options = field.getOptions()
+    p.fontSize = size ? Number(size[1]) : null
+  }
+  return p
+}
+
+export async function readFieldProps(bytes: Uint8Array, name: string): Promise<FieldProps> {
+  return propsOf(fieldNamed((await loadPdf(bytes)).getForm(), name))
+}
+
+/**
+ * Changes a field's properties. A new name replaces the last part of the name (the part after the last dot) and
+ * must not be taken. Lists keep their chosen value when it is still a choice.
+ */
+export async function setFieldProps(bytes: Uint8Array, name: string, change: Partial<Omit<FieldProps, 'type'>>): Promise<Uint8Array> {
+  const doc = await loadPdf(bytes)
+  const form = doc.getForm()
+  const field = fieldNamed(form, name)
+  const dict = field.acroField.dict
+  if (change.name !== undefined && change.name.trim() !== field.getName()) {
+    const part = change.name.trim()
+    if (!part) throw new PdfError('field', 'A form field needs a name. Type one and try again.')
+    if (part.includes('.')) throw new PdfError('field', "A field name can't have a dot in it (a dot puts a field inside a group). Use a space or a dash.")
+    const prefix = name.includes('.') ? name.slice(0, name.lastIndexOf('.') + 1) : ''
+    if (form.getFields().some((f) => f !== field && f.getName() === prefix + part)) throw new PdfError('field', `There is already a field called "${prefix + part}". Pick another name.`)
+    field.acroField.setPartialName(part)
+  }
+  if (change.tooltip !== undefined) {
+    // On the field for Acrobat, and on its widgets too: pdf.js reads it only from the widget.
+    for (const d of new Set([dict, ...field.acroField.getWidgets().map((w) => w.dict)])) {
+      if (change.tooltip.trim()) d.set(PDFName.of('TU'), PDFHexString.fromText(change.tooltip.trim()))
+      else d.delete(PDFName.of('TU'))
+    }
+  }
+  if (change.required !== undefined) (change.required ? field.enableRequired() : field.disableRequired())
+  if (change.readOnly !== undefined) (change.readOnly ? field.enableReadOnly() : field.disableReadOnly())
+  if (field instanceof PDFTextField) {
+    if (change.multiline !== undefined) (change.multiline ? field.enableMultiline() : field.disableMultiline())
+    if (change.maxLength !== undefined) {
+      const max = change.maxLength
+      if (max === null || max === 0) field.removeMaxLength()
+      else {
+        if (!Number.isInteger(max) || max < 0) throw new PdfError('field', 'The most characters must be a whole number.')
+        if ((field.getText() ?? '').length > max) throw new PdfError('field', `"${field.getName()}" already holds more than ${max} characters; shorten it first.`)
+        field.setMaxLength(max)
+      }
+    }
+  }
+  if ((field instanceof PDFTextField || field instanceof PDFDropdown || field instanceof PDFOptionList) && change.fontSize !== undefined && change.fontSize !== null) {
+    if (!(change.fontSize >= 0 && change.fontSize <= 72)) throw new PdfError('field', 'The font size must be from 0 (fit to the box) to 72.')
+    field.setFontSize(change.fontSize)
+  }
+  if ((field instanceof PDFDropdown || field instanceof PDFOptionList) && change.options !== undefined) {
+    const options = [...new Set(change.options.map((o) => o.trim()).filter(Boolean))]
+    if (!options.length) throw new PdfError('field', 'A list needs at least one choice.')
+    const chosen = field.getSelected().filter((c) => options.includes(c))
+    field.setOptions(options)
+    if (chosen.length) field.select(field instanceof PDFDropdown ? chosen[0] : chosen)
+    else field.clear()
+  }
+  try {
+    return await saveForm(doc)
+  } catch (e) {
+    throw drawError(e)
+  }
+}
+
+/** How Tab moves between the fields of a page: by rows, by columns, by the document structure, or as listed. */
+export type TabOrder = 'row' | 'column' | 'structure' | 'listed'
+
+export interface PageTabs {
+  /** From 1. */
+  page: number
+  order: TabOrder
+  /** The page's fields in the order Tab visits them when the order is `listed` (the page's annotation order). */
+  fields: string[]
+}
+
+const TABS: Record<string, TabOrder> = { R: 'row', C: 'column', S: 'structure' }
+
+/** Each page's widgets with the field they belong to, in the page's annotation order. */
+function widgetsByPage(doc: PDFDocument): { slots: number[]; refs: PDFRef[]; names: string[]; boxes: { x: number; top: number }[] }[] {
+  const owner = new Map<PDFRef, string>()
+  for (const field of doc.getForm().getFields()) {
+    for (const w of field.acroField.getWidgets()) {
+      const ref = doc.context.getObjectRef(w.dict)
+      if (ref) owner.set(ref, field.getName())
+    }
+  }
+  return doc.getPages().map((p) => {
+    const annots = p.node.Annots()
+    const out = { slots: [] as number[], refs: [] as PDFRef[], names: [] as string[], boxes: [] as { x: number; top: number }[] }
+    for (let i = 0; annots && i < annots.size(); i++) {
+      const ref = annots.get(i)
+      const name = ref instanceof PDFRef ? owner.get(ref) : undefined
+      if (!(ref instanceof PDFRef) || name === undefined) continue
+      const r = annots.lookupMaybe(i, PDFDict)?.lookupMaybe(PDFName.of('Rect'), PDFArray)
+      const n = r ? r.asArray().map((x) => (x instanceof PDFNumber ? x.asNumber() : 0)) : [0, 0, 0, 0]
+      out.slots.push(i)
+      out.refs.push(ref)
+      out.names.push(name)
+      out.boxes.push({ x: Math.min(n[0], n[2]), top: Math.max(n[1], n[3]) })
+    }
+    return out
+  })
+}
+
+export async function readTabOrder(bytes: Uint8Array): Promise<PageTabs[]> {
+  const doc = await loadPdf(bytes)
+  const pages = doc.getPages()
+  return widgetsByPage(doc).flatMap((w, i) => {
+    if (!w.refs.length) return []
+    const tabs = pages[i].node.lookup(PDFName.of('Tabs'))
+    return [{ page: i + 1, order: (tabs instanceof PDFName ? TABS[tabs.decodeText()] : undefined) ?? 'listed', fields: [...new Set(w.names)] }]
+  })
+}
+
+/** Groups along one axis with a little give (fields a few points out of line are one row), then sorts within. */
+function lineUp(idx: number[], key: (i: number) => number, within: (i: number) => number, down: boolean): number[] {
+  const sorted = [...idx].sort((a, b) => (down ? key(b) - key(a) : key(a) - key(b)))
+  const lines: number[][] = []
+  for (const i of sorted) {
+    const line = lines[lines.length - 1]
+    if (line && Math.abs(key(line[0]) - key(i)) <= 6) line.push(i)
+    else lines.push([i])
+  }
+  return lines.flatMap((l) => l.sort((a, b) => within(a) - within(b)))
+}
+
+/**
+ * Sets how Tab moves between a page's fields: by rows or by columns (the page's widgets are also put in that order,
+ * for readers that only follow the list), or in the order of `fields` given by name.
+ */
+export async function setTabOrder(bytes: Uint8Array, page: number, set: { order: 'row' | 'column' } | { fields: string[] }): Promise<Uint8Array> {
+  const doc = await loadPdf(bytes)
+  const pages = doc.getPages()
+  const p = pages[page - 1]
+  if (!p) throw new PdfError('field', `Page ${page} isn't in this PDF; it has ${pages.length} page${pages.length === 1 ? '' : 's'}.`)
+  const w = widgetsByPage(doc)[page - 1]
+  if (!w.refs.length) throw new PdfError('field', `Page ${page} has no form fields.`)
+  const idx = w.refs.map((_, i) => i)
+  let order: number[]
+  if ('order' in set) {
+    order = set.order === 'row' ? lineUp(idx, (i) => w.boxes[i].top, (i) => w.boxes[i].x, true) : lineUp(idx, (i) => w.boxes[i].x, (i) => -w.boxes[i].top, false)
+    p.node.set(PDFName.of('Tabs'), PDFName.of(set.order === 'row' ? 'R' : 'C'))
+  } else {
+    const rank = (i: number): number => {
+      const r = set.fields.indexOf(w.names[i])
+      return r < 0 ? set.fields.length : r
+    }
+    order = [...idx].sort((a, b) => rank(a) - rank(b) || a - b)
+    p.node.delete(PDFName.of('Tabs'))
+  }
+  const annots = p.node.Annots()!
+  order.forEach((from, k) => annots.set(w.slots[k], w.refs[from]))
+  return doc.save()
 }

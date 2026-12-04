@@ -27,7 +27,8 @@ const VALID: Record<string, unknown> = {
   insert_table: { at: { label: '1-1' }, where: 'after', rows: [['A', 'B'], ['1', '2']], widths: [14, 86], caption: 'T' },
   renumber: {},
   save: {},
-  export_pdf: { out_path: 'out.pdf', style: 'guide', page: 'a4' },
+  export_pdf: { out_path: 'out.pdf', style: 'guide', page: 'a4', pdfa: true },
+  decide_changes: { doc: 'Briefing.docx', accept: false },
   add_comment: { at: { quote: 'save often' }, text: '@Sam check this' },
   reply: { thread: 't_1', text: 'Done.' },
   resolve_thread: { thread: 't_1' },
@@ -48,9 +49,12 @@ const VALID: Record<string, unknown> = {
     ]
   },
   pdf_fill_form: { path: 'form.pdf', values: { Name: 'Sam', Agree: true, Count: 3, Pick: ['a', 'b'] }, flatten: true },
-  pdf_annotate: { path: 'a.pdf', items: [{ kind: 'highlight', page: 1, quote: 'text' }, { kind: 'note', rect: [0, 0, 10, 10], text: 'x' }] },
+  pdf_annotate: { path: 'a.pdf', items: [{ kind: 'highlight', page: 1, quote: 'text' }, { kind: 'note', rect: [0, 0, 10, 10], text: 'x' }, { kind: 'shape', shape: 'arrow', page: 1, from: [72, 500], to: [200, 450], width: 2 }, { kind: 'stamp', page: 1, rect: [300, 600, 500, 660], label: 'APPROVED' }] },
   pdf_mark_redactions: { path: 'a.pdf', items: [{ quote: 'Sam Smith', reason: 'Name' }] },
-  pdf_to_document: { path: 'a.pdf', out_path: 'a.md' }
+  pdf_to_document: { path: 'a.pdf', out_path: 'a.md' },
+  pdf_to_word: { path: 'a.pdf', out_path: 'a.docx' },
+  pdf_export_comments: { path: 'a.pdf', format: 'xfdf', out_path: 'a.xfdf' },
+  pdf_import_comments: { path: 'a.pdf', from: 'review.xfdf', out_path: 'a (reviewed).pdf' }
 }
 
 describe('validateArgs: calls that are fine', () => {

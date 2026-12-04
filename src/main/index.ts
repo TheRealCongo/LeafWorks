@@ -37,12 +37,16 @@ registerDocScheme()
 
 /** Waits until what was written to stdout and stderr has left this process, so the exit does not cut it off. */
 function drain(): Promise<void> {
-  const flush = (s: NodeJS.WriteStream): Promise<void> => new Promise((resolve) => s.write('', () => resolve()))
+  // An AI app that closed its end of the pipe first (`mcp`): the write fails with EPIPE, which is no error for the run.
+  const flush = (s: NodeJS.WriteStream): Promise<void> => new Promise((resolve) => (s.destroyed || !s.writable ? resolve() : s.write('', () => resolve())))
   return Promise.all([flush(process.stdout), flush(process.stderr)]).then(() => undefined)
 }
 
 /** Runs a command and exits with its code. No window is created: rendering uses the hidden render window. */
 function runCommandLine(): void {
+  // A pipe the other end closed (an AI app quitting while `mcp` runs) must not raise Electron's "A JavaScript error
+  // occurred in the main process" box on the user's screen: what can't be written has no one left to read it.
+  for (const s of [process.stdout, process.stderr]) s.on('error', () => {})
   // A running Press keeps its cache open; the command gets a folder of its own for Chromium's.
   const session = mkdtempSync(join(tmpdir(), 'press-cli-'))
   app.setPath('sessionData', session)

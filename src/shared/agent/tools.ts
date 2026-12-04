@@ -26,8 +26,10 @@ export const DEFAULT_PORT = 47841
 
 /** The `instructions` string returned at initialize. */
 export const INSTRUCTIONS =
-  'LeafWorks edits TG Markdown documents (numbered-paragraph publications) and PDFs on this PC. ' +
+  'LeafWorks edits TG Markdown documents (numbered-paragraph publications), Word documents (.docx) and PDFs on this PC. ' +
   'Start with get_context. ' +
+  'The document tools take a .md or a .docx (doc: a path or an id). A Word document reads and writes as Markdown: ' +
+  'headings, lists, quotes, tables and bold/italic; in Suggest mode your edits to it become Word tracked changes. ' +
   'Name places with anchors: {label:"3-12"}, {heading:"Section II - Setup"}, {quote:"exact text"} or {id}. ' +
   'Never type paragraph numbers yourself: start a new numbered paragraph with "0-0." and LeafWorks numbers it and fixes ' +
   'every reference. ' +
@@ -66,7 +68,7 @@ const map = (values: Schema, description: string): Schema => ({
 })
 
 const REL = "absolute or relative to the focused document's folder"
-const DOC = str(`Which document: a path (${REL}) or a document id from get_context. Omit to use the focused document.`)
+const DOC = str(`Which document: a .md or .docx path (${REL}) or a document id from get_context. Omit to use the focused document.`)
 const PDF_PATH = str(`The PDF's path, ${REL}.`)
 const OUT_PATH = str(
   'Where to write the new PDF. Default: "<name> (edited).pdf" beside the input, with a number added when that ' +
@@ -79,8 +81,8 @@ const WHERE = oneOfStrings(['before', 'after'], 'Put it before or after.')
 const ANCHOR: Schema = {
   title: 'anchor',
   description:
-    'A place in the document: a label, a heading, exact quoted text (add occurrence when it appears more than once), ' +
-    'a block id, or "start" or "end".',
+    'A place in the document: a label (TG documents only), a heading, exact quoted text (add occurrence when it appears ' +
+    'more than once), a block id (b_... in a TG document, w1, w2... in a Word document), or "start" or "end".',
   examples: [{ label: '3-12' }],
   oneOf: [
     object({ label: str('A paragraph, table, figure, chapter or section label, such as "3-12".') }, ['label'], {
@@ -92,7 +94,7 @@ const ANCHOR: Schema = {
     object({ quote: str('Exact text from the document.'), occurrence: int('Which match, counting from 1.') }, ['quote'], {
       examples: [{ quote: 'exact text from the document', occurrence: 2 }]
     }),
-    object({ id: str('A block id from read_document with_ids, or from find.') }, ['id'], {
+    object({ id: str('A block id from read_document with_ids, or from find. Word ids are positions (w3 is the third block): read again after an edit.') }, ['id'], {
       examples: [{ id: 'b_8f2k1' }]
     }),
     oneOfStrings(['start'], 'The start of the document.'),
@@ -168,7 +170,8 @@ export const TOOLS: ToolDef[] = [
     name: 'get_context',
     title: 'Get context',
     description:
-      'What the user has open: documents and PDFs (id, path, title, style, dirty), the focused one and its selection, ' +
+      'What the user has open: TG documents, Word documents and PDFs (id, kind tg/word/pdf, path, name, dirty), the one in ' +
+      'front and its selection, ' +
       'the Agents mode, the styles and templates, the writing-kit types you can start from (kitTemplates: template ' +
       'id, label, parts with their questions, example names), and the command-line path. Call this first.',
     inputSchema: object({}),
@@ -187,7 +190,7 @@ export const TOOLS: ToolDef[] = [
     name: 'open_document',
     title: 'Open a document',
     description:
-      'Opens a .md, .pdf or .leafworks (or .press) file in a window and returns its id. You only need it to show the user a file: ' +
+      'Opens a .md, .docx or .pdf file in LeafWorks and returns its id. You only need it to show the user a file: ' +
       "the other tools also work on files that aren't open.",
     inputSchema: object({ path: str(`The file to open, ${REL}.`) }, ['path']),
     group: 'read'
@@ -197,7 +200,8 @@ export const TOOLS: ToolDef[] = [
     title: 'Get the outline',
     description:
       'The shape of a document: parts, sections, labeled paragraphs (label, lead-in title, word count), tables and ' +
-      'figures (number, caption), and preflight counts per part. Read it before editing to learn the labels.',
+      'figures (number, caption), and preflight counts per part. Read it before editing to learn the labels; for a Word ' +
+      'document it gives the headings with ids and levels and the counts of blocks, words, tables, pictures, comments and tracked changes.',
     inputSchema: withDoc(),
     group: 'read'
   },
@@ -205,8 +209,11 @@ export const TOOLS: ToolDef[] = [
     name: 'read_document',
     title: 'Read a document',
     description:
-      'The TG Markdown of the whole document, or of the range from..to. With with_ids, each block is preceded by ' +
-      '<!-- id: b_... -->, which is for reading only and is never written to the file.',
+      'The TG Markdown of the whole document, or of the range from..to, and with with_ids each block after ' +
+      '<!-- id: b_... --> (for reading only, never written to the file). A Word document reads as Markdown: ' +
+      '# headings, - and 1. lists (two spaces a level), > quotes, | tables |, **bold**, *italic*, ~~strike~~, <u>underline</u>, ' +
+      '[links](https://...), <!-- style: Name --> before a paragraph in another style, <!-- page break -->, and ' +
+      '{++inserted++} and {--deleted--} for tracked changes, and an HTML comment for what Markdown cannot show (pictures, footnotes, fields).',
     inputSchema: withDoc({
       from: anchor('Where the range starts. Default: the start.'),
       to: anchor('Where the range ends. Default: the end.'),
@@ -235,7 +242,7 @@ export const TOOLS: ToolDef[] = [
     title: 'Run the checks',
     description:
       'Runs the document checks and returns {errors, warnings, issues: [{code, severity, message, at: {id, label}, ' +
-      'fix?}]}. Call it before you say a document is done.',
+      'fix?}]}. Call it before you say a TG document is done (TG documents only).',
     inputSchema: withDoc(),
     group: 'read'
   },
@@ -243,8 +250,8 @@ export const TOOLS: ToolDef[] = [
     name: 'render_page',
     title: 'Render a page',
     description:
-      'A PNG image of one page of the paged result, with {pages: total}. Use it to check how a page looks; the long ' +
-      'side is at most 1600 px.',
+      'A PNG image of one page of the paged result (a TG or Word document), with {pages: total}. Use it to check how a ' +
+      'page looks; the long side is at most 1600 px.',
     inputSchema: withDoc(
       {
         page: int('The page number, counting from 1.'),
@@ -259,7 +266,8 @@ export const TOOLS: ToolDef[] = [
     title: 'Get comments',
     description:
       'The comment threads and suggestions, with their anchors resolved to labels. Pass open_only to leave out the ' +
-      'resolved ones.',
+      'resolved ones; a Word document gives its comment threads (thread, author, text, the words they are on, replies) and ' +
+      'its tracked changes.',
     inputSchema: withDoc({ open_only: bool('Only threads that are not resolved.') }),
     group: 'read'
   },
@@ -270,7 +278,7 @@ export const TOOLS: ToolDef[] = [
     name: 'create_document',
     title: 'Create a document',
     description:
-      'Makes a new .md document, with a title and optional front-matter fields, from a template (' +
+      'Makes a new .docx Word document (template "blank", the title as its Title paragraph, the body as markdown) or a new .md document, with a title and optional front-matter fields, from a template (' +
       `${TEMPLATES.join(', ')}) or from a writing-kit type written <kit>/<type> (${KIT_EXAMPLES.join(', ')} are the ` +
       'example kit\'s; get_context lists every kit type with its parts and examples): for a kit type, answers gives the ' +
       'text of its parts, and a required part you leave out becomes a [question] placeholder to fill in before ' +
@@ -278,7 +286,7 @@ export const TOOLS: ToolDef[] = [
       'exists and returns {ok, path, unanswered}, the number of placeholders left.',
     inputSchema: object(
       {
-        path: str(`Where to create it: a .md path, ${REL}.`),
+        path: str(`Where to create it: a .md or .docx path, ${REL}.`),
         // The kit types come from the kits Press has loaded, so the host checks this against them (kitDocs.ts).
         template: str(`The template: ${TEMPLATES.join(', ')}, or a kit type such as ${KIT_EXAMPLES[0]}.`),
         title: str("The document's title."),
@@ -291,7 +299,8 @@ export const TOOLS: ToolDef[] = [
           },
           'Kit types only: the answers by part id, from get_context. Text, or a list of paragraphs for a paragraphs part (leave the numbers out; LeafWorks numbers them). Do not combine with example.'
         ),
-        example: str("Kit types only: the name of one of the type's finished examples, as get_context lists it. The copy keeps the example's own title (set meta.title to change it). Do not combine with answers.")
+        example: str("Kit types only: the name of one of the type's finished examples, as get_context lists it. The copy keeps the example's own title (set meta.title to change it). Do not combine with answers."),
+        markdown: str('Word documents only: the body, as the Markdown read_document gives.')
       },
       ['path', 'template', 'title']
     ),
@@ -301,8 +310,8 @@ export const TOOLS: ToolDef[] = [
     name: 'insert_markdown',
     title: 'Insert Markdown',
     description:
-      'Inserts TG Markdown blocks before or after an anchor and renumbers. Start each new numbered paragraph with ' +
-      '"0-0."; it returns the new ids and labels and the label map.',
+      'Inserts TG Markdown blocks (in a Word document, the Markdown read_document gives) before or after an anchor and ' +
+      'renumbers. Start each new numbered paragraph with "0-0."; it returns the new ids, labels and label map.',
     inputSchema: withDoc(
       { at: anchor('The block to insert next to.'), where: WHERE, markdown: str('The TG Markdown to insert.') },
       ['at', 'where', 'markdown']
@@ -313,8 +322,9 @@ export const TOOLS: ToolDef[] = [
     name: 'replace_blocks',
     title: 'Replace blocks',
     description:
-      'Replaces one block, or the range from..to, with TG Markdown, then renumbers. Use replace_text for a small ' +
-      'change inside a paragraph.',
+      'Replaces one block, or the range from..to, with TG Markdown (in a Word document, Markdown, and the new blocks have ' +
+      'only what it says: no fonts or colours), then renumbers. Use replace_text for a small change inside a paragraph, ' +
+      'and for a Word paragraph with a picture or footnote in it, since replace_text keeps them.',
     inputSchema: withDoc(
       {
         from: anchor('The first block to replace.'),
@@ -328,7 +338,9 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'replace_text',
     title: 'Replace text',
-    description: 'Replaces exact text. It is an error if there is no match, or more than one match and all is not true.',
+    description:
+      'Replaces exact text, keeping the words around it and (in a Word document) their formatting. It is an error if ' +
+      'there is no match, or more than one match and all is not true.',
     inputSchema: withDoc(
       {
         find: str('The exact text to replace.'),
@@ -372,7 +384,7 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'set_meta',
     title: 'Set front matter',
-    description: 'Sets front-matter keys such as title, date or style. A value of null removes the key.',
+    description: 'Sets the front-matter keys of a TG document, such as title, date or style. A value of null removes the key.',
     inputSchema: withDoc({ fields: map({ type: ['string', 'null'] }, 'Keys and values; null removes a key.') }, ['fields']),
     group: 'write'
   },
@@ -380,8 +392,8 @@ export const TOOLS: ToolDef[] = [
     name: 'insert_figure',
     title: 'Insert a figure',
     description:
-      "Inserts a captioned figure before or after an anchor. An image outside the document's folder is copied into " +
-      'its figures/ folder.',
+      'Inserts a captioned figure before or after an anchor. In a TG document an image outside its folder is copied into ' +
+      'its figures/ folder; in a Word document the picture (PNG, JPEG, GIF or BMP) goes inside the .docx.',
     inputSchema: withDoc(
       {
         at: anchor('The block to insert next to.'),
@@ -430,8 +442,8 @@ export const TOOLS: ToolDef[] = [
     name: 'renumber',
     title: 'Renumber',
     description:
-      'Recomputes labels, numerals, captions and references, and returns the map from old labels to new. The other ' +
-      'write tools already renumber, so you rarely need it.',
+      'Recomputes the labels, numerals, captions and references of a TG document, and returns the map from old labels to ' +
+      'new. The other write tools already renumber, so you rarely need it.',
     inputSchema: withDoc(),
     group: 'write'
   },
@@ -445,12 +457,24 @@ export const TOOLS: ToolDef[] = [
   {
     name: 'export_pdf',
     title: 'Export a PDF',
-    description: 'Builds the PDF and returns {path, pages, preflight}. It writes a new file and never changes the document.',
+    description:
+      'Builds the PDF of a TG or Word document and returns {path, pages, preflight}. It writes a new file and never ' +
+      'changes the document.',
     inputSchema: withDoc({
       out_path: str('Where to write the PDF. Default: beside the document.'),
+      pdfa: bool('Write PDF/A-2u, the archive standard.'),
       style: str("A style id such as guide. Default: the document's own style."),
       page: oneOfStrings(['letter', 'a4'], "The paper size. Default: the style's.")
     }),
+    group: 'write'
+  },
+  {
+    name: 'decide_changes',
+    title: 'Accept or reject tracked changes',
+    description:
+      "Accepts or rejects every tracked change in a Word document, as Word's Accept All and Reject All do. Edit mode " +
+      'only: in Suggest mode the user decides.',
+    inputSchema: withDoc({ accept: bool('true accepts them all, false rejects them all.') }, ['accept']),
     group: 'write'
   },
 
@@ -483,8 +507,8 @@ export const TOOLS: ToolDef[] = [
     name: 'suggest_edit',
     title: 'Suggest an edit',
     description:
-      'Proposes a change for the user to accept or reject, in any mode except Off. The document stays as it is until ' +
-      'the user accepts.',
+      'Proposes a change for the user to accept or reject, in any mode except Off (in a Word document, a tracked change by ' +
+      'you, with note as a comment on it). The document stays as it is until the user accepts.',
     inputSchema: withDoc(
       {
         at: anchor('What the suggestion is about.'),
@@ -604,8 +628,9 @@ export const TOOLS: ToolDef[] = [
     name: 'pdf_annotate',
     title: 'Annotate a PDF',
     description:
-      'Adds standard PDF annotations (highlight, note, free text), authored as the agent, that any reader shows. Name ' +
-      'the place with a quote from the page or a rect.',
+      'Adds standard PDF annotations, authored as you, that any reader shows: highlight, underline, strike-through, a ' +
+      'note, free text, a stamp of words, or a shape (rectangle, oval, cloud, line, arrow). Name the place with a quote ' +
+      'from the page or a rect; a line or arrow goes from one point to another.',
     inputSchema: object(
       {
         path: PDF_PATH,
@@ -614,11 +639,16 @@ export const TOOLS: ToolDef[] = [
           minItems: 1,
           items: object(
             {
-              kind: oneOfStrings(['highlight', 'note', 'free_text']),
+              kind: oneOfStrings(['highlight', 'underline', 'strike', 'note', 'free_text', 'stamp', 'shape']),
               page: int('The page number. Default: the first page where the quote is found.'),
               quote: str('Exact text on the page to annotate.'),
               rect: RECT,
-              text: str('The words of a note or free text.'),
+              text: str('The words of a note or free text, or a comment on a mark or shape.'),
+              label: str('A stamp\'s words, such as "APPROVED".'),
+              shape: oneOfStrings(['square', 'circle', 'cloud', 'line', 'arrow'], 'Which shape: a box shape takes rect; a line or arrow takes from and to (the arrow points at to).'),
+              from: { type: 'array', items: { type: 'number' }, minItems: 2, description: 'A line or arrow\'s start as [x, y] in PDF points.' },
+              to: { type: 'array', items: { type: 'number' }, minItems: 2, description: 'A line or arrow\'s end as [x, y] in PDF points.' },
+              width: { type: 'number', minimum: 0.25, maximum: 40, description: 'A shape\'s line width in points (default 2).' },
               color: str('A color such as "#ffd400".')
             },
             ['kind']
@@ -671,6 +701,40 @@ export const TOOLS: ToolDef[] = [
       { path: PDF_PATH, out_path: str('Where to write the draft: a new .md file.') },
       ['path', 'out_path']
     ),
+    group: 'pdf-write'
+  },
+  {
+    name: 'pdf_to_word',
+    title: 'PDF to Word',
+    description:
+      'Converts a PDF into a Word document at out_path: larger or bold lines become headings, list lines become lists, ' +
+      'columns become tabs, and pictures are cut from the pages. A scanned PDF with no text layer has nothing to convert.',
+    inputSchema: object({ path: PDF_PATH, out_path: str('Where to write the Word document: a new .docx file.') }, ['path', 'out_path']),
+    group: 'pdf-write'
+  },
+  {
+    name: 'pdf_export_comments',
+    title: 'Export PDF comments',
+    description:
+      "Writes a PDF's comments (notes, highlights, shapes, replies) as an XFDF or FDF file, which Acrobat and other " +
+      'readers import, or as a summary PDF that lists them page by page. The PDF is never changed.',
+    inputSchema: object(
+      {
+        path: PDF_PATH,
+        format: oneOfStrings(['xfdf', 'fdf', 'summary'], 'xfdf (default), fdf, or summary (a new PDF).'),
+        out_path: str('Where to write it: a new .xfdf or .fdf file (required for those), or a .pdf for summary (default: beside the input).')
+      },
+      ['path']
+    ),
+    group: 'pdf-write'
+  },
+  {
+    name: 'pdf_import_comments',
+    title: 'Import PDF comments',
+    description:
+      'Adds the comments in an XFDF or FDF file to a copy of the PDF, skipping ones it already has (by name), and returns ' +
+      '{path, added, skipped}. The input PDF is never changed.',
+    inputSchema: object({ path: PDF_PATH, from: str(`The .xfdf or .fdf file, ${REL}.`), out_path: OUT_PATH }, ['path', 'from']),
     group: 'pdf-write'
   }
 ]

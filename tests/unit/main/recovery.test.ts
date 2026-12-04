@@ -236,3 +236,44 @@ describe('after a crash', () => {
     expect(r.list().map((i) => i.id)).toEqual(['d_old2', 'd_old1'])
   })
 })
+
+describe('Word documents', () => {
+  const docx = new Uint8Array([80, 75, 3, 4, 0, 255, 1, 2])
+
+  it('keeps the whole file as <id>.docx, lists it as a Word copy, and removes it on save', async () => {
+    const r = new Recovery(tmpRoot(), { delayMs: 20 })
+    r.dirty('w_1', { path: 'C:\\Docs\\Brief.docx', name: 'Brief.docx', text: '', bytes: docx, editedAt: Date.now() })
+    await sleep(100)
+    await r.flush()
+    expect([...new Uint8Array(readFileSync(join(r.dir, 'w_1.docx')))]).toEqual([...docx])
+    expect(existsSync(join(r.dir, 'w_1.md'))).toBe(false)
+    expect(parseSession(readFileSync(join(r.dir, 'session.json'), 'utf8'))[0]).toMatchObject({ id: 'w_1', name: 'Brief.docx', bytes: 8, kind: 'word' })
+    await r.clean('w_1')
+    expect(readdirSync(r.dir)).toEqual([])
+  })
+
+  it('offers a Word copy after a crash and hands its bytes to the new document', async () => {
+    const root = tmpRoot()
+    const dir = join(root, 'recovery')
+    mkdirSync(dir, { recursive: true })
+    writeFileSync(join(dir, 'w_old.docx'), docx)
+    writeFileSync(join(dir, 'session.json'), sessionText([{ id: 'w_old', path: 'C:\\Docs\\Brief.docx', name: 'Brief.docx', at: '2026-12-04T10:00:00.000Z', bytes: 8, kind: 'word' }]))
+    const r = new Recovery(root)
+    await r.load()
+    expect(r.list()).toEqual([expect.objectContaining({ id: 'w_old', kind: 'word' })])
+    const taken = await r.take('w_old', 'w_new')
+    expect(taken).toMatchObject({ kind: 'word', path: 'C:\\Docs\\Brief.docx', name: 'Brief.docx' })
+    expect([...taken.bytes!]).toEqual([...docx])
+    await r.flush()
+    expect(existsSync(join(dir, 'w_old.docx'))).toBe(false)
+    expect([...new Uint8Array(readFileSync(join(dir, 'w_new.docx')))]).toEqual([...docx])
+    expect(parseSession(readFileSync(join(dir, 'session.json'), 'utf8'))).toEqual([expect.objectContaining({ id: 'w_new', kind: 'word' })])
+    await r.discard('w_new')
+    expect(readdirSync(dir)).toEqual([])
+  })
+
+  it('reads a list without kinds as TG copies (files from older versions)', () => {
+    expect(parseSession(sessionText([item('a')]))[0].kind).toBeUndefined()
+    expect(parseSession(JSON.stringify({ documents: [item('a', { kind: 'spreadsheet' })] }))[0].kind).toBeUndefined()
+  })
+})

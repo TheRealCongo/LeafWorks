@@ -8,6 +8,7 @@ import { create } from 'zustand'
 import { findState, replaceAll, replaceCurrent, setFind, stepFind, type FindOptions, type FindScope } from '../../editor/find'
 import { notify } from '../../store/notices'
 import { session } from '../../store/documents'
+import { wordSession } from '../../store/words'
 
 /** Whether the find bar is open, and with replace. Ctrl+F and Ctrl+H open it. */
 export const useFindBar = create<{ open: boolean; replace: boolean; focusTick: number }>(() => ({ open: false, replace: false, focusTick: 0 }))
@@ -38,7 +39,9 @@ export function FindBar({ id }: { id: string }): JSX.Element | null {
   const input = useRef<HTMLInputElement>(null)
   // The range picked with the Selection scope, passed to the search once.
   const picked = useRef<FindOptions['range'] | undefined>(undefined)
-  const s = session(id)
+  // A TG document, or a Word document (whose blocks aren't TG's, so it searches the whole document or the selection).
+  const s = session(id) ?? wordSession(id)
+  const scopes = wordSession(id) ? SCOPES.filter((o) => o.id === 'doc' || o.id === 'selection') : SCOPES
 
   useEffect(() => {
     if (open) {
@@ -121,7 +124,7 @@ export function FindBar({ id }: { id: string }): JSX.Element | null {
       <label className="find-scope">
         <span className="cap">In</span>
         <select className="field" value={opts.scope} data-find-scope aria-label="Look in" onChange={(e) => scopeTo(e.target.value as FindScope)}>
-          {SCOPES.map((o) => (
+          {scopes.map((o) => (
             <option key={o.id} value={o.id}>
               {o.label}
             </option>

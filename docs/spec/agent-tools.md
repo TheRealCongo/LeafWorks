@@ -57,8 +57,10 @@ export interface ToolDef {
   the first two.
 - **Instructions.** The `instructions` string returned at `initialize`:
 
-> LeafWorks edits TG Markdown documents (numbered-paragraph publications) and PDFs on this PC. Start with
-> get_context. Name places with anchors: {label:"3-12"}, {heading:"Section II - Setup"}, {quote:"exact text"} or
+> LeafWorks edits TG Markdown documents (numbered-paragraph publications), Word documents (.docx) and PDFs on this PC.
+> Start with get_context. The document tools take a .md or a .docx (doc: a path or an id). A Word document reads and
+> writes as Markdown: headings, lists, quotes, tables and bold/italic; in Suggest mode your edits to it become Word
+> tracked changes. Name places with anchors: {label:"3-12"}, {heading:"Section II - Setup"}, {quote:"exact text"} or
 > {id}. Never type paragraph numbers yourself: start a new numbered paragraph with "0-0." and LeafWorks numbers it and
 > fixes every reference. Write tools may come back as suggestions; that is the user's choice (the Agents switch), not
 > an error. PDF tools never change the input file: give out_path, or LeafWorks picks one beside the input. Call
@@ -93,17 +95,19 @@ Three write tools don't follow the `write` row:
 ## Common argument shapes
 
 ```jsonc
-// doc: a path (absolute, or relative to the focused document's folder) or a document id from get_context.
-// Omit doc to use the focused document.
+// doc: a .md or .docx path (absolute, or relative to the focused document's folder) or a document id from
+// get_context. Omit doc to use the focused document (a PDF in front is for the pdf_ tools).
 "doc": "C:/repos/ClipWorks/docs/user-guide/ClipWorks User Guide.md"
 
 // anchor: one of
 {"label": "3-12"} | {"label": "Table 2-1"} | {"label": "Chapter 4"} | {"label": "Section 2-III"}
 {"heading": "Section II - First Start and the System Check"}
 {"quote": "exact text from the document", "occurrence": 2}
-{"id": "b_8f2k1"}
+{"id": "b_8f2k1"}      // a Word document's ids are positions: {"id": "w3"} is its third block
 "start" | "end"
 ```
+
+A label anchor names a place in a TG document only.
 
 When the document isn't open in a window, LeafWorks opens it headless: parse, apply, serialize and write
 atomically, with a history snapshot first. The tool result says `"opened": "headless"`.
@@ -112,13 +116,13 @@ atomically, with a history snapshot first. The tool result says `"opened": "head
 
 | Tool | Arguments | Returns |
 |---|---|---|
-| `get_context` | | The open documents and PDFs (id, path, title, style, dirty), the focused one and its selection (anchor and text), the Agents mode, the styles and templates, the writing-kit types (`kitTemplates`: template id such as `example/tg`, label, group, the parts as `{id, kind, question, optional?}` and the example names; no help text), the command-line path. **Call first.** |
+| `get_context` | | The open TG documents, Word documents and PDFs (id, `kind`: `tg`, `word` or `pdf`, path, name, style for TG, dirty), the one in front the focused one and its selection (anchor and text), the Agents mode, the styles and templates, the writing-kit types (`kitTemplates`: template id such as `example/tg`, label, group, the parts as `{id, kind, question, optional?}` and the example names; no help text), the command-line path. **Call first.** |
 | `list_documents` | `recent?: boolean` | Open documents, plus recent ones when `recent` is true |
-| `open_document` | `path` | Opens a `.md`, `.pdf` or `.leafworks` (or an old `.press`) in a window. Returns its id. |
+| `open_document` | `path` | Opens a `.md`, `.docx` or `.pdf` in LeafWorks. Returns its id. A package (`.leafworks`) is the user's to open: it unpacks into a folder they pick. |
 | `get_outline` | `doc?` | A tree: front parts and parts → sections → labeled paragraphs (label, lead-in title, word count), tables and figures (number, caption), and preflight counts per part |
 | `read_document` | `doc?`, `from?: anchor`, `to?: anchor`, `with_ids?: boolean` | TG Markdown of the range (the whole document by default). With `with_ids`, each block is preceded by `<!-- id: b_... -->`; these are for reading only and are never written to the file. |
 | `find` | `doc?`, `query`, `regex?: boolean`, `limit?: number` | Matches: `{id, label, snippet}` |
-| `preflight` | `doc?` | `{errors, warnings, issues: [{code, severity, message, at: {id, label}, fix?}]}` |
+| `preflight` | `doc?` | `{errors, warnings, issues: [{code, severity, message, at: {id, label}, fix?}]}`. TG documents only. |
 | `render_page` | `doc?`, `page: number`, `scale?: number` | A PNG image of that page of the paged result, plus `{pages: total}` |
 | `get_comments` | `doc?`, `open_only?: boolean` | Threads and suggestions, with their anchors resolved to labels |
 
@@ -126,7 +130,7 @@ atomically, with a history snapshot first. The tool result says `"opened": "head
 
 | Tool | Arguments | Does |
 |---|---|---|
-| `create_document` | `path`, `template` (`blank`, `guide`, `opord`, `minutes`, `memo`, `sop`, `mod-readme`, or a kit type `<kit>/<type>`), `title`, `meta?`, `answers?`, `example?` | A new `.md` from a template or a writing-kit type. Refuses to overwrite. Returns `{ok, path, unanswered}`. |
+| `create_document` | `path`, `template` (`blank`, `guide`, `opord`, `minutes`, `memo`, `sop`, `mod-readme`, or a kit type `<kit>/<type>`), `title`, `meta?`, `answers?`, `example?`, `markdown?` | A new `.md` from a template or a writing-kit type, or a new `.docx` (template `blank`, the title as its Title paragraph, `markdown` the body). Refuses to overwrite. Returns `{ok, path, unanswered}` (`{ok, path, blocks}` for a `.docx`). |
 | `insert_markdown` | `doc?`, `at: anchor`, `where: "before"\|"after"`, `markdown` | Inserts TG blocks; renumbers. Returns the new ids and labels, and the label map. |
 | `replace_blocks` | `doc?`, `from: anchor`, `to?: anchor`, `markdown` | Replaces a block or range |
 | `replace_text` | `doc?`, `find`, `replace`, `within?: anchor`, `all?: boolean` | Exact-text replace. An error if there is no match, or more than one without `all`. |
@@ -137,7 +141,8 @@ atomically, with a history snapshot first. The tool result says `"opened": "head
 | `insert_table` | `doc?`, `at`, `where`, `rows: string[][]`, `widths?`, `caption?` | |
 | `renumber` | `doc?` | Labels, numerals, captions and references. Returns the map. |
 | `save` | `doc?` | |
-| `export_pdf` | `doc?`, `out_path?`, `style?`, `page?` | Writes the PDF. Returns `{path, pages, preflight}`. Follows the `pdf-write` row, because it doesn't change the document. |
+| `export_pdf` | `doc?`, `out_path?`, `style?`, `page?`, `pdfa?` | Writes the PDF of a TG or Word document (`pdfa`: PDF/A-2u). Returns `{path, pages, preflight}`. Follows the `pdf-write` row, because it doesn't change the document. |
+| `decide_changes` | `doc?`, `accept` | Word documents: accepts (`true`) or rejects every tracked change. Edit mode only; in Suggest mode it is refused, since the user decides. |
 
 Every write tool returns `{ ok, changed: [ids], added: [ids], removed: [ids], renumbered: {"1-23": "1-24", ...},
 preflight: {errors, warnings} }`, so the agent sees the effect without reading the document again.
@@ -147,8 +152,8 @@ preflight: {errors, warnings} }`, so the agent sees the effect without reading t
   a note and no suggestion, because numbers follow from the structure.
 - `save` on a document that was never saved is an error that says to ask the user to save it. On a document that is
   not open it does nothing and says so, because those changes are written as they are made.
-- `open_document` opens `.md` files in a window. `.pdf` and packages are refused with a sentence until the PDF page and
-  packages exist.
+- `open_document` opens `.md` and `.docx` files on the Write page and `.pdf` files on the PDF page. A package is refused
+  with a sentence: it unpacks into a folder the user picks.
 - `export_pdf` and `render_page` of an open document use what the window shows, so unsaved changes are in the PDF.
   `render_page` and `pdf_render_page` return the PNG as an `image` content item and the page count as a `text` item
   (`{"pages": 46}`); the long side is at most 1600 px.
@@ -173,6 +178,32 @@ preflight: {errors, warnings} }`, so the agent sees the effect without reading t
   - `answers` and `example` with a built-in template are an error. The result is `{ok, path, unanswered}`, where
     `unanswered` is the number of required parts left as placeholders (0 for a built-in template or an example). The
     call follows the same rules as before: it never overwrites a file and follows the `pdf-write` row.
+
+## Word documents
+
+The document tools take a `.docx` the way they take a `.md`, through `doc` (a path or an id). The Word engine needs the
+window, so the window runs them (`src/renderer/word/agentTools.ts`): an open document in its tab, where an edit is
+undoable and unsaved like any edit; a file that isn't open without a tab, written back at once (`"opened": "headless"`).
+Before an agent's first change in a run, the document's bytes are kept in History as `before-agent`.
+
+- **Markdown.** `read_document` shows the body as Markdown and `insert_markdown` and `replace_blocks` take it:
+  `#` to `######` headings (the document's Heading styles, the nearest level it has), `-` and `1.` lists (two spaces a
+  level), `>` quotes (its Quote style), pipe tables, `<!-- style: Name -->` on the line before a paragraph in another
+  paragraph style, `<!-- page break -->`, `**bold**`, `*italic*`, `~~strike~~`, `<u>`, `<sup>`, `<sub>`,
+  `[links](https://...)` and `<br>`. Tracked changes read as `{++inserted++}` and `{--deleted--}`. Pictures, footnotes,
+  fields and content kept as read show as HTML comments and can't be written back, so a block with one is refused by
+  `replace_blocks`; `replace_text` edits the words in place and keeps everything else.
+- **Places.** Block ids are positions (`w1` is the first block) and hold until the document changes; heading and quote
+  anchors work as in a TG document; a label anchor is an error.
+- **Suggest mode.** Edits become Word tracked changes by the agent (its name as the author), which the user accepts or
+  rejects in the Word bar, as in Word. Inserted paragraphs carry a tracked paragraph mark, so Reject removes them with
+  their words. Adding a table or a picture can't be tracked and is refused in Suggest mode with a sentence. `suggest_edit`
+  is a tracked change in either mode, and its `note` becomes a comment on it.
+- **Comments.** `add_comment`, `reply` and `resolve_thread` write Word comments by the agent; `get_comments` lists the
+  threads (with the words each is on) and the tracked changes.
+- **Not for Word.** `preflight`, `renumber` and `set_meta` are TG tools and say so.
+- **Undo.** Each change is one undo step in an open Word document (a run is not merged into one, as it is in a TG
+  document); the `before-agent` copy in History covers the run.
 
 ## Review tools (group `review`)
 
@@ -199,9 +230,12 @@ input, adding a number when that name is taken.
 | `pdf_split` | pdf-write | `path`, `ranges: ["1-3","4-9"]`, `out_dir?` | One file per range |
 | `pdf_pages` | pdf-write | `path`, `ops: [{op:"rotate",pages,degrees} \| {op:"delete",pages} \| {op:"move",pages,before} \| {op:"insert_blank",before,size?} \| {op:"insert_from",before,path,pages?}]`, `out_path?` | Ops apply in order; page numbers refer to the document as it is at that op |
 | `pdf_fill_form` | pdf-write | `path`, `values: {field: value}`, `flatten?: boolean`, `out_path?` | Unknown field names are an error that lists the real ones |
-| `pdf_annotate` | pdf-write | `path`, `items: [{kind:"highlight"\|"note"\|"free_text", page?, quote?, rect?, text?, color?}]`, `out_path?` | Standard PDF annotations, authored as the agent, that any reader shows |
+| `pdf_annotate` | pdf-write | `path`, `items: [{kind:"highlight"\|"underline"\|"strike"\|"note"\|"free_text"\|"stamp"\|"shape", page?, quote?, rect?, text?, label?, shape?, from?, to?, width?, color?}]`, `out_path?` | Standard PDF annotations, authored as the agent, that any reader shows. A stamp takes `label`; a shape is `square`, `circle` or `cloud` (with `rect`) or `line` or `arrow` (from `from` to `to`, `[x, y]` points). |
 | `pdf_mark_redactions` | pdf-write | `path`, `items: [{page?, quote?, rect?, reason}]`, `out_path?` | Marks only (Redact annotations). **A person applies them** in the PDF page; agents cannot. |
 | `pdf_to_document` | pdf-write | `path`, `out_path` (`.md`) | A TG draft. Larger, bold or capitalized lines become parts, bands and subheads; lines starting with a label become numbered paragraphs; tables are left as paragraphs with a `<!-- check: table -->` comment. |
+| `pdf_to_word` | pdf-write | `path`, `out_path` (`.docx`) | A Word document: headings, lists, tabs for columns and the pictures cut from the pages (PDF Tools › Convert to a Word document). A scan with no text layer is an error. |
+| `pdf_export_comments` | pdf-write | `path`, `format?` (`xfdf`, `fdf` or `summary`), `out_path?` | The PDF's comments as an XFDF or FDF file (`out_path` required) that Acrobat and other readers import, or a summary PDF listing them page by page |
+| `pdf_import_comments` | pdf-write | `path`, `from` (`.xfdf` or `.fdf`), `out_path?` | A copy of the PDF with the file's comments added; ones it already has (by name) are skipped. Returns `{path, added, skipped}`. |
 
 An `out_path` that already exists is an error for an agent (it never overwrites); the command line may replace a file
 that is not its input. An `out_path` ends in `.pdf` (`.md` for `pdf_to_document`) and is never the input file.

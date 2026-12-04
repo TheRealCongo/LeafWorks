@@ -1,8 +1,9 @@
-import { PDFDocument } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFNumber, PDFRef } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { setOutline } from '@shared/pdf/finish'
 import { PdfError } from '@shared/pdf/errors'
-import { cropPages, fromImages, isImageFile, merge, replacePages } from '@shared/pdf/pageOps'
+import { cropPages, fromImages, isImageFile, merge, movePages, rangesBySize, replacePages, split } from '@shared/pdf/pageOps'
+import { loadPdf } from '@shared/pdf/load'
 import { readOutline } from '@shared/pdf/outline'
 import { pdfInfo } from '@shared/pdf/info'
 import { JPEG_1X1, makePdf, numbered, pageTexts, png, shape } from './helpers'
@@ -139,5 +140,68 @@ describe('cropPages', () => {
     expect(doc.getPage(0).getCropBox()).toEqual({ x: 0, y: 0, width: 612, height: 792 })
     await expect(cropPages(base, 1, { x: 2000, y: 2000, w: 10, h: 10 })).rejects.toBeInstanceOf(PdfError)
     await expect(cropPages(base, 1, { x: 0, y: 0, w: 0, h: 10 })).rejects.toBeInstanceOf(PdfError)
+  })
+})
+
+describe('moving pages in a nested page tree (what pages inherit stays theirs)', () => {
+  it('keeps each page its inherited size and rotation, and the order asked for', async () => {
+    // Four pages in two inner Pages nodes; size and rotation set on the inner nodes, not on the pages.
+    const doc = await PDFDocument.create()
+    for (let i = 0; i < 4; i++) doc.addPage([100 + i, 200])
+    const ctx = doc.context
+    const root = doc.catalog.Pages()
+    const rootRef = doc.catalog.get(PDFName.of('Pages')) as PDFRef
+    const pages = doc.getPages()
+    const inner = [0, 1].map((k) => {
+      const node = ctx.obj({ Type: 'Pages', Parent: rootRef, Kids: [pages[k * 2].ref, pages[k * 2 + 1].ref], Count: 2, MediaBox: [0, 0, 300 + k * 100, 400], Rotate: k ? 90 : 0 })
+      const ref = ctx.register(node)
+      for (const p of [pages[k * 2], pages[k * 2 + 1]]) {
+        p.node.delete(PDFName.of('MediaBox'))
+        p.node.set(PDFName.of('Parent'), ref)
+      }
+      return ref
+    })
+    root.set(PDFName.of('Kids'), ctx.obj(inner))
+    root.set(PDFName.of('Count'), PDFNumber.of(4))
+    const nested = await doc.save()
+    const before = await pdfInfo(nested, { skipText: true })
+    expect(before.pages.map((p) => [p.width, p.height, p.rotation])).toEqual([[300, 400, 0], [300, 400, 0], [400, 400, 90], [400, 400, 90]])
+    const out = await movePages(nested, '3-4', 1)
+    const after = await pdfInfo(out, { skipText: true })
+    expect(after.pages.map((p) => [p.width, p.height, p.rotation])).toEqual([[400, 400, 90], [400, 400, 90], [300, 400, 0], [300, 400, 0]])
+  })
+})
+
+describe('loading a damaged file', () => {
+  const withJunk = (bytes: Uint8Array, junk: string, point: (text: string) => number): Uint8Array => {
+    const text = Buffer.from(bytes).toString('latin1')
+    const at = point(text)
+    return new Uint8Array(Buffer.from(text.slice(0, at) + junk + text.slice(at), 'latin1'))
+  }
+
+  it('opens a file with junk nothing uses, and refuses one whose pages point at a broken or missing object', async () => {
+    const good = await numbered(2)
+    const junk = withJunk(good, ['99 0 obj', '<< /Type /Junk /Kids [ (unterminated', 'endobj', ''].join('\n'), (t) => t.lastIndexOf('xref'))
+    expect((await loadPdf(junk)).getPageCount()).toBe(2)
+    const doc = await PDFDocument.load(good)
+    doc.getPages()[0].node.set(PDFName.of('Contents'), PDFRef.of(4242))
+    const missing = await doc.save()
+    await expect(loadPdf(missing)).rejects.toMatchObject({ code: 'broken' })
+  })
+})
+
+describe('rangesBySize', () => {
+  it('fills each part with as many pages as fit, and gives a page larger than the limit a part of its own', async () => {
+    const bytes = await numbered(12)
+    const one = (await split(bytes, ['1']))[0].length
+    const limit = Math.floor(one * 3.2)
+    const ranges = await rangesBySize(bytes, limit)
+    const parts = await split(bytes, ranges)
+    expect(ranges.join(',')).toMatch(/^1-\d+/)
+    for (const p of parts) expect(p.length).toBeLessThanOrEqual(limit)
+    // Every page once, in order.
+    expect(ranges.flatMap((r) => { const [a, b] = r.split('-').map(Number); return Array.from({ length: (b ?? a) - a + 1 }, (_, i) => a + i) })).toEqual(Array.from({ length: 12 }, (_, i) => i + 1))
+    expect(await rangesBySize(bytes, 10)).toEqual(Array.from({ length: 12 }, (_, i) => String(i + 1)))
+    expect(await rangesBySize(bytes, 1e9)).toEqual(['1-12'])
   })
 })

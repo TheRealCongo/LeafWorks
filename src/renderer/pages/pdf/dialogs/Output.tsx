@@ -4,6 +4,7 @@ import { extractText } from '@shared/pdf/text'
 import { openWithPdfJs } from '@shared/pdf/pdfjs'
 import { exportImagesLine, textLine } from '@shared/pdf/cliLine'
 import { formatPageRanges, parsePageRanges } from '@shared/pdf/pageRanges'
+import { flattenForm } from '@shared/pdf/forms'
 import { Modal } from '../../../ui/dialogs'
 import { notify } from '../../../store/notices'
 import { Cancelled, runWithProgress } from '../../../store/progress'
@@ -110,6 +111,7 @@ export function PrintDialog({ d }: { d: PdfDoc }): JSX.Element {
   const [which, setWhich] = useState<Which>('all')
   const [list, setList] = useState(formatPageRanges(targetPages(d)))
   const [marks, setMarks] = useState(true)
+  const [sharp, setSharp] = useState(false)
   const run = async (): Promise<void> => {
     let pages: number[]
     try {
@@ -125,12 +127,14 @@ export function PrintDialog({ d }: { d: PdfDoc }): JSX.Element {
       const result = await runWithProgress(
         'Preparing to print',
         async (signal) => {
-          const doc = await openWithPdfJs(bytes, { password: d.password })
+          // Document only still prints what was typed into the form: the fields are drawn into a copy first.
+          const source = !marks && d.fields > 0 ? await flattenForm(bytes).catch(() => bytes) : bytes
+          const doc = await openWithPdfJs(source, { password: d.password })
           try {
             const out = []
             for (const n of pages) {
               if (signal.aborted) throw new Cancelled()
-              const r = await drawPage(doc, n - 1, { dpi: 200, annotations: marks })
+              const r = await drawPage(doc, n - 1, { dpi: sharp ? 400 : 200, annotations: marks })
               out.push({ png: r.png, width: r.widthPt, height: r.heightPt })
             }
             return window.press.pdf.print(out, d.name)
@@ -178,6 +182,12 @@ export function PrintDialog({ d }: { d: PdfDoc }): JSX.Element {
         <select className="field" value={marks ? 'marks' : 'doc'} onChange={(e) => setMarks(e.target.value === 'marks')}>
           <option value="marks">Notes and marks</option>
           <option value="doc">Document only</option>
+        </select>
+      </Row>
+      <Row label="Quality" hint={sharp ? 'Twice the detail: small text and thin lines print crisp. Takes longer and needs more memory for many pages.' : undefined}>
+        <select className="field" value={sharp ? 'sharp' : 'standard'} data-print-quality onChange={(e) => setSharp(e.target.value === 'sharp')}>
+          <option value="standard">Standard (200 dpi)</option>
+          <option value="sharp">Sharp (400 dpi)</option>
         </select>
       </Row>
       <p className="hint">Pages are printed as pictures, so the printed text can't be selected.</p>

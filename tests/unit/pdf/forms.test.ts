@@ -1,7 +1,8 @@
 import { PDFDocument } from 'pdf-lib'
 import { describe, expect, it } from 'vitest'
 import { PdfError } from '@shared/pdf/errors'
-import { fillForm, flattenForm, listFields, type FormFieldInfo } from '@shared/pdf/forms'
+import { addField, fillForm, flattenForm, freeFieldName, listFields, readFieldProps, readTabOrder, setFieldProps, setTabOrder, type FormFieldInfo } from '@shared/pdf/forms'
+import { withPdfJs } from '@shared/pdf/pdfjs'
 import { pdfInfo } from '@shared/pdf/info'
 import { pageTexts, pdfFixture } from './helpers'
 
@@ -170,5 +171,113 @@ describe('flatten', () => {
   it('leaves the file unflattened when flatten is not asked for', async () => {
     const out = await fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Jane' })
     expect((await listFields(out)).length).toBe(8)
+  })
+})
+
+describe('addField (prepare a form)', () => {
+  it('adds a text box, a check box and a list to a PDF without a form, and they fill like any field', async () => {
+    let bytes = pdfFixture('text.pdf')
+    expect(await listFields(bytes)).toEqual([])
+    bytes = await addField(bytes, { kind: 'text', name: 'Full name', page: 1, rect: { x: 72, y: 600, w: 200, h: 20 } })
+    bytes = await addField(bytes, { kind: 'checkbox', name: 'Agree', page: 1, rect: { x: 72, y: 560, w: 14, h: 14 } })
+    bytes = await addField(bytes, { kind: 'dropdown', name: 'Unit', page: 1, rect: { x: 72, y: 520, w: 120, h: 20 }, options: ['Alpha', ' Bravo ', 'Alpha', ''] })
+    const fields = await listFields(bytes)
+    expect(fields.map((f) => [f.name, f.type])).toEqual([['Full name', 'text'], ['Agree', 'checkbox'], ['Unit', 'dropdown']])
+    expect(byName(fields, 'Unit').options).toEqual(['Alpha', 'Bravo'])
+    const filled = await fillForm(bytes, { 'Full name': 'Ana Ruiz', Agree: true, Unit: 'Bravo' })
+    expect((await listFields(filled)).map((f) => f.value)).toEqual(['Ana Ruiz', true, 'Bravo'])
+    // Where it was put: the widget's box on page 1 (pdf-lib widens it by half the 1 pt border on each side).
+    const doc = await PDFDocument.load(bytes)
+    const rect = doc.getForm().getTextField('Full name').acroField.getWidgets()[0].getRectangle()
+    expect([rect.x, rect.y, rect.width, rect.height]).toEqual([71.5, 599.5, 201, 21])
+  })
+
+  it('refuses a name that is taken, empty or dotted, a missing page, and a list with no choices; nothing is written', async () => {
+    const bytes = await addField(pdfFixture('text.pdf'), { kind: 'text', name: 'Name', page: 1, rect: { x: 10, y: 10, w: 50, h: 20 } })
+    const rect = { x: 10, y: 40, w: 50, h: 20 }
+    expect((await fails(addField(bytes, { kind: 'text', name: 'Name', page: 1, rect }))).message).toContain('already a field called "Name"')
+    expect((await fails(addField(bytes, { kind: 'text', name: '  ', page: 1, rect }))).message).toContain('needs a name')
+    expect((await fails(addField(bytes, { kind: 'text', name: 'A.B', page: 1, rect }))).message).toContain("can't have a dot")
+    expect((await fails(addField(bytes, { kind: 'checkbox', name: 'C', page: 9, rect }))).message).toContain("Page 9 isn't in this PDF")
+    expect((await fails(addField(bytes, { kind: 'dropdown', name: 'L', page: 1, rect, options: [' ', ''] }))).message).toContain('at least one choice')
+  })
+
+  it('names new fields so they never meet one the PDF has', () => {
+    expect(freeFieldName([{ name: 'Text 1' }, { name: 'Text 2' }], 'text')).toBe('Text 3')
+    expect(freeFieldName([], 'checkbox')).toBe('Check box 1')
+    expect(freeFieldName([{ name: 'List 1' }], 'dropdown')).toBe('List 2')
+  })
+})
+
+describe('field properties', () => {
+  it('reads and changes the name, tooltip, required, read-only, lines, length and font size; readers see them', async () => {
+    let bytes = await addField(pdfFixture('text.pdf'), { kind: 'text', name: 'Text 1', page: 1, rect: { x: 72, y: 600, w: 200, h: 20 } })
+    expect(await readFieldProps(bytes, 'Text 1')).toMatchObject({ name: 'Text 1', type: 'text', tooltip: '', required: false, readOnly: false, multiline: false, maxLength: null, fontSize: 0 })
+    bytes = await setFieldProps(bytes, 'Text 1', { name: 'Call sign', tooltip: 'Your call sign, as on the roster', required: true, multiline: true, maxLength: 12, fontSize: 14 })
+    expect(await readFieldProps(bytes, 'Call sign')).toMatchObject({ name: 'Call sign', tooltip: 'Your call sign, as on the roster', required: true, multiline: true, maxLength: 12, fontSize: 14 })
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const [a] = (await withPdfJs(bytes, {}, async (doc) => (await doc.getPage(1)).getAnnotations())) as any[]
+    expect(a).toMatchObject({ fieldName: 'Call sign', alternativeText: 'Your call sign, as on the roster', required: true, multiLine: true, maxLen: 12 })
+    bytes = await setFieldProps(bytes, 'Call sign', { readOnly: true, maxLength: null })
+    expect(await readFieldProps(bytes, 'Call sign')).toMatchObject({ readOnly: true, maxLength: null })
+  })
+
+  it('changes a list\'s choices and keeps the chosen one when it is still there', async () => {
+    let bytes = await addField(pdfFixture('text.pdf'), { kind: 'dropdown', name: 'Unit', page: 1, rect: { x: 72, y: 600, w: 200, h: 20 }, options: ['Alpha', 'Bravo'] })
+    bytes = await fillForm(bytes, { Unit: 'Bravo' })
+    bytes = await setFieldProps(bytes, 'Unit', { options: ['Bravo', 'Charlie', ' ', 'Charlie'] })
+    expect((await listFields(bytes))[0]).toMatchObject({ value: 'Bravo', options: ['Bravo', 'Charlie'] })
+    bytes = await setFieldProps(bytes, 'Unit', { options: ['Delta'] })
+    expect((await listFields(bytes))[0]).toMatchObject({ value: null, options: ['Delta'] })
+  })
+
+  it('says what it refuses', async () => {
+    let bytes = await addField(pdfFixture('text.pdf'), { kind: 'text', name: 'A', page: 1, rect: { x: 72, y: 600, w: 200, h: 20 } })
+    bytes = await addField(bytes, { kind: 'text', name: 'B', page: 1, rect: { x: 72, y: 500, w: 200, h: 20 } })
+    bytes = await fillForm(bytes, { A: 'long value' })
+    expect((await fails(setFieldProps(bytes, 'A', { name: 'B' }))).message).toContain('already a field called "B"')
+    expect((await fails(setFieldProps(bytes, 'A', { name: 'x.y' }))).message).toContain('dot')
+    expect((await fails(setFieldProps(bytes, 'A', { maxLength: 3 }))).message).toContain('more than 3 characters')
+    expect((await fails(setFieldProps(bytes, 'Nope', { required: true }))).message).toContain('no field called "Nope"')
+  })
+})
+
+describe('tab order', () => {
+  // Four boxes in a 2 by 2 grid, added out of order: bottom right, top left, bottom left, top right.
+  const grid = async (): Promise<Uint8Array> => {
+    let b = await pdfFixture('text.pdf')
+    for (const [name, x, y] of [['BR', 300, 500], ['TL', 72, 600], ['BL', 72, 502], ['TR', 300, 598]] as const) b = await addField(b, { kind: 'text', name, page: 1, rect: { x, y, w: 150, h: 20 } })
+    return b
+  }
+
+  it('lists a page\'s fields as added, and orders them by rows, by columns or by hand', async () => {
+    const bytes = await grid()
+    expect(await readTabOrder(bytes)).toEqual([{ page: 1, order: 'listed', fields: ['BR', 'TL', 'BL', 'TR'] }])
+    const rows = await setTabOrder(bytes, 1, { order: 'row' })
+    expect(await readTabOrder(rows)).toEqual([{ page: 1, order: 'row', fields: ['TL', 'TR', 'BL', 'BR'] }])
+    const cols = await setTabOrder(bytes, 1, { order: 'column' })
+    expect(await readTabOrder(cols)).toEqual([{ page: 1, order: 'column', fields: ['TL', 'BL', 'TR', 'BR'] }])
+    const hand = await setTabOrder(rows, 1, { fields: ['BL', 'TL', 'BR', 'TR'] })
+    expect(await readTabOrder(hand)).toEqual([{ page: 1, order: 'listed', fields: ['BL', 'TL', 'BR', 'TR'] }])
+    // pdf.js reads the fields in that order too.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const seen = (await withPdfJs(hand, {}, async (doc) => (await doc.getPage(1)).getAnnotations())) as any[]
+    expect(seen.map((a) => a.fieldName)).toEqual(['BL', 'TL', 'BR', 'TR'])
+  })
+
+  it('refuses a page without fields', async () => {
+    expect((await fails(setTabOrder(await grid(), 2, { order: 'row' }))).message).toContain('no form fields')
+  })
+})
+
+describe('a field inside a group', () => {
+  it('renames only the last part and keeps it in its group', async () => {
+    const doc = await PDFDocument.load(pdfFixture('text.pdf'))
+    doc.getForm().createTextField('Address.Street').addToPage(doc.getPage(0), { x: 72, y: 600, width: 200, height: 20 })
+    doc.getForm().createTextField('Address.Town').addToPage(doc.getPage(0), { x: 72, y: 560, width: 200, height: 20 })
+    const bytes = await doc.save()
+    const out = await setFieldProps(bytes, 'Address.Street', { name: 'Road' })
+    expect((await listFields(out)).map((f) => f.name)).toEqual(['Address.Road', 'Address.Town'])
+    expect((await fails(setFieldProps(bytes, 'Address.Street', { name: 'Town' }))).message).toContain('already a field called "Address.Town"')
   })
 })

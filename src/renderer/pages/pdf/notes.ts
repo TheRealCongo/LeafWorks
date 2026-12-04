@@ -35,13 +35,21 @@ export const KIND_LABEL: Record<string, string> = {
   text: 'Free text',
   ink: 'Ink',
   stamp: 'Stamp',
+  square: 'Rectangle',
+  circle: 'Oval',
+  cloud: 'Cloud',
+  line: 'Line',
+  arrow: 'Arrow',
   Text: 'Note',
   Highlight: 'Highlight',
   Underline: 'Underline',
   StrikeOut: 'Strike-through',
   FreeText: 'Free text',
   Ink: 'Ink',
-  Stamp: 'Stamp'
+  Stamp: 'Stamp',
+  Square: 'Rectangle',
+  Circle: 'Oval',
+  Line: 'Line'
 }
 
 function pdfDate(s: unknown): string {
@@ -53,13 +61,13 @@ export function pendingNotes(pending: Mark[]): Note[] {
   return pending.flatMap((m): Note[] => {
     if (m.kind === 'redact' || m.kind === 'signature' || m.kind === 'burn') return []
     const text = m.kind === 'note' || m.kind === 'text' ? m.text : isHighlight(m) ? (m.text ?? '') : m.kind === 'stamp' ? (m.label ?? 'Picture') : ''
-    return [{ key: m.id, markId: m.id, page: m.page, author: m.author, kind: m.kind, text, date: m.made }]
+    return [{ key: m.id, markId: m.id, page: m.page, author: m.author, kind: m.kind === 'shape' ? m.shape : m.kind, text, date: m.made }]
   })
 }
 
 /** The notes already in the file, read with pdf.js a few pages at a time. */
 export async function fileNotes(bridge: Bridge, isLive: () => boolean, push: (n: Note[]) => void): Promise<void> {
-  const kinds = new Set(['Text', 'Highlight', 'Underline', 'StrikeOut', 'FreeText', 'Ink', 'Stamp'])
+  const kinds = new Set(['Text', 'Highlight', 'Underline', 'StrikeOut', 'FreeText', 'Ink', 'Stamp', 'Square', 'Circle', 'Line'])
   for (let n = 1; n <= bridge.doc.numPages && isLive(); n++) {
     const page = await bridge.doc.getPage(n)
     const annots = (await page.getAnnotations()) as {

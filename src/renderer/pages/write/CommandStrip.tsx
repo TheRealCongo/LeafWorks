@@ -1,15 +1,14 @@
 /**
  * The command strip: one row of buttons in the Editor pane head that follows the block at the caret, as the Inspector
- * does. Paragraph: new paragraph after, Turn into, Insert reference. Table: rows and columns. Figure: replace image,
- * width. Part: header words. Bullet: level up and down. Each button is a registered command (see blockCommands.ts),
- * so it is also in the palette, and the right-click menu lists the same ones. Escape returns the focus to the text.
+ * does. Paragraph: new paragraph after, Insert reference. Table: rows and columns. Figure: replace image, width. Part:
+ * header words. Turn into and the bullet levels are in the formatting bar above the text (FormatBar.tsx), so the strip
+ * leaves them out. Each button is a registered command (see blockCommands.ts), so it is also in the palette, and the
+ * right-click menu lists the same ones. Escape returns the focus to the text.
  */
-import { useEffect, useRef, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { useEffect, useState } from 'react'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { SpellingHit } from '@shared/api'
-import { TEXT_BLOCK_TYPES } from '@shared/ops/docOps'
 import { session, useDocs } from '../../store/documents'
 import {
   BLOCK_COMMANDS, GLOBAL_COMMANDS, KIND_NAME, TURN_INTO, blockedReason, findBlockCommand, installBlockCommands, readCaret, runBlockCommand, useBlockUi,
@@ -22,7 +21,7 @@ installBlockCommands()
 const sameCaret = (a: Caret | null, b: Caret | null): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 /** The block under the focused document's caret, kept current as the writer types and moves. */
-function useCaret(id: string | null): Caret | null {
+export function useCaret(id: string | null): Caret | null {
   const [caret, setCaret] = useState<Caret | null>(null)
   useEffect(() => {
     const s = session(id)
@@ -51,25 +50,18 @@ export function focusText(): void {
   session(useDocs.getState().focused)?.editor.view.focus()
 }
 
-const TURN_ITEMS = (caret: Caret | null): MenuItem[] =>
-  TEXT_BLOCK_TYPES.map((to, k) => {
-    const c = TURN_INTO[k]
-    const label = KIND_NAME[to]
-    return { id: c.id, label, title: c.label, checked: caret?.type === to, blocked: caret?.type === to ? 'It is one already.' : null, run: () => void runBlockCommand(c) }
-  })
+/** Commands the formatting bar above the text shows, so the strip doesn't show them twice. */
+const IN_FORMAT_BAR = new Set(['write.turnInto', 'write.bullet.levelUp', 'write.bullet.levelDown'])
 
 export function CommandStrip(): JSX.Element | null {
   const focused = useDocs((s) => s.focused)
   // The strip redraws when the document is saved (Replace image needs a path).
   useDocs((s) => s.docs.find((d) => d.id === s.focused)?.path)
   const caret = useCaret(focused)
-  const turnOpen = useBlockUi((s) => s.turnInto)
-  const trigger = useRef<HTMLButtonElement>(null)
   const s = session(focused)
   if (!s || !caret) return null
-  const list = BLOCK_COMMANDS.filter((c) => c.appliesTo(caret))
+  const list = BLOCK_COMMANDS.filter((c) => !IN_FORMAT_BAR.has(c.id) && c.appliesTo(caret))
   if (!list.length) return null
-  const rect = trigger.current?.getBoundingClientRect()
 
   return (
     <div
@@ -87,46 +79,22 @@ export function CommandStrip(): JSX.Element | null {
       <span className="cap">{KIND_NAME[caret.type]}</span>
       {list.map((c) => {
         const why = blockedReason(c, caret, s)
-        const common = {
-          type: 'button' as const,
-          'data-command': c.id,
-          'aria-label': c.label,
-          title: why ? `${titleOf(c)}. ${why}` : titleOf(c),
-          'aria-disabled': why ? true : undefined,
-          className: [c.short ? 'btn sm' : 'iconbtn', why ? 'blocked' : ''].filter(Boolean).join(' '),
-          // Clicking a button must not take the focus (and the caret) out of the text.
-          onMouseDown: (e: React.MouseEvent) => e.preventDefault()
-        }
-        if (c.id === 'write.turnInto') {
-          return (
-            <span key={c.id} className="turn">
-              <button
-                {...common}
-                ref={trigger}
-                aria-haspopup="menu"
-                aria-expanded={turnOpen}
-                onClick={() => useBlockUi.setState({ turnInto: !turnOpen, context: null })}
-              >
-                <c.icon />
-                <span className="lbl">{c.short}</span>
-                <ChevronDown />
-              </button>
-              {turnOpen && rect && (
-                <PopMenu
-                  at={{ x: rect.left, y: rect.bottom + 2 }}
-                  label="Turn into"
-                  items={TURN_ITEMS(caret)}
-                  onClose={(refocus) => {
-                    useBlockUi.setState({ turnInto: false })
-                    if (refocus) focusText()
-                  }}
-                />
-              )}
-            </span>
-          )
-        }
         return (
-          <button key={c.id} {...common} onClick={() => void runBlockCommand(c)}>
+          <button
+            key={c.id}
+            type="button"
+            data-command={c.id}
+            aria-label={c.label}
+            title={why ? `${titleOf(c)}. ${why}` : titleOf(c)}
+            aria-disabled={why ? true : undefined}
+            // The shared tooltip says why it can't run, and the shortcut only the editor knows.
+            data-why={why ?? undefined}
+            data-keys={c.hint}
+            className={[c.short ? 'btn sm' : 'iconbtn', why ? 'blocked' : ''].filter(Boolean).join(' ')}
+            // Clicking a button must not take the focus (and the caret) out of the text.
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => void runBlockCommand(c)}
+          >
             <c.icon />
             {c.short && <span className="lbl">{c.short}</span>}
           </button>

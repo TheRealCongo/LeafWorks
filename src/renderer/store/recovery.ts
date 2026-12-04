@@ -12,6 +12,7 @@ import { parseTg } from '@shared/tg/parse'
 import { currentText, info, newDocument, openDocument, replaceContent, session, useDocs } from './documents'
 import { notify } from './notices'
 import { setPage } from './pages'
+import { openRecoveredWord, useWords, wordBytes, wordInfo, wordSession } from './words'
 
 /** Quiet time after an edit before the text is sent, and the longest a stretch of typing goes unsent. */
 export const SEND_AFTER_MS = 1000
@@ -33,6 +34,20 @@ function send(id: string): void {
   if (t.quiet) clearTimeout(t.quiet)
   if (t.cap) clearTimeout(t.cap)
   t.quiet = t.cap = null
+  const w = wordSession(id)
+  if (w) {
+    // A Word document's copy is the whole file, as Save would write it.
+    const d = wordInfo(id)
+    if (!d?.dirty) return
+    let bytes: Uint8Array
+    try {
+      bytes = wordBytes(w)
+    } catch {
+      return
+    }
+    void window.press.recovery.dirty(id, { path: d.path, name: d.name, text: '', bytes, editedAt: t.editedAt }).catch(() => {})
+    return
+  }
   const d = info(id)
   const text = d?.dirty ? currentText(id) : null
   if (!d || text === null) return
@@ -49,7 +64,7 @@ function schedule(id: string): void {
 }
 
 function follow(id: string): void {
-  const s = session(id)
+  const s = session(id) ?? wordSession(id)
   if (!s || tracks.has(id)) return
   const onUpdate = (): void => schedule(id)
   s.editor.on('update', onUpdate)
@@ -66,10 +81,13 @@ function forget(id: string): void {
   void window.press.recovery.clean(id).catch(() => {})
 }
 
-/** Reports every open document's unsaved text to main, and tells it when one is saved or closed. Call once. */
+/**
+ * Reports every open document's unsaved text (a Word document's whole file) to main, and tells it when one is saved or
+ * closed. Call once.
+ */
 export function installRecovery(): void {
   const sync = (): void => {
-    const docs = useDocs.getState().docs
+    const docs: { id: string; dirty: boolean }[] = [...useDocs.getState().docs, ...useWords.getState().docs]
     for (const d of docs) {
       follow(d.id)
       const t = tracks.get(d.id)
@@ -87,6 +105,7 @@ export function installRecovery(): void {
     for (const id of [...tracks.keys()]) if (!docs.some((d) => d.id === id)) forget(id)
   }
   useDocs.subscribe(sync)
+  useWords.subscribe(sync)
   sync()
 }
 
@@ -108,6 +127,13 @@ export async function refreshRecovery(): Promise<RecoveryItem[]> {
 
 /** Opens a left-over copy in a tab marked as changed: the file first when it still exists, then the copy's text over it. */
 export async function openRecovered(item: RecoveryItem): Promise<void> {
+  if (item.kind === 'word') {
+    const ok = await openRecoveredWord(item)
+    setPage('write')
+    await refreshRecovery()
+    if (ok) notify('ok', `${item.name} is back with the changes LeafWorks kept. It is marked as changed; save it when you are ready.`)
+    return
+  }
   let id: string | null
   let path = item.path
   if (path && (await window.press.files.exists(path))) {

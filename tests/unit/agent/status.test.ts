@@ -38,12 +38,15 @@ describe("Settings › Agents has three states, from BaseWorks' file", () => {
   it('ConnectorPath and SuitePath: a Connect in BaseWorks button', () => {
     const s = agentStatus({ port: 47841, mode: 'suggest', suite: { ConnectorPath: 'c', SuitePath: 's' }, exe: 'LeafWorks.exe', agentFile: 'agent.json' })
     expect(connectorState({ ConnectorPath: 'c', SuitePath: 's' })).toBe('connect')
-    expect(s).toMatchObject({ connector: 'connect', suitePath: 's', setup: null, mode: 'suggest', server: { listening: true, port: 47841, agentFile: 'agent.json' } })
+    expect(s).toMatchObject({ connector: 'connect', suitePath: 's', mode: 'suggest', server: { listening: true, port: 47841, agentFile: 'agent.json' } })
+    // An AI app BaseWorks doesn't list still gets a setup to copy.
+    expect(JSON.parse(s.setup!.json).mcpServers.leafworks).toEqual({ command: 'LeafWorks.exe', args: ['mcp'] })
   })
 
   it('ConnectorPath without SuitePath: update BaseWorks', () => {
     const s = agentStatus({ port: 47841, mode: 'edit', suite: { ConnectorPath: 'c' }, exe: 'LeafWorks.exe', agentFile: 'agent.json' })
-    expect(s).toMatchObject({ connector: 'update-suite', suitePath: null, setup: null })
+    expect(s).toMatchObject({ connector: 'update-suite', suitePath: null })
+    expect(s.setup).not.toBeNull()
   })
 
   it('neither: a setup to copy, as JSON, TOML and HTTP, for leafworks running LeafWorks.exe mcp', () => {

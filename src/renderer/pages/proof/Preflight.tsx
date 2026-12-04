@@ -20,6 +20,8 @@ import { setPage } from '../../store/pages'
 import { Cancelled, runWithProgress } from '../../store/progress'
 import { buildFor, exportBlocked, patchProof, printCss, proofOf, useProofOf } from '../../store/proof'
 import { runCommand } from '../../ui/registry'
+import { useSettings } from '../../store/settings'
+import { setArchive } from '../pdf/PdfSettings'
 
 export interface ListedIssue {
   key: string
@@ -112,7 +114,8 @@ export async function exportDocument(docId: string | null = useDocs.getState().f
       docPath: d.path,
       fileStem: d.name.replace(/\.md$/i, ''),
       bookmarks: p.bookmarks,
-      tagged: p.tagged
+      tagged: p.tagged,
+      pdfa: useSettings.getState().settings.pdf.archive === true
     })
     const r = await runWithProgress(
       'Exporting PDF',
@@ -144,6 +147,7 @@ export function ExportPane(): JSX.Element {
   const doc = focused ? currentDoc(focused) : null
   const style = doc ? styleForDoc(doc) : null
   const blocked = doc ? exportBlocked(doc) : null
+  const archive = useSettings((s) => s.settings.pdf.archive === true)
   const facts: [string, string][] = doc
     ? [
         ['Title', getMeta(doc, 'title') ?? ''],
@@ -165,6 +169,9 @@ export function ExportPane(): JSX.Element {
             </button>
             <button type="button" className={proof.tagged ? 'chip lit' : 'chip'} aria-pressed={proof.tagged} data-export-opt="tagged" onClick={() => patchProof(focused!, { tagged: !proof.tagged })}>
               Tagged PDF
+            </button>
+            <button type="button" className={archive ? 'chip lit' : 'chip'} aria-pressed={archive} data-export-opt="pdfa" title="PDF/A-2u: the archive standard. Applies to every Export PDF, Word documents too." onClick={() => setArchive(!archive)}>
+              PDF/A
             </button>
           </div>
           <div className="section-head">What leaves with this PDF</div>

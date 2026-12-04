@@ -15,6 +15,8 @@
 .compare-pdfs .hint.error { color: var(--off); }
 .compare-pdfs .summary { margin: 0; font-weight: 600; color: var(--fg); }
 .compare-pdfs .steps { display: flex; align-items: center; gap: 6px; }
+.compare-pdfs .cmp-mode { display: flex; gap: 4px; }
+.compare-pdfs .cmp-mode .btn.lit { background: var(--selected); color: var(--fg); }
 .compare-pdfs .cmp-body { display: grid; grid-template-columns: 300px 1fr; gap: 10px; min-height: 0; }
 .compare-pdfs .cmp-changes { list-style: none; margin: 0; padding: 0; border: 1px solid var(--rule); max-height: 56vh; overflow: auto; }
 .compare-pdfs .cmp-changes .row { display: grid; grid-template-columns: 56px 1fr; gap: 8px; width: 100%; text-align: left; padding: 5px 8px; border: 0; background: none; color: var(--muted); font: inherit; cursor: pointer; }
