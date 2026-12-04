@@ -1,6 +1,8 @@
-Liberation Sans and Liberation Mono, version 2.1.5.
-Digitized data copyright (c) 2010 Google Corporation.
+Liberation Sans, Liberation Serif and Liberation Mono, version 2.1.5.
+Digitized data copyright (c) 2010 Google Corporation
+	with Reserved Font Arimo, Tinos and Cousine.
 Copyright (c) 2012 Red Hat, Inc.
+	with Reserved Font Name Liberation.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

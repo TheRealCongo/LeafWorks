@@ -624,6 +624,12 @@ export interface PressApi {
     /** Copies a style (built in or the user's) into the user's styles folder under a new id, and returns the copy. */
     duplicate(id: string): Promise<import('./styles/manifest').StyleManifest>
   }
+  fonts: {
+    /** The installed fonts and the ones LeafWorks ships, read from their headers (built once, on the first call). */
+    faces(): Promise<import('./pdf/fonts').FaceInfo[]>
+    /** A face's font file, by an id `faces` gave. */
+    read(id: string): Promise<Uint8Array>
+  }
   kits: {
     /** The writing kits, with their templates and examples as text (Library > Templates > Guided). */
     list(): Promise<KitListing>

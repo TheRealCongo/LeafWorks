@@ -12,6 +12,9 @@ import { registerGeneralIpc } from './general'
 import { appHistory } from './history'
 import { launchRequests, OpenInbox } from './openFiles'
 import { registerPdfIpc } from './pdfIpc'
+import { registerFontIpc } from './fontIpc'
+import { nodeFontSource } from './systemFonts'
+import { setFontSource } from '@shared/pdf/fonts'
 import { registerPressProtocol } from './protocol'
 import { registerExportIpc, standardFonts } from './render/exportPdf'
 import { registerReviewIpc } from './reviewIpc'
@@ -60,6 +63,8 @@ function runCommandLine(): void {
       registerRenderProtocols()
       // A document may name one of the user's styles (%APPDATA%\LeafWorks\styles).
       await loadUserStyles(app.getPath('userData'))
+      // The installed fonts and the shipped ones, for PDF text the standard fonts can't show.
+      setFontSource(nodeFontSource(resourcesDir()))
       code = await runCli(cliArgs(process.argv, process.defaultApp), {
         cwd: process.cwd(),
         out: (s) => void process.stdout.write(s),
@@ -128,6 +133,7 @@ if (isCliInvocation(process.argv, process.defaultApp)) {
     registerFileIpc(settings, () => win)
     registerGeneralIpc(inbox)
     registerPdfIpc(settings, () => win)
+    registerFontIpc()
     registerExportIpc()
     await recovery.load()
     // The user's styles, before anything lays out, exports or lists a document (the window asks again at start).

@@ -146,6 +146,10 @@ const api: PressApi = {
     list: inv('press:styles.list'),
     duplicate: inv('press:styles.duplicate')
   },
+  fonts: {
+    faces: inv('press:fonts.faces'),
+    read: inv('press:fonts.read')
+  },
   kits: {
     list: inv('press:kits.list')
   },

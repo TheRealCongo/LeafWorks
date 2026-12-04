@@ -4,6 +4,7 @@
 import * as pdfjs from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import { setPdfJs } from '@shared/pdf/pdfjs'
+import { setFontSource } from '@shared/pdf/fonts'
 
 pdfjs.GlobalWorkerOptions.workerSrc = workerUrl
 
@@ -16,5 +17,8 @@ setPdfJs(pdfjs, {
   wasmUrl: data('wasm'),
   iccUrl: data('iccs')
 })
+
+// The fonts the PDF tools may embed come from main, which can read the font folders.
+setFontSource({ faces: () => window.press.fonts.faces(), read: (id) => window.press.fonts.read(id) })
 
 export { pdfjs }
