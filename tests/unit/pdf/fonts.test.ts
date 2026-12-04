@@ -4,6 +4,9 @@ import { BUNDLED, memorySource } from './fontHelpers'
 
 afterEach(() => setFontSource(null))
 
+/** U+0378, a code point no font has (it is unassigned). */
+const UNASSIGNED = String.fromCodePoint(0x378)
+
 describe('embedRights', () => {
   it('reads each fsType the way the font maker means it', () => {
     expect(embedRights(0)).toMatchObject({ rights: 'edit', subset: true })
@@ -113,8 +116,8 @@ describe('resolveFont', () => {
 
   it('names a character no font has', async () => {
     setFontSource(pc())
-    expect(await resolveFont({ text: 'ab͸c', use: 'output' })).toEqual({ missing: '͸' })
-    expect(await resolveFont({ family: 'Arial', text: '͸', use: 'output', metricOnly: true })).toEqual({ missing: '͸' })
+    expect(await resolveFont({ text: `ab${UNASSIGNED}c`, use: 'output' })).toEqual({ missing: UNASSIGNED })
+    expect(await resolveFont({ family: 'Arial', text: UNASSIGNED, use: 'output', metricOnly: true })).toEqual({ missing: UNASSIGNED })
   })
 
   it('reads each face once to learn its characters', async () => {

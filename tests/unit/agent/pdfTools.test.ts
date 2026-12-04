@@ -10,6 +10,8 @@ import { PdfError } from '@shared/pdf/errors'
 import { setOutline } from '@shared/pdf/finish'
 import { readOutline } from '@shared/pdf/outline'
 import { runPdfTool, type PdfEnv } from '../../../src/main/agent/pdfRun'
+import { setFontSource } from '@shared/pdf/fonts'
+import { nodeFontSource } from '../../../src/main/systemFonts'
 import { makePdf, numbered, pageTexts, pdfFixture } from '../pdf/helpers'
 
 const FONTS = join(__dirname, '../../../node_modules/pdfjs-dist/standard_fonts')
@@ -180,6 +182,25 @@ describe('pdf_fill_form', () => {
     const none = await pdfOf(join(dir(), 'plain.pdf'), 1)
     await expect(runPdfTool('pdf_fill_form', { path: none, values: { Name: 'x' } }, env())).rejects.toThrow(/has no form fields/)
   })
+
+  it('fills non-Latin values with the fonts main hands the PDF tools', async () => {
+    // As main sets it at start: the Windows font folders (none off Windows) and resources/fonts.
+    const fonts = nodeFontSource(join(__dirname, '../../../resources'))
+    setFontSource(fonts)
+    try {
+      const d = dir()
+      const cjk = (await fonts.faces()).some((f) => /^(Microsoft YaHei|Yu Gothic|Malgun Gothic|Microsoft JhengHei)$/.test(f.family))
+      const value = cjk ? 'Ωmega Жанна 東京' : 'Ωmega Жанна'
+      const r = await json('pdf_fill_form', { path: fileOf('form.pdf'), values: { 'Full Name': value }, out_path: join(d, 'filled.pdf') })
+      expect(r.filled).toBe(1)
+      const fields = (await json('pdf_info', { path: join(d, 'filled.pdf') })).formFields as { name: string; value: unknown }[]
+      expect(fields.find((f) => f.name === 'Full Name')?.value).toBe(value)
+      await json('pdf_fill_form', { path: fileOf('form.pdf'), values: { 'Full Name': value }, flatten: true, out_path: join(d, 'flat.pdf') })
+      expect((await pageTexts(bytesOf(join(d, 'flat.pdf'))))[0]).toContain(value)
+    } finally {
+      setFontSource(null)
+    }
+  }, 60_000)
 })
 
 describe('pdf_annotate and pdf_mark_redactions', () => {

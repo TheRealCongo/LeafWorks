@@ -3,7 +3,7 @@
 // wrong and are fixed here: a face of a .ttc file would carry the entire collection, so the face is cut out first;
 // and a whole CFF OpenType font would be labelled a bare CFF program, so its stream is written as /OpenType.
 
-import { PDFArray, PDFDict, PDFDocument, PDFFont, PDFName, PDFRawStream, PDFRef, PDFStream, StandardFontEmbedder, StandardFonts, decodePDFRawStream, parsePDFAConformanceFromXmp } from 'pdf-lib'
+import { PDFArray, PDFDict, PDFDocument, PDFFont, PDFName, PDFRawStream, PDFRef, PDFSignature, PDFStream, StandardFontEmbedder, StandardFonts, decodePDFRawStream, parsePDFAConformanceFromXmp } from 'pdf-lib'
 import type { PDFContext } from 'pdf-lib'
 import type { Font } from '@cantoo/fontkit'
 import { PdfError } from './errors'
@@ -152,7 +152,10 @@ export function useInForm(doc: PDFDocument, font: PDFFont): void {
   let allDrawn = true
   for (const field of form.getFields()) {
     const widgets = field.acroField.getWidgets()
-    if (widgets.some((w) => !(w.getAppearances()?.normal instanceof PDFStream))) allDrawn = false
+    // A look is one drawing, or (check boxes, radio buttons) a dictionary of drawings by state. An unsigned
+    // signature field has nothing to draw, so it never needs a reader to draw it.
+    const drawn = (n: unknown): boolean => n instanceof PDFStream || n instanceof PDFDict
+    if (!(field instanceof PDFSignature) && widgets.some((w) => !drawn(w.getAppearances()?.normal))) allDrawn = false
     if (key === font.name) continue
     const da = field.acroField.getDefaultAppearance()
     const drawnWithThis = widgets.some((w) => {

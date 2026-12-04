@@ -20,7 +20,10 @@ import {
   PDFTextField,
   rgb
 } from 'pdf-lib'
+import type { PDFFont } from 'pdf-lib'
 import { PdfError } from './errors'
+import { canDraw, drawingFont, useInForm } from './fontEmbed'
+import type { FontUse } from './fonts'
 import { loadPdf } from './load'
 
 export type FieldType = 'text' | 'checkbox' | 'radio' | 'dropdown' | 'optionlist' | 'button' | 'signature'
@@ -186,30 +189,79 @@ function giveEmptyLook(doc: PDFDocument, form: PDFForm): void {
 
 const AUTO_SIZE = /(^|\s)0(\.0+)?\s+Tf/
 
-/**
- * Saves after a change to fields. pdf-lib writes the font size it worked out into a field's /DA when it draws the
- * field, so one set to fit its text to the box (size 0) would get a fixed size on every save. The fields that had
- * size 0 get it back, without being drawn again.
- */
-async function saveForm(doc: PDFDocument): Promise<Uint8Array> {
-  const auto = new Set(doc.getForm().getFields().filter((f) => AUTO_SIZE.test(f.acroField.getDefaultAppearance() ?? '')).map((f) => f.getName()))
-  const out = await doc.save()
-  if (!auto.size) return out
-  const again = await loadPdf(out)
-  for (const f of again.getForm().getFields()) {
+/** The fields whose /DA fits the text to the box (size 0), by name. */
+const autoSized = (form: PDFForm): Set<string> =>
+  new Set(form.getFields().filter((f) => AUTO_SIZE.test(f.acroField.getDefaultAppearance() ?? '')).map((f) => f.getName()))
+
+/** Puts size 0 back into the /DA of fields that had it (pdf-lib writes the size it worked out when it draws). */
+function restoreAutoSize(form: PDFForm, auto: Set<string>): void {
+  for (const f of form.getFields()) {
     const da = f.acroField.getDefaultAppearance()
     if (auto.has(f.getName()) && da) f.acroField.setDefaultAppearance(da.replace(/(\d+(?:\.\d+)?)(\s+Tf)/, '0$2'))
   }
+}
+
+/**
+ * Saves after a change to fields. pdf-lib writes the font size it worked out into a field's /DA when it draws the
+ * field, so one set to fit its text to the box (size 0) would get a fixed size on every save. The fields that had
+ * size 0 get it back, without being drawn again. `auto` is the list taken before anything was drawn.
+ */
+async function saveForm(doc: PDFDocument, auto = autoSized(doc.getForm())): Promise<Uint8Array> {
+  const out = await doc.save()
+  if (!auto.size) return out
+  const again = await loadPdf(out)
+  restoreAutoSize(again.getForm(), auto)
   return again.save({ updateFieldAppearances: false })
 }
 
 /** pdf-lib's wording for a character its form font can't draw, turned into advice. */
 function drawError(e: unknown): PdfError {
+  if (e instanceof PdfError) return e
   const text = e instanceof Error ? e.message : String(e)
   if (/cannot encode|WinAnsi/i.test(text)) {
     return new PdfError('field', "A value has characters the form font can't show; use plain letters and digits.")
   }
   return new PdfError('broken', "LeafWorks couldn't draw the form fields; the form may be damaged, so try another copy.")
+}
+
+/** Hebrew, Arabic, Syriac, Thaana, N'Ko and their presentation forms: written right to left and (most) joined. */
+const RIGHT_TO_LEFT = /[\u{0590}-\u{08FF}\u{FB1D}-\u{FDFF}\u{FE70}-\u{FEFE}\u{10800}-\u{10FFF}\u{1E800}-\u{1EFFF}]/u
+
+/** The text the fields about to be drawn will show: new or changed values, and fields that have no look yet. */
+function textsToDraw(form: PDFForm): string {
+  const parts: string[] = []
+  for (const field of form.getFields()) {
+    let needs = false
+    try {
+      needs = field.needsAppearancesUpdate()
+    } catch {
+      needs = false
+    }
+    if (!needs) continue
+    if (field instanceof PDFTextField) parts.push(field.getText() ?? '')
+    else if (field instanceof PDFDropdown) parts.push(...field.getSelected())
+    else if (field instanceof PDFOptionList) parts.push(...field.getOptions())
+  }
+  return parts.join('\n')
+}
+
+/**
+ * The font to draw the fields with. The form's own standard font (Helvetica) when it has every character, as
+ * before; otherwise one the font layer embeds: for editing when the fields stay fillable, for output when they are
+ * flattened. A character no font on this PC has is refused by name, and so is right-to-left text, which the field
+ * drawing can't yet put in order.
+ */
+async function fieldFont(doc: PDFDocument, form: PDFForm, use: FontUse): Promise<PDFFont | undefined> {
+  const texts = textsToDraw(form)
+  if (canDraw(form.getDefaultFont(), texts)) return undefined
+  if (RIGHT_TO_LEFT.test(texts)) throw new PdfError('field', "Right-to-left text can't go into a form field yet.")
+  return drawingFont(doc, texts, { use })
+}
+
+/** Draws every field that needs it with `font` (or the form's own font) and lists that font in the form's resources. */
+function drawFields(doc: PDFDocument, form: PDFForm, font: PDFFont | undefined, listInForm: boolean): void {
+  form.updateFieldAppearances(font)
+  if (font && listInForm) useInForm(doc, font)
 }
 
 /**
@@ -241,29 +293,68 @@ export async function fillForm(
           `the fields in this PDF are: ${shown}.`
     )
   }
-  // The fields are drawn with the form font, which (a standard font) has only WinAnsi's characters; pdf-lib would
-  // draw "?" for any other one without a word, so a value with one is refused here instead.
-  const drawable = new Set(form.getDefaultFont().getCharacterSet())
-  for (const [name, value] of Object.entries(values)) {
-    if (byName.get(name)!.type !== 'text' || typeof value !== 'string') continue
-    for (const ch of value) {
-      const code = ch.codePointAt(0)!
-      if (code > 31 && !drawable.has(code)) throw new PdfError('field', "A value has characters the form font can't show; use plain letters and digits.")
-    }
-  }
+  const auto = autoSized(form)
   for (const [name, value] of Object.entries(values)) {
     const hit = byName.get(name)!
     setValue(hit.field, hit.type, value)
   }
+  // The standard form font has only WinAnsi's characters (pdf-lib would draw "?" for any other without a word), so
+  // other text gets an embedded font that has them.
+  const font = await fieldFont(doc, form, opts.flatten ? 'output' : 'edit')
   try {
-    form.updateFieldAppearances()
+    drawFields(doc, form, font, !opts.flatten)
     if (opts.flatten) {
       giveEmptyLook(doc, form)
       form.flatten()
+      return await doc.save({ updateFieldAppearances: false })
     }
+    restoreAutoSize(form, auto)
     return await doc.save({ updateFieldAppearances: false })
   } catch (e) {
     throw drawError(e)
+  }
+}
+
+/** Finds `/NeedAppearances true` in the bytes without parsing them: a reader is asked to draw some field itself. */
+function asksForAppearances(b: Uint8Array): boolean {
+  const word = [...'NeedAppearances'].map((c) => c.charCodeAt(0))
+  for (let i = b.indexOf(word[0]); i >= 0; i = b.indexOf(word[0], i + 1)) {
+    if (!word.every((c, k) => b[i + k] === c)) continue
+    let j = i + word.length
+    while (b[j] === 0x20 || b[j] === 0x0a || b[j] === 0x0d || b[j] === 0x09) j++
+    if (b[j] === 0x74 && b[j + 1] === 0x72 && b[j + 2] === 0x75 && b[j + 3] === 0x65) return true
+  }
+  return false
+}
+
+/**
+ * Gives a look to form values the PDF viewer saved without one. pdf.js saves a value typed on the page without an
+ * appearance when the field's font can't show it, and sets NeedAppearances; a later pdf-lib pass (flattening,
+ * filling) would draw it with Helvetica as "?". Here each such field is drawn with a font that has its characters,
+ * as an incremental update after the viewer's own (a signature stays valid). Bytes that don't ask for appearances
+ * come back as they are, unread; so do bytes this can't fix (the reader still draws them).
+ */
+export async function refreshAppearances(bytes: Uint8Array): Promise<Uint8Array> {
+  if (!asksForAppearances(bytes)) return bytes
+  try {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false, forIncrementalUpdate: true })
+    const form = doc.getForm()
+    const needed = form.getFields().some((f) => {
+      try {
+        return f.needsAppearancesUpdate()
+      } catch {
+        return false
+      }
+    })
+    if (!needed) return bytes
+    const auto = autoSized(form)
+    const font = (await fieldFont(doc, form, 'edit')) ?? form.getDefaultFont()
+    form.updateFieldAppearances(font)
+    useInForm(doc, font)
+    restoreAutoSize(form, auto)
+    return await doc.commit()
+  } catch {
+    return bytes
   }
 }
 
@@ -322,8 +413,10 @@ export async function addField(bytes: Uint8Array, f: NewField): Promise<Uint8Arr
     d.addOptions([...new Set(options)])
     d.addToPage(page, box)
   }
+  const auto = autoSized(form)
   try {
-    return await saveForm(doc)
+    drawFields(doc, form, await fieldFont(doc, form, 'edit'), true)
+    return await saveForm(doc, auto)
   } catch (e) {
     throw drawError(e)
   }
@@ -430,8 +523,10 @@ export async function setFieldProps(bytes: Uint8Array, name: string, change: Par
     if (chosen.length) field.select(field instanceof PDFDropdown ? chosen[0] : chosen)
     else field.clear()
   }
+  const auto = autoSized(form)
   try {
-    return await saveForm(doc)
+    drawFields(doc, form, await fieldFont(doc, form, 'edit'), true)
+    return await saveForm(doc, auto)
   } catch (e) {
     throw drawError(e)
   }

@@ -1,7 +1,9 @@
-import { PDFDocument } from 'pdf-lib'
-import { describe, expect, it } from 'vitest'
+import { PDFArray, PDFBool, PDFDict, PDFDocument, PDFHexString, PDFName, PDFRawStream, PDFRef, PDFStream } from 'pdf-lib'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { PdfError } from '@shared/pdf/errors'
-import { addField, fillForm, flattenForm, freeFieldName, listFields, readFieldProps, readTabOrder, setFieldProps, setTabOrder, type FormFieldInfo } from '@shared/pdf/forms'
+import { setFontSource } from '@shared/pdf/fonts'
+import { addField, fillForm, flattenForm, freeFieldName, listFields, readFieldProps, readTabOrder, refreshAppearances, setFieldProps, setTabOrder, type FormFieldInfo } from '@shared/pdf/forms'
+import { hasCjkFont, mainFontSource, memorySource } from './fontHelpers'
 import { withPdfJs } from '@shared/pdf/pdfjs'
 import { pdfInfo } from '@shared/pdf/info'
 import { pageTexts, pdfFixture } from './helpers'
@@ -144,9 +146,121 @@ describe('fillForm', () => {
     expect([byName(fields, 'Single').value, byName(fields, 'Open').value, byName(fields, 'Short').value]).toEqual([['b'], 'anything', 'ok'])
   })
 
-  it('says when the form font cannot draw a character', async () => {
+  it('says when no font can draw a character', async () => {
     const e = await fails(fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Ωmega' }))
-    expect(e.message).toBe("A value has characters the form font can't show; use plain letters and digits.")
+    expect([e.code, e.message]).toEqual(['font', 'No font on this PC can show "Ω" (U+03A9).'])
+  })
+})
+
+/** The first widget of a field, its normal appearance's font, and the AcroForm dictionary. */
+async function widgetFont(bytes: Uint8Array, field: string): Promise<{ font: PDFDict; key: string; da: string; acro: PDFDict }> {
+  const doc = await PDFDocument.load(bytes)
+  const f = doc.getForm().getField(field)
+  const ap = f.acroField.getWidgets()[0].getAppearances()!.normal as PDFStream
+  const fonts = (ap.dict.lookup(PDFName.of('Resources'), PDFDict)).lookup(PDFName.of('Font'), PDFDict)
+  const key = fonts.keys()[0].decodeText()
+  return { font: fonts.lookup(PDFName.of(key), PDFDict), key, da: f.acroField.getDefaultAppearance() ?? '', acro: doc.getForm().acroForm.dict }
+}
+
+const descriptor = (font: PDFDict): PDFDict =>
+  (font.lookup(PDFName.of('DescendantFonts'), PDFArray).lookup(0, PDFDict)).lookup(PDFName.of('FontDescriptor'), PDFDict)
+
+/** Like a value typed on the page and saved by pdf.js when the field font can't show it: no look, NeedAppearances set. */
+async function typedWithoutLook(value: string): Promise<Uint8Array> {
+  const doc = await PDFDocument.create()
+  const page = doc.addPage([300, 200])
+  const form = doc.getForm()
+  const t = form.createTextField('Name')
+  t.addToPage(page, { x: 20, y: 100, width: 200, height: 24 })
+  const plain = form.createTextField('Plain')
+  plain.setText('Kept')
+  plain.addToPage(page, { x: 20, y: 40, width: 200, height: 24 })
+  // A check box's look is a dictionary of its states, not one drawing.
+  form.createCheckBox('Tick').addToPage(page, { x: 240, y: 40, width: 20, height: 20 })
+  const bytes = await doc.save()
+  const again = await PDFDocument.load(bytes)
+  const name = again.getForm().getTextField('Name')
+  name.acroField.setDefaultAppearance('/Helv 0 Tf 0 g')
+  name.acroField.dict.set(PDFName.of('V'), PDFHexString.fromText(value))
+  name.acroField.getWidgets()[0].dict.delete(PDFName.of('AP'))
+  again.getForm().acroForm.dict.set(PDFName.of('NeedAppearances'), PDFBool.True)
+  return again.save({ updateFieldAppearances: false, useObjectStreams: false })
+}
+
+describe('non-Latin values', () => {
+  const main = mainFontSource()
+  const cjk = hasCjkFont(main)
+  beforeEach(() => setFontSource(main))
+  afterEach(() => setFontSource(null))
+
+  it('fills Greek and Cyrillic with an embedded font listed in the form, keeping a fitted size', async () => {
+    const withField = await addField(pdfFixture('form.pdf'), { kind: 'text', name: 'Fitted', page: 1, rect: { x: 300, y: 100, w: 200, h: 24 } })
+    const out = await fillForm(withField, { 'Full Name': 'Ωmega Жанна', Fitted: 'Ελλάδα' })
+    const fields = await listFields(out)
+    expect([byName(fields, 'Full Name').value, byName(fields, 'Fitted').value]).toEqual(['Ωmega Жанна', 'Ελλάδα'])
+    const { font, key, acro } = await widgetFont(out, 'Full Name')
+    expect(font.lookup(PDFName.of('Subtype'))).toBe(PDFName.of('Type0'))
+    expect(descriptor(font).lookup(PDFName.of('FontFile2'))).toBeInstanceOf(PDFRawStream)
+    const dr = acro.lookup(PDFName.of('DR'), PDFDict).lookup(PDFName.of('Font'), PDFDict)
+    expect(dr.get(PDFName.of(key))).toBeInstanceOf(PDFRef)
+    expect(acro.has(PDFName.of('NeedAppearances'))).toBe(false)
+    const fitted = await widgetFont(out, 'Fitted')
+    expect(fitted.da).toMatch(new RegExp(`/${fitted.key} 0 Tf`))
+  })
+
+  it('flattens Greek and Cyrillic into text a reader can extract', async () => {
+    const out = await fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Ωmega Жанна', Notes: 'Добрый день' }, { flatten: true })
+    expect(await listFields(out)).toEqual([])
+    const text = (await pageTexts(out))[0]
+    expect(text).toContain('Ωmega Жанна')
+    // Notes takes several lines, and the line breaks between the two words.
+    expect(text).toMatch(/Добрый\s*день/)
+  })
+
+  it('fills and flattens CJK with an installed font (skipped when none is installed)', async (ctx) => {
+    if (!(await cjk)) ctx.skip()
+    const out = await fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Ωmega Жанна 東京' })
+    expect(byName(await listFields(out), 'Full Name').value).toBe('Ωmega Жанна 東京')
+    expect(descriptor((await widgetFont(out, 'Full Name')).font).lookup(PDFName.of('FontFile2'))).toBeInstanceOf(PDFRawStream)
+    const flat = await fillForm(pdfFixture('form.pdf'), { 'Full Name': '東京 서울' }, { flatten: true })
+    expect((await pageTexts(flat))[0]).toContain('東京 서울')
+  }, 60_000)
+
+  it('refuses a character no font has, and right-to-left text, by name', async () => {
+    expect((await fails(fillForm(pdfFixture('form.pdf'), { 'Full Name': `ab${String.fromCodePoint(0x378)}` }))).message).toBe(`No font on this PC can show "${String.fromCodePoint(0x378)}" (U+0378).`)
+    expect((await fails(fillForm(pdfFixture('form.pdf'), { 'Full Name': 'שלום' }))).message).toBe("Right-to-left text can't go into a form field yet.")
+  })
+
+  it('never lists a view-only font in the form; it may only be flattened in', async () => {
+    setFontSource(memorySource([{ family: 'Liberation Sans', file: 'LiberationSans-Regular.ttf', source: 'bundled', fsType: 0x4 }]))
+    expect((await fails(fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Ωmega' }))).code).toBe('font')
+    const flat = await fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Ωmega' }, { flatten: true })
+    expect((await pageTexts(flat))[0]).toContain('Ωmega')
+  })
+
+  it('keeps Helvetica for plain values, as before', async () => {
+    const out = await fillForm(pdfFixture('form.pdf'), { 'Full Name': 'Jane Doe' })
+    expect((await widgetFont(out, 'Full Name')).font.lookup(PDFName.of('BaseFont'))).toBe(PDFName.of('Helvetica'))
+  })
+
+  it('gives a look to a value saved without one, as an update after the original bytes', async () => {
+    const typed = await typedWithoutLook('Ωmega Жанна')
+    const out = await refreshAppearances(typed)
+    expect(Buffer.from(out.subarray(0, typed.length)).equals(Buffer.from(typed))).toBe(true)
+    const { font, key, acro, da } = await widgetFont(out, 'Name')
+    expect(font.lookup(PDFName.of('Subtype'))).toBe(PDFName.of('Type0'))
+    expect(acro.has(PDFName.of('NeedAppearances'))).toBe(false)
+    expect(acro.lookup(PDFName.of('DR'), PDFDict).lookup(PDFName.of('Font'), PDFDict).has(PDFName.of(key))).toBe(true)
+    expect(da).toMatch(/ 0 Tf/)
+    expect(byName(await listFields(out), 'Plain').value).toBe('Kept')
+    expect((await pageTexts(await flattenForm(out)))[0]).toContain('Ωmega Жанна')
+  })
+
+  it('returns bytes that ask for nothing as they are, unread', async () => {
+    const plain = pdfFixture('form.pdf')
+    expect(await refreshAppearances(plain)).toBe(plain)
+    const filled = await fillForm(plain, { 'Full Name': 'Ωmega' })
+    expect(await refreshAppearances(filled)).toBe(filled)
   })
 })
 

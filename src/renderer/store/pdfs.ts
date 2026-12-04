@@ -287,6 +287,7 @@ export async function bake(id: string, opts: { quiet?: boolean } = {}): Promise<
   if (d.formEdits) {
     const doc = bridgeDoc(id)
     if (doc) bytes = new Uint8Array(await doc.saveDocument())
+    if (doc) bytes = await (await import('@shared/pdf/forms')).refreshAppearances(bytes) // values pdf.js saved without a look
   }
   try {
     if (d.pending.length) bytes = await writeMarks(bytes, d.pending)
