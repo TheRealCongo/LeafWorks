@@ -8,6 +8,16 @@ branches). Each section starts with "## <version>".
 
 What changed in each version of LeafWorks, in plain language.
 
+## 0.4.0
+
+- **Your own styles.** Library > Styles lists the built-in styles and your own. Duplicate copies a style into your
+  styles folder, %APPDATA%\LeafWorks\styles, under a new name, where you can change how its pages look. Show files
+  opens it, and Reload reads the folder again after you change a file. A document uses your style when its style line
+  names it (the name in small type under the style's title).
+- **They work like the built-in ones.** Your styles draw the Draft and Pages views, the PDF and the template pictures,
+  and AI apps connected to LeafWorks can use them too.
+- **Mistakes are shown.** A folder in your styles folder that can't be used is listed under Yours with the reason.
+
 ## 0.3.0
 
 - **A new look: the Spine.** A green strip runs down the left of the window with the app name, buttons to open the
