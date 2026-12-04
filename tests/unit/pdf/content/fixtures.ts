@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import fontkit from '@cantoo/fontkit'
 import { PDFDict, PDFDocument, PDFName, StandardFonts } from 'pdf-lib'
-import type { PDFFont, PDFPage, PDFRef } from 'pdf-lib'
+import type { PDFFont, PDFObject, PDFPage, PDFRef } from 'pdf-lib'
 
 export const LIBERATION_SANS = join(__dirname, '../../../../resources/fonts/LiberationSans-Regular.ttf')
 
@@ -24,8 +24,8 @@ export type Enc = (font: string, text: string) => string
 
 export interface PageOptions {
   size?: [number, number]
-  /** Extra resource categories merged into the page's /Resources (XObject, ExtGState, Pattern...), built on the doc. */
-  resources?: (doc: PDFDocument) => Record<string, Record<string, PDFRef | PDFDict>>
+  /** Extra resource categories for the page's /Resources (XObject, ExtGState, Pattern...), built on the doc; Font entries join the fonts. */
+  resources?: (doc: PDFDocument) => Promise<Record<string, Record<string, PDFObject>>> | Record<string, Record<string, PDFObject>>
   /** More pages after the first, each with the same resources and its own drawing. */
   more?: string[]
 }
@@ -42,11 +42,11 @@ export async function pdfWith(fonts: Record<string, FontSpec>, draw: (enc: Enc) 
   const ctx = doc.context
   const fontDict: Record<string, PDFRef> = {}
   for (const [name, f] of Object.entries(made)) fontDict[name] = f.ref
-  const extra = opts.resources?.(doc) ?? {}
+  const extra = (await opts.resources?.(doc)) ?? {}
   const contents = [draw(enc), ...(opts.more ?? [])]
   for (const c of contents) {
     const page = doc.addPage(opts.size ?? [612, 792])
-    page.node.set(PDFName.of('Resources'), ctx.obj({ Font: fontDict, ...extra }))
+    page.node.set(PDFName.of('Resources'), ctx.obj({ ...extra, Font: { ...fontDict, ...(extra.Font ?? {}) } }))
     page.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(c)))
   }
   const bytes = await doc.save({ useObjectStreams: false })
