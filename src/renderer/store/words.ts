@@ -778,6 +778,12 @@ export function pagedWord(s: WordSession, opts: { map?: boolean } = {}): { html:
   // What the editor draws for the page starts is not part of the document: the page lines and Print Layout's empty
   // blocks go, and the paragraphs and rows that start a sheet stay, without their sheet marks.
   page.querySelectorAll('.lw-wpage-mark, .lw-wsheet-gap').forEach((m) => m.remove())
+  // A picture is drawn in a box with its handles (word/pictureSize.ts): the page gets the picture alone.
+  page.querySelectorAll('.lw-wimg-box').forEach((b) => {
+    const img = b.querySelector('img')
+    if (img) b.replaceWith(img)
+    else b.remove()
+  })
   page.querySelectorAll<HTMLElement>('[data-sheet]').forEach((el) => {
     el.removeAttribute('data-sheet')
     el.classList.remove('lw-wsheet-start')

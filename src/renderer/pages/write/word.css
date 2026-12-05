@@ -47,8 +47,23 @@
 .lw-word-page .lw-wtab { display: inline-block; min-width: 0.5in; white-space: pre; }
 .lw-word-page .lw-wbreak { display: block; height: 0; margin: 12pt 0; border-top: 1px dashed #8a8a8a; position: relative; user-select: none; }
 .lw-word-page .lw-wbreak::after { content: 'Page break'; position: absolute; left: 50%; top: -0.75em; transform: translateX(-50%); padding: 0 6px; background: #fff; color: #8a8a8a; font: 9pt Arial, sans-serif; }
-.lw-word-page .lw-wbreak.ProseMirror-selectednode, .lw-word-page .lw-wimg.ProseMirror-selectednode, .lw-word-page .lw-wraw.ProseMirror-selectednode { outline: 2px solid #2378d2; outline-offset: 2px; }
+.lw-word-page .lw-wbreak.ProseMirror-selectednode, .lw-word-page .lw-wraw.ProseMirror-selectednode { outline: 2px solid #2378d2; outline-offset: 2px; }
+/* A picture (word/pictureSize.ts): its saved size comes in its own style (a width and an aspect-ratio), so the height
+   follows the saved size; one wider than the text shrinks to it. Selected, it shows a thin frame and eight handles. */
 .lw-word-page .lw-wimg { max-width: 100%; height: auto; vertical-align: bottom; }
+.lw-word-page .lw-wimg-box { position: relative; display: inline-block; max-width: 100%; vertical-align: bottom; }
+.lw-word-page .lw-wimg-box > .lw-wimg { display: block; }
+.lw-word-page .lw-wimg-box.ProseMirror-selectednode { outline: 1px solid #2378d2; }
+.lw-word-page .lw-wimg-h { display: none; position: absolute; z-index: 2; width: 8px; height: 8px; margin: -4px 0 0 -4px; box-sizing: border-box; background: #fff; border: 1px solid #2378d2; border-radius: 1px; }
+.lw-word-page .lw-wimg-box.ProseMirror-selectednode .lw-wimg-h, .lw-word-page .lw-wimg-box.lw-wimg-sizing .lw-wimg-h { display: block; }
+.lw-word-page .lw-wimg-h[data-handle="nw"] { left: 0; top: 0; cursor: nwse-resize; }
+.lw-word-page .lw-wimg-h[data-handle="n"] { left: 50%; top: 0; cursor: ns-resize; }
+.lw-word-page .lw-wimg-h[data-handle="ne"] { left: 100%; top: 0; cursor: nesw-resize; }
+.lw-word-page .lw-wimg-h[data-handle="e"] { left: 100%; top: 50%; cursor: ew-resize; }
+.lw-word-page .lw-wimg-h[data-handle="se"] { left: 100%; top: 100%; cursor: nwse-resize; }
+.lw-word-page .lw-wimg-h[data-handle="s"] { left: 50%; top: 100%; cursor: ns-resize; }
+.lw-word-page .lw-wimg-h[data-handle="sw"] { left: 0; top: 100%; cursor: nesw-resize; }
+.lw-word-page .lw-wimg-h[data-handle="w"] { left: 0; top: 50%; cursor: ew-resize; }
 .lw-word-page a { color: #0563c1; text-decoration: underline; cursor: text; }
 .lw-word-page mark { padding: 0; }
 .lw-word-page table.lw-wt { border-collapse: collapse; width: 100%; margin: 0; table-layout: auto; }

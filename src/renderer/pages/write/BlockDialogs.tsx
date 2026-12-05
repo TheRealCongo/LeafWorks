@@ -1,8 +1,8 @@
 /**
  * The Write page's dialogs for the insert commands: Insert table (rows and columns), Insert reference (a picker),
- * Insert symbol (a short list to search), Link (the words and the web address) and Insert chapter or appendix (its
- * title and header words). They are built with Modal from ui/dialogs.tsx; the commands that open them are in
- * blockCommands.ts.
+ * Insert symbol (a short list to search), Link (the words and the web address), Insert chapter or appendix (its
+ * title and header words) and a Word picture's size. They are built with Modal from ui/dialogs.tsx; the commands that
+ * open them are in blockCommands.ts and wordCommands.ts.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link2, Omega } from 'lucide-react'
@@ -11,6 +11,7 @@ import { editorDoc } from '../../editor/docState'
 import type { Editor } from '@tiptap/core'
 import { checkLinkAddress, checkPart, insertPart, linkAt, setLink, type PartKind } from '../../editor/format'
 import { insertWordTable } from '../../word/commands'
+import { naturalSize, resizePicture, selectedPicture } from '../../word/pictureSize'
 import { useWords, wordSession } from '../../store/words'
 import { codeOf, recentSymbols, rememberSymbol, searchSymbols } from '../../editor/symbols'
 import { session, useDocs } from '../../store/documents'
@@ -89,6 +90,151 @@ function TableDialog({ docId }: { docId: string }): JSX.Element {
         {field('Columns', cols, setCols)}
       </div>
       <p className="fine">The table gets a caption, and the cursor goes into it. Column widths start equal.</p>
+      {error && (
+        <p className="fine err" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------- Picture size (Word)
+
+type PictureUnit = 'in' | 'cm' | '%'
+const PICTURE_UNITS: { id: PictureUnit; label: string }[] = [
+  { id: 'in', label: 'Inches' },
+  { id: 'cm', label: 'Centimetres' },
+  { id: '%', label: 'Percent of original' }
+]
+/** Word's limits for a picture: 0.1 to 22 inches a side, in CSS pixels. */
+const PICTURE_MIN = 9.6
+const PICTURE_MAX = 2112
+
+function PictureDialog({ docId }: { docId: string }): JSX.Element | null {
+  // The picture is read once, as the dialog opens: its place, its size now and its own size.
+  const [was] = useState(() => {
+    const editor = editorOf(docId)
+    const pic = editor ? selectedPicture(editor.state) : null
+    if (!editor || !pic) return null
+    const natural = naturalSize(editor, pic.pos)
+    const w = Number(pic.node.attrs.width) || natural?.w || 96
+    const h = Number(pic.node.attrs.height) || natural?.h || 96
+    return { pos: pic.pos, size: { w, h }, natural }
+  })
+  const base = was?.natural ?? was?.size ?? { w: 96, h: 96 }
+  const [unit, setUnit] = useState<PictureUnit>('in')
+  const [size, setSize] = useState(was?.size ?? { w: 96, h: 96 })
+  const [lock, setLock] = useState(true)
+  const [error, setError] = useState('')
+  const toUnit = (px: number, axis: 'w' | 'h', u = unit): number => (u === 'in' ? px / 96 : u === 'cm' ? (px / 96) * 2.54 : (px / base[axis]) * 100)
+  const fromUnit = (v: number, axis: 'w' | 'h'): number => (unit === 'in' ? v * 96 : unit === 'cm' ? (v / 2.54) * 96 : (v / 100) * base[axis])
+  const shown = (px: { w: number; h: number }, u = unit): { w: string; h: string } => ({ w: String(Math.round(toUnit(px.w, 'w', u) * 100) / 100), h: String(Math.round(toUnit(px.h, 'h', u) * 100) / 100) })
+  const [texts, setTexts] = useState(() => shown(size))
+  useEffect(() => {
+    if (!was) close()
+  }, [was])
+  if (!was) return null
+
+  const edit = (axis: 'w' | 'h', text: string): void => {
+    setError('')
+    const v = Number(text.replace(',', '.'))
+    if (!(v > 0)) return setTexts({ ...texts, [axis]: text })
+    const px = fromUnit(v, axis)
+    const next = axis === 'w' ? { w: px, h: lock ? (px * size.h) / size.w : size.h } : { w: lock ? (px * size.w) / size.h : size.w, h: px }
+    setSize(next)
+    setTexts(axis === 'w' ? { w: text, h: shown(next).h } : { w: shown(next).w, h: text })
+  }
+  const submit = (): void => {
+    const w = Number(texts.w.replace(',', '.'))
+    const h = Number(texts.h.replace(',', '.'))
+    if (!(w > 0) || !(h > 0)) return setError('Give the width and the height as numbers above 0.')
+    if ([size.w, size.h].some((px) => px < PICTURE_MIN - 0.01 || px > PICTURE_MAX + 0.01)) return setError('Each side must be from 0.1 to 22 inches (0.25 to 55.88 cm), as in Word.')
+    close()
+    later(() => {
+      const editor = editorOf(docId)
+      if (!editor) return
+      resizePicture(editor, was.pos, size.w, size.h)
+      editor.view.focus()
+    })
+  }
+  const field = (axis: 'w' | 'h', first = false): JSX.Element => (
+    <label className="size-field">
+      <span className="cap">{axis === 'w' ? 'Width' : 'Height'}</span>
+      <input
+        className="field num"
+        inputMode="decimal"
+        value={texts[axis]}
+        autoFocus={first}
+        data-picture-size={axis === 'w' ? 'width' : 'height'}
+        onChange={(e) => edit(axis, e.target.value)}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            submit()
+          }
+        }}
+      />
+    </label>
+  )
+  return (
+    <Modal
+      title="Picture size"
+      onClose={close}
+      className="table-dialog lw-picture-dialog"
+      actions={
+        <>
+          <button
+            type="button"
+            className="btn"
+            data-picture-original
+            disabled={!was.natural}
+            onClick={() => {
+              setSize(base)
+              setTexts(shown(base))
+              setError('')
+            }}
+          >
+            Original size
+          </button>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" data-dialog-ok onClick={submit}>
+            Apply
+          </button>
+        </>
+      }
+    >
+      <div className="size-fields">
+        {field('w', true)}
+        {field('h')}
+        <label className="size-field">
+          <span className="cap">Unit</span>
+          <select
+            className="field"
+            value={unit}
+            data-picture-unit
+            onChange={(e) => {
+              const u = e.target.value as PictureUnit
+              setUnit(u)
+              setTexts(shown(size, u))
+            }}
+          >
+            {PICTURE_UNITS.map((u) => (
+              <option key={u.id} value={u.id}>
+                {u.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      <label className="lw-picture-lock">
+        <input type="checkbox" data-picture-lock checked={lock} onChange={(e) => setLock(e.target.checked)} />
+        Keep proportions
+      </label>
+      <p className="fine">The size is saved in the file, so Word opens the picture at it. Original size is the picture's own size.</p>
       {error && (
         <p className="fine err" role="alert">
           {error}
@@ -378,6 +524,7 @@ export function BlockDialogs(): JSX.Element | null {
   if (dialog === 'table') return <TableDialog key="table" docId={target} />
   if (dialog === 'link') return <LinkDialog key="link" docId={target} />
   if (dialog === 'symbol') return <SymbolDialog key="symbol" docId={target} />
+  if (dialog === 'picture') return word ? <PictureDialog key="picture" docId={word} /> : null
   if (!focused) return null
   if (dialog === 'reference') return <ReferenceDialog key="reference" docId={focused} />
   if (dialog === 'chapter' || dialog === 'appendix') return <PartDialog key={dialog} docId={focused} kind={dialog} />

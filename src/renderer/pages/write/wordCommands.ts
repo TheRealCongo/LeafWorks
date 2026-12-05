@@ -6,8 +6,9 @@
  */
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Bold, ImagePlus, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, Omega, Redo2, RemoveFormatting, SeparatorHorizontal, Strikethrough, Subscript,
-  Superscript, Table, TableOfContents, Trash2, Underline, Undo2, Check, CheckCheck, FilePenLine, ListX, X, type LucideIcon
+  Superscript, Table, TableOfContents, Trash2, Underline, Undo2, Check, CheckCheck, FilePenLine, ListX, Scaling, X, type LucideIcon
 } from 'lucide-react'
+import { selectedPicture } from '../../word/pictureSize'
 import { decideChanges, hasTrackedChanges } from '../../word/changes'
 import { isTracking } from '../../word/track'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
@@ -130,6 +131,14 @@ export const WORD_COMMANDS: WordCommand[] = [
   { id: 'word.indentMore', label: 'Increase indent', icon: IndentIncrease, hint: 'Tab', what: 'Moves the paragraph in half an inch, or a list item down a level.', run: (s) => void indent(s.editor, 1) },
   { id: 'word.insertTable', label: 'Insert table', icon: Table, group: 'Insert', what: 'Rows and columns with borders. Tab moves to the next cell and adds a row at the end.', run: () => useBlockUi.setState({ dialog: 'table', context: null }) },
   { id: 'word.insertPicture', label: 'Insert picture', icon: ImagePlus, group: 'Insert', what: 'A PNG, JPEG or GIF at the cursor, stored inside the .docx file.', run: (s) => insertPicture(s) },
+  {
+    id: 'word.pictureSize',
+    label: 'Picture size',
+    icon: Scaling,
+    what: "The selected picture's width and height in inches, centimetres or percent, or its original size. Its handles resize it too.",
+    why: (s) => (selectedPicture(s.editor.state) ? null : 'Click a picture to select it first.'),
+    run: () => useBlockUi.setState({ dialog: 'picture', context: null })
+  },
   { id: 'word.pageBreak', label: 'Page break', icon: SeparatorHorizontal, group: 'Insert', hint: 'Ctrl+Enter', what: 'What follows starts on a new page.', run: (s) => void insertWordPageBreak(s.editor) },
   { id: 'word.link', label: 'Link', icon: Link, group: 'Insert', what: 'Makes the selected words open a web address. With nothing selected it asks for the words too.', on: (s) => s.editor.isActive('link'), run: () => useBlockUi.setState({ dialog: 'link', context: null }) },
   { id: 'word.insertSymbol', label: 'Insert symbol', icon: Omega, group: 'Insert', what: 'Degrees, plus-minus, arrows, fractions and other characters, found by name.', run: () => useBlockUi.setState({ dialog: 'symbol', context: null }) },
