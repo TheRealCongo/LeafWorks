@@ -16,6 +16,7 @@ import type { Font } from '@cantoo/fontkit'
 import { cmykProfile } from './cmykProfile'
 import { contentUse, parseOps, readStream, type FontInfo, type UsedFont } from './content'
 import { encodingTable, glyphUnicode, type EncodingTable } from './content/encodings'
+import { KNOWN_OPS } from './content/interpret'
 import { isUnsupported } from './content/stream'
 import { inlineEntry, isInline, isName, num } from './content/syntax'
 import { PdfError } from './errors'
@@ -142,11 +143,9 @@ export function dropPdfAClaim(doc: PDFDocument): boolean {
   const ref = doc.catalog.get(N('Metadata'))
   const meta = doc.catalog.lookup(N('Metadata'))
   if (!(meta instanceof PDFStream)) return false
+  // XMP that can't be read makes no claim anyone can read (pdf-lib's own check can't either), so it stays as it is.
   const raw = readStream(meta)
-  if (isUnsupported(raw)) {
-    doc.catalog.delete(N('Metadata'))
-    return true
-  }
+  if (isUnsupported(raw)) return false
   let text = new TextDecoder('utf-8').decode(raw)
   const prefixes = new Set([...text.matchAll(/xmlns:([\w.-]+)\s*=\s*["']http:\/\/www\.aiim\.org\/pdfa\/ns\/id\/["']/g)].map((m) => m[1]))
   prefixes.add('pdfaid')
@@ -313,7 +312,8 @@ function drawMissingLooks(r: Run): void {
       if (!(annot instanceof PDFDict)) continue
       const type = subtypeOf(annot)
       const rect = rectOf(annot)
-      if (type === 'Popup' || type === 'Link' || !ALLOWED_ANNOTS.has(type) || !rect || rect[2] - rect[0] <= 0 || rect[3] - rect[1] <= 0) continue
+      // Only a rectangle with no width and no height needs no look.
+      if (type === 'Popup' || type === 'Link' || !ALLOWED_ANNOTS.has(type) || !rect || (rect[2] - rect[0] <= 0 && rect[3] - rect[1] <= 0)) continue
       if (!hasLook(ctx, annot)) lacking.push({ annot, type, rect, page: i + 1 })
     }
   })
@@ -349,16 +349,16 @@ function fieldType(widget: PDFDict): string | undefined {
 
 /**
  * PDF/A wants a button's normal look as a dictionary of states (a push button's single drawing too), and any other
- * field's as one drawing: a button's drawing becomes its only state, and another field keeps the state it shows.
+ * annotation's as one drawing: a button's drawing becomes its only state, and anything else keeps the state it shows.
  */
-function stateLooks(ctx: PDFContext, widget: PDFDict, ap: PDFDict): void {
+function stateLooks(ctx: PDFContext, annot: PDFDict, ap: PDFDict, button: boolean): void {
   const n = ap.lookup(N('N'))
-  const state = nameOf(widget.lookup(N('AS')))
-  if (fieldType(widget) === 'Btn') {
+  const state = nameOf(annot.lookup(N('AS')))
+  if (button) {
     if (!(n instanceof PDFStream)) return
     const key = state ?? 'Off'
     ap.set(N('N'), ctx.obj({ [key]: ap.get(N('N'))! }))
-    widget.set(N('AS'), N(key))
+    annot.set(N('AS'), N(key))
   } else if (n instanceof PDFDict) {
     const pick = (state ? n.get(N(state)) : undefined) ?? n.entries().find(([, v]) => ctx.lookup(v) instanceof PDFStream)?.[1]
     if (pick) ap.set(N('N'), pick)
@@ -413,7 +413,7 @@ function cleanAnnotations(r: Run): void {
         ap.delete(N('R'))
         ap.delete(N('D'))
         if (!ap.has(N('N'))) a.delete(N('AP'))
-        else if (type === 'Widget') stateLooks(ctx, a, ap)
+        else stateLooks(ctx, a, ap, type === 'Widget' && fieldType(a) === 'Btn')
       }
     }
     if (keep.length !== annots.size()) page.node.set(N('Annots'), ctx.obj(keep))
@@ -459,18 +459,36 @@ function removeScripts(r: Run, dicts: PDFDict[]): void {
     catalog.delete(N('OpenAction'))
     scripts++
   }
+  let fieldActions = 0
   for (const d of dicts) {
     if (d.has(N('AA'))) {
       d.delete(N('AA'))
       scripts++
     }
     const a = d.lookup(N('A'))
-    if (a instanceof PDFDict && a.has(N('S')) && forbiddenAction(a)) {
+    // An action has a type (/S); one without is invalid, and may still chain to JavaScript through /Next.
+    const action = a instanceof PDFDict && (a.has(N('S')) || a.has(N('Next')) || a.has(N('JS')))
+    if (action && forbiddenAction(a)) {
       d.delete(N('A'))
       scripts++
+    } else if (action && (nameOf(d.lookup(N('Subtype'))) === 'Widget' || d.has(N('FT')))) {
+      // PDF/A-2 lets no form field or widget run an action, not even SubmitForm.
+      d.delete(N('A'))
+      fieldActions++
     }
   }
   if (scripts) add(r.fixes, `Removed ${plural(scripts, 'script or action', 'scripts and actions')} PDF/A doesn't allow (JavaScript, starting programs, playing media and the like).`)
+  if (fieldActions) add(r.fixes, `Removed ${plural(fieldActions, 'action', 'actions')} from form fields (PDF/A doesn't allow form fields to run actions).`)
+  const alternates = names instanceof PDFDict && names.has(N('AlternatePresentations'))
+  if (alternates) (names as PDFDict).delete(N('AlternatePresentations'))
+  let steps = false
+  for (const page of r.doc.getPages()) {
+    if (page.node.has(N('PresSteps'))) {
+      page.node.delete(N('PresSteps'))
+      steps = true
+    }
+  }
+  if (alternates || steps) add(r.fixes, 'Removed the slide-show settings (alternate presentations and page steps).')
   const acro = catalog.lookup(N('AcroForm'))
   if (acro instanceof PDFDict) {
     if (acro.has(N('XFA'))) {
@@ -602,8 +620,24 @@ function fixLayers(r: Run): void {
     if (v instanceof PDFDict) configs.push(v)
   }
   const used = new Set<string>()
+  const groups = props.lookup(N('OCGs'))
+  const all = groups instanceof PDFArray ? groups.asArray().filter((g): g is PDFRef => g instanceof PDFRef) : []
   configs.forEach((c, i) => {
     c.delete(N('AS'))
+    // An Order array must name every layer: the ones it leaves out go at its end.
+    const order = c.lookup(N('Order'))
+    if (order instanceof PDFArray) {
+      const listed = new Set<string>()
+      const walk = (a: PDFArray, depth: number): void => {
+        for (const x of a.asArray()) {
+          if (x instanceof PDFRef) listed.add(x.tag)
+          const v = r.ctx.lookup(x)
+          if (v instanceof PDFArray && depth < 20) walk(v, depth + 1)
+        }
+      }
+      walk(order, 0)
+      for (const g of all) if (!listed.has(g.tag)) order.push(g)
+    }
     const name = c.lookup(N('Name'))
     let text = name instanceof PDFString || name instanceof PDFHexString ? name.decodeText() : ''
     if (!text || used.has(text)) {
@@ -746,16 +780,6 @@ async function embedSimple(r: Run, u: UsedFont, info: FontInfo, at: FontCheck): 
   add(r.fixes, resolved.how === 'exact' ? `Embedded the font ${family}.` : `Embedded ${family} as ${resolved.face.family}.`, at.where)
   if (r.dry) return
 
-  const win = encodingTable('WinAnsiEncoding')!
-  const diffs: PDFObject[] = []
-  let next = -1
-  for (let code = 0; code < 256; code++) {
-    const name = names[code]
-    if (name === undefined || name === win[code] || glyphUnicode(name) === undefined) continue
-    if (code !== next) diffs.push(PDFNumber.of(code))
-    diffs.push(N(name))
-    next = code + 1
-  }
   const scale = 1000 / font.unitsPerEm
   const cff = resolved.face.outlines === 'cff'
   const file = cff ? ctx.flateStream(bytes, { Subtype: 'OpenType' }) : ctx.flateStream(bytes, { Length1: bytes.length })
@@ -783,11 +807,165 @@ async function embedSimple(r: Run, u: UsedFont, info: FontInfo, at: FontCheck): 
   dict.set(N('Subtype'), N(cff ? 'Type1' : 'TrueType'))
   dict.set(N('BaseFont'), N(psName))
   dict.set(N('FontDescriptor'), ctx.register(desc))
-  dict.set(N('Encoding'), diffs.length ? ctx.obj({ Type: 'Encoding', BaseEncoding: 'WinAnsiEncoding', Differences: diffs }) : N('WinAnsiEncoding'))
+  dict.set(N('Encoding'), winAnsiEncoding(ctx, names))
   if (!dict.has(N('Widths'))) {
     dict.set(N('FirstChar'), PDFNumber.of(0))
     dict.set(N('LastChar'), PDFNumber.of(255))
     dict.set(N('Widths'), ctx.obj(Array.from({ length: 256 }, (_, c) => (names[c] !== undefined ? info.width(c) : 0))))
+  }
+}
+
+/** Text PDF/A-2u accepts for a code: not empty, and no U+0000, U+FEFF, U+FFFE or the replacement character. */
+function validText(t: string | undefined): t is string {
+  return !!t && [...t].every((ch) => ![0, 0xfeff, 0xfffe, 0xfffd].includes(ch.codePointAt(0)!))
+}
+
+function descendantOf(ctx: PDFContext, dict: PDFDict): PDFDict | undefined {
+  const kids = dict.lookup(N('DescendantFonts'))
+  const kid = kids instanceof PDFArray ? ctx.lookup(kids.get(0)) : undefined
+  return kid instanceof PDFDict ? kid : undefined
+}
+
+/** An /Encoding of WinAnsi plus /Differences that gives each code the glyph name `names` gives it (names outside the Adobe Glyph List left out). */
+function winAnsiEncoding(ctx: PDFContext, names: EncodingTable): PDFObject {
+  const win = encodingTable('WinAnsiEncoding')!
+  const diffs: PDFObject[] = []
+  let next = -1
+  for (let code = 0; code < 256; code++) {
+    const name = names[code]
+    if (name === undefined || name === win[code] || glyphUnicode(name) === undefined) continue
+    if (code !== next) diffs.push(PDFNumber.of(code))
+    diffs.push(N(name))
+    next = code + 1
+  }
+  return diffs.length ? ctx.obj({ Type: 'Encoding', BaseEncoding: 'WinAnsiEncoding', Differences: diffs }) : N('WinAnsiEncoding')
+}
+
+/** The cmap subtables a TrueType program has, as platform and encoding ids. */
+function cmapTables(font: Font): { platformID: number; encodingID: number }[] {
+  try {
+    return (font as unknown as { cmap?: { tables?: { platformID: number; encodingID: number }[] } }).cmap?.tables ?? []
+  } catch {
+    return []
+  }
+}
+
+/**
+ * A font the file already embeds, made to follow PDF/A's font rules where that keeps the same glyphs:
+ *  - a simple TrueType font marked symbolic with an /Encoding becomes non-symbolic when it has a Unicode cmap;
+ *  - a non-symbolic one gets a WinAnsi-based /Encoding (with /Differences) when it has another or none;
+ *  - stated widths that differ from the program's by more than one unit are corrected to the program's.
+ * What can't be made to follow them is a blocker.
+ */
+async function fixEmbedded(r: Run, u: UsedFont, info: FontInfo, at: FontCheck): Promise<void> {
+  const { ctx } = r
+  const prog = await openEmbeddedProgram(u.dict)
+  const font = prog?.font
+  if (!prog || !font) return
+  let gidOf: (code: number) => number
+  if (info.kind === 'type0') gidOf = cidToGid(ctx, u.dict)
+  else {
+    if (prog.kind !== 'TrueType' || nameOf(u.dict.lookup(N('Subtype'))) !== 'TrueType') return
+    const desc = u.dict.lookup(N('FontDescriptor'))
+    if (!(desc instanceof PDFDict)) return
+    const tables = cmapTables(font)
+    const unicodeCmap = tables.some((t) => t.platformID === 3 && t.encodingID === 1)
+    const romanCmap = tables.some((t) => t.platformID === 1 && t.encodingID === 0)
+    let flags = numOf(desc.lookup(N('Flags'))) ?? 0
+    const enc = u.dict.lookup(N('Encoding'))
+    const names = codeNames(ctx, u.dict)
+    if (flags & 4) {
+      if (enc === undefined) {
+        // A symbolic font draws codes through its cmap: PDF/A wants one subtable, or a (3,0) one.
+        if (tables.length !== 1 && !tables.some((t) => t.platformID === 3 && t.encodingID === 0)) add(r.blockers, `The font ${at.label} is a symbol font whose character map PDF/A doesn't accept.`, at.where)
+        return
+      }
+      const nameable = names && [...u.codes].every((c) => names[c] !== undefined && glyphUnicode(names[c]!) !== undefined)
+      if (!unicodeCmap || !nameable) {
+        add(r.blockers, `The font ${at.label} is marked as a symbol font but has an encoding, which PDF/A forbids.`, at.where)
+        return
+      }
+      flags = ((flags & ~4) | 32) >>> 0
+      if (!r.dry) desc.set(N('Flags'), PDFNumber.of(flags))
+      add(r.fixes, `Marked the font ${at.label} as a text font, so its encoding is allowed.`, at.where)
+    }
+    if (!unicodeCmap && !romanCmap) {
+      add(r.blockers, `The font ${at.label} has no character map PDF/A accepts.`, at.where)
+      return
+    }
+    const base = enc instanceof PDFName ? enc.decodeText() : enc instanceof PDFDict ? nameOf(enc.lookup(N('BaseEncoding'))) : undefined
+    const diffs = enc instanceof PDFDict ? enc.lookup(N('Differences')) : undefined
+    const aglOnly = !(diffs instanceof PDFArray) || diffs.asArray().every((x) => !(ctx.lookup(x) instanceof PDFName) || glyphUnicode((ctx.lookup(x) as PDFName).decodeText()) !== undefined)
+    if (!(base === 'WinAnsiEncoding' || base === 'MacRomanEncoding') || !aglOnly) {
+      if (!names) {
+        add(r.blockers, `The font ${at.label} uses an encoding PDF/A doesn't accept.`, at.where)
+        return
+      }
+      if (!r.dry) u.dict.set(N('Encoding'), winAnsiEncoding(ctx, names))
+      add(r.fixes, `Gave the font ${at.label} an encoding PDF/A accepts (the same letters).`, at.where)
+    }
+    gidOf = (code) => {
+      const name = names?.[code]
+      const text = name !== undefined ? glyphUnicode(name) : undefined
+      return (text && font.glyphForCodePoint(text.codePointAt(0)!)?.id) || 0
+    }
+  }
+
+  // Widths: the stated ones must agree with the program's within one unit.
+  const scale = 1000 / font.unitsPerEm
+  const right = new Map<number, number>()
+  for (const code of u.codes) {
+    const gid = gidOf(code)
+    if (gid <= 0 || gid >= font.numGlyphs) continue
+    const own = Math.round((font.getGlyph(gid)?.advanceWidth ?? 0) * scale)
+    if (Math.abs(own - info.width(code)) > 1) right.set(code, own)
+  }
+  if (!right.size) return
+  add(r.fixes, `Corrected the letter widths the file states for the font ${at.label} to the font's own (text may shift slightly).`, at.where)
+  if (r.dry) return
+  if (info.kind === 'type0') {
+    const cid = descendantOf(ctx, u.dict)
+    if (!cid) return
+    const widths = new Map<number, number>()
+    const list = cid.lookup(N('W'))
+    const items = list instanceof PDFArray ? list.asArray().map((x) => ctx.lookup(x)) : []
+    for (let i = 0; i < items.length; ) {
+      const a = numOf(items[i])
+      const b = items[i + 1]
+      if (a === undefined) break
+      if (b instanceof PDFArray) {
+        b.asArray().forEach((x, k) => widths.set(a + k, numOf(ctx.lookup(x)) ?? 0))
+        i += 2
+      } else {
+        const last = numOf(b)
+        const w = numOf(items[i + 2])
+        if (last === undefined || w === undefined) break
+        for (let c = a; c <= last && c - a <= 0xffff; c++) widths.set(c, w)
+        i += 3
+      }
+    }
+    for (const [c, w] of right) widths.set(c, w)
+    const sorted = [...widths].sort((x, y) => x[0] - y[0])
+    const out: PDFObject[] = []
+    for (let i = 0; i < sorted.length; ) {
+      let j = i
+      while (j + 1 < sorted.length && sorted[j + 1][0] === sorted[j][0] + 1) j++
+      out.push(PDFNumber.of(sorted[i][0]), ctx.obj(sorted.slice(i, j + 1).map((e) => e[1])))
+      i = j + 1
+    }
+    cid.set(N('W'), ctx.obj(out))
+  } else {
+    const first = numOf(u.dict.lookup(N('FirstChar'))) ?? 0
+    const old = u.dict.lookup(N('Widths'))
+    const values = old instanceof PDFArray ? old.asArray().map((x) => numOf(ctx.lookup(x)) ?? 0) : []
+    const lo = Math.min(first, ...right.keys())
+    const hi = Math.max(first + values.length - 1, ...right.keys())
+    const desc = u.dict.lookup(N('FontDescriptor'))
+    const missing = (desc instanceof PDFDict ? numOf(desc.lookup(N('MissingWidth'))) : undefined) ?? 0
+    const next = Array.from({ length: hi - lo + 1 }, (_, i) => right.get(lo + i) ?? values[lo + i - first] ?? missing)
+    u.dict.set(N('FirstChar'), PDFNumber.of(lo))
+    u.dict.set(N('LastChar'), PDFNumber.of(hi))
+    u.dict.set(N('Widths'), ctx.obj(next))
   }
 }
 
@@ -800,7 +978,7 @@ async function completeUnicode(r: Run, u: UsedFont, info: FontInfo): Promise<Map
   const map = new Map<number, string>()
   for (const code of u.codes) {
     const own = info.unicode(code)
-    const text = own && own !== '�' ? own : unicodeOf(prog.font, gid(code))
+    const text = validText(own) ? own : unicodeOf(prog.font, gid(code))
     if (!text) return null
     map.set(code, text)
   }
@@ -850,8 +1028,10 @@ async function fixFonts(r: Run): Promise<void> {
     const base = isUnsupported(info) ? nameOf(u.dict.lookup(N('BaseFont'))) ?? '' : info.baseFont
     const at: FontCheck = { label: (parseFontName(base).family || base || 'with no name').trim(), where: pagesText(pages.get(u.dict) ?? []) }
     const rendered = [...u.renderModes].some((m) => m !== 3)
+    for (const d of [u.dict, descendantOf(r.ctx, u.dict)]) if (d && !d.has(N('Type'))) d.set(N('Type'), N('Font'))
 
-    if (u.unicodeComplete) {
+    // contentUse counts U+0000, U+FEFF and U+FFFE as text; PDF/A-2u doesn't.
+    if (!isUnsupported(info) && [...u.codes].every((c) => validText(info.unicode(c)))) {
       // Nothing more needed for 2u.
     } else if (!isUnsupported(info) && u.embedded) {
       const map = await completeUnicode(r, u, info)
@@ -861,6 +1041,7 @@ async function fixFonts(r: Run): Promise<void> {
 
     if (u.embedded) {
       if (!isUnsupported(info)) {
+        await fixEmbedded(r, u, info, at)
         const bad = await notdefCodes(r, u, info)
         if (bad) add(r.blockers, `The font ${at.label} draws ${plural(bad, 'character', 'characters')} it has no glyph for (.notdef).`, at.where)
       }
@@ -924,10 +1105,13 @@ function toUnicodeCMap(map: Map<number, string>): Uint8Array {
 
 // ---------------------------------------------------------------- colour
 
-/** Whether anything draws in DeviceCMYK or DeviceRGB: colour space names anywhere, colour operators and inline pictures in every content stream. */
-function deviceSpaces(r: Run, dicts: PDFDict[]): { cmyk: boolean; rgb: boolean } {
+/**
+ * One pass over every content stream (pages, forms, patterns, Type3 glyphs): whether anything draws in DeviceCMYK or
+ * DeviceRGB (colour space names anywhere too), and whether an undefined operator hides between BX and EX.
+ */
+function scanContent(r: Run, dicts: PDFDict[]): { cmyk: boolean; rgb: boolean; bracketed: boolean } {
   const { doc, ctx } = r
-  const out = { cmyk: false, rgb: false }
+  const out = { cmyk: false, rgb: false, bracketed: false }
   const name = (o: PDFObject | undefined): void => {
     const n = nameOf(o)
     if (n === 'DeviceCMYK') out.cmyk = true
@@ -955,10 +1139,14 @@ function deviceSpaces(r: Run, dicts: PDFDict[]): { cmyk: boolean; rgb: boolean }
     }
   }
   for (const s of contents) {
-    if (out.cmyk && out.rgb) break
     const bytes = readStream(s)
     if (isUnsupported(bytes)) continue
+    let compat = 0
     for (const op of parseOps(bytes)) {
+      // contentUse skips operators bracketed by BX/EX, as PDF allows; PDF/A forbids them even there.
+      if (op.op === 'BX') compat++
+      else if (op.op === 'EX') compat = Math.max(0, compat - 1)
+      else if (compat > 0 && !KNOWN_OPS.has(op.op)) out.bracketed = true
       if (op.op === 'k' || op.op === 'K') out.cmyk = true
       else if (op.op === 'rg' || op.op === 'RG') out.rgb = true
       else if ((op.op === 'cs' || op.op === 'CS') && isName(op.args[0])) {
@@ -981,7 +1169,8 @@ function deviceSpaces(r: Run, dicts: PDFDict[]): { cmyk: boolean; rgb: boolean }
 function addDefaultSpaces(r: Run, dicts: PDFDict[]): void {
   const { doc, ctx } = r
   const comps = r.intent?.components ?? 3
-  const used = deviceSpaces(r, dicts)
+  const used = scanContent(r, dicts)
+  if (used.bracketed) add(r.blockers, "The drawing uses an instruction PDF doesn't define, which PDF/A forbids.")
   const wanted: [string, () => PDFObject, string][] = []
   if (used.cmyk && comps !== 4) wanted.push(['DefaultCMYK', () => ctx.obj([N('ICCBased'), ctx.register(ctx.flateStream(cmykProfile(), { N: 4 }))]), 'CMYK'])
   if (used.rgb && comps !== 3) wanted.push(['DefaultRGB', () => ctx.obj([N('ICCBased'), ctx.register(ctx.flateStream(getDefaultSRGBProfile(), { N: 3 }))]), 'RGB'])
@@ -1012,11 +1201,13 @@ function addDefaultSpaces(r: Run, dicts: PDFDict[]): void {
 
 async function prepare(doc: PDFDocument, dry: boolean): Promise<Run> {
   const r: Run = { doc, ctx: doc.context, dry, fixes: [], blockers: [], unicodeOk: true, intent: intentOf(doc), toUnicode: [] }
-  drawMissingLooks(r)
-  cleanAnnotations(r)
+  // Scripts and XFA go first: pdf-lib's getForm (used to draw missing field looks) drops XFA by itself.
   let dicts = allDicts(doc)
   removeScripts(r, dicts)
   removeAttachments(r, dicts)
+  drawMissingLooks(r)
+  cleanAnnotations(r)
+  dicts = allDicts(doc)
   fixStreams(r, dicts)
   fixLayers(r)
   dicts = allDicts(doc)

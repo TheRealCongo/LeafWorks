@@ -481,6 +481,167 @@ describe('keepPdfA', () => {
   })
 })
 
+/** Liberation Sans embedded whole as a simple TrueType font by hand, drawing "Hi" on a page, with the flags, encoding and width error asked for. */
+async function simpleTrueType(o: { flags: number; encoding?: string; widthError?: number }): Promise<Uint8Array> {
+  const { default: fontkit } = await import('@cantoo/fontkit')
+  const program = liberation('LiberationSans-Regular.ttf')
+  const font = fontkit.create(program) as import('@cantoo/fontkit').Font
+  const win = (await import('@shared/pdf/content/encodings')).encodingTable('WinAnsiEncoding')!
+  const { glyphUnicode } = await import('@shared/pdf/content/encodings')
+  const widths = Array.from({ length: 95 }, (_, i) => {
+    const text = glyphUnicode(win[32 + i] ?? '')
+    const g = text ? font.glyphForCodePoint(text.codePointAt(0)!) : null
+    return Math.round(((g?.advanceWidth ?? 0) * 1000) / font.unitsPerEm) + (o.widthError ?? 0)
+  })
+  return rawPage('BT /F1 12 Tf 50 300 Td (Hi) Tj ET', (doc) => {
+    const ctx = doc.context
+    const file = ctx.register(ctx.flateStream(program, { Length1: program.length }))
+    const desc = ctx.register(ctx.obj({ Type: 'FontDescriptor', FontName: 'LiberationSans', Flags: o.flags, FontBBox: [-200, -300, 1200, 1000], ItalicAngle: 0, Ascent: 905, Descent: -212, CapHeight: 729, StemV: 80, FontFile2: file }))
+    return { F1: { Type: 'Font', Subtype: 'TrueType', BaseFont: 'LiberationSans', FirstChar: 32, LastChar: 126, Widths: widths, FontDescriptor: desc, ...(o.encoding ? { Encoding: o.encoding } : {}) } }
+  })
+}
+
+/** A one-page file with `extra` applied to it before saving. */
+async function edited(extra: (doc: PDFDocument) => void | Promise<void>, base?: Uint8Array): Promise<Uint8Array> {
+  const doc = await PDFDocument.load(base ?? (await makePdf([{ lines: ['Edited'] }])), { updateMetadata: false })
+  await extra(doc)
+  return doc.save({ updateFieldAppearances: false })
+}
+
+/** Converts, keeps the result for veraPDF, and gives the loaded copy. */
+async function converted(name: string, file: Uint8Array, level: '2b' | '2u' = '2b'): Promise<{ doc: PDFDocument; fixes: string[] }> {
+  const { bytes, report } = await convertToPdfA(file, { level })
+  keep(`${name}-${level}.pdf`, bytes)
+  return { doc: await expectArchive(bytes, level === '2u' ? 'U' : 'B'), fixes: report.fixes.map((f) => f.what) }
+}
+
+describe('found in review', () => {
+  it('removes actions from form fields, SubmitForm too (PDF/A forbids /A on widgets and fields)', async () => {
+    const file = await edited(async (doc) => {
+      const button = doc.getForm().createButton('send')
+      button.addToPage('Send', doc.getPage(0), { x: 72, y: 300, width: 80, height: 24 })
+      button.acroField.getWidgets()[0].dict.set(N('A'), doc.context.obj({ S: 'SubmitForm', F: PDFString.of('https://example.com') }))
+    })
+    const { doc, fixes } = await converted('widget-action', file)
+    expect(fixes).toContain("Removed 1 action from form fields (PDF/A doesn't allow form fields to run actions).")
+    const widget = doc.getForm().getFields()[0].acroField.getWidgets()[0]
+    expect(widget.dict.has(N('A'))).toBe(false)
+  })
+
+  it('makes an embedded symbolic TrueType font with an encoding non-symbolic, so its encoding is allowed', async () => {
+    const { doc } = await converted('symbolic-tt', await simpleTrueType({ flags: 4, encoding: 'WinAnsiEncoding' }))
+    const f = contentUse(doc).fonts[0].dict
+    const flags = ((f.lookup(N('FontDescriptor')) as PDFDict).lookup(N('Flags')) as PDFNumber).asNumber()
+    expect(flags & 4).toBe(0)
+    expect(flags & 32).toBe(32)
+    expect(await pageTexts(await doc.save())).toEqual(['Hi'])
+  })
+
+  it('gives an embedded non-symbolic TrueType font with no encoding a WinAnsi one that draws the same glyphs', async () => {
+    const { doc } = await converted('nonsymbolic-tt', await simpleTrueType({ flags: 32 }))
+    const enc = contentUse(doc).fonts[0].dict.lookup(N('Encoding'))
+    expect(enc instanceof PDFName ? enc.decodeText() : String((enc as PDFDict).lookup(N('BaseEncoding')))).toMatch(/WinAnsiEncoding/)
+    expect(await pageTexts(await doc.save())).toEqual(['Hi'])
+  })
+
+  it("corrects an embedded font's stated widths to the font's own and says so", async () => {
+    const { doc, fixes } = await converted('wrong-widths', await simpleTrueType({ flags: 32, encoding: 'WinAnsiEncoding', widthError: 40 }))
+    expect(fixes).toContain("Corrected the letter widths the file states for the font Liberation Sans to the font's own (text may shift slightly).")
+    expect(doc).toBeTruthy()
+  })
+
+  it('blocks an undefined operator even inside BX/EX', async () => {
+    const report = await checkPdfA(await rawPage('BX /Foo bogusop EX'))
+    expect(report.blockers.map((b) => b.what)).toContain("The drawing uses an instruction PDF doesn't define, which PDF/A forbids.")
+  })
+
+  it('refuses 2u when a ToUnicode maps a used code to U+0000', async () => {
+    const file = await edited(async (doc) => {
+      const font = contentUse(doc).fonts[0]
+      const codes = [...font.codes].map((c) => `<${c.toString(16).padStart(4, '0')}> <0000>`)
+      const cmap = `/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /Bad def 1 begincodespacerange <0000> <FFFF> endcodespacerange ${codes.length} beginbfchar ${codes.join(' ')} endbfchar endcmap CMapName currentdict /CMap defineresource pop end end`
+      font.dict.set(N('ToUnicode'), doc.context.register(doc.context.flateStream(cmap)))
+    }, await withoutToUnicode(false))
+    expect((await checkPdfA(file)).unicodeOk).toBe(false)
+  })
+
+  it('lists every layer in a layer order that leaves one out', async () => {
+    const file = await edited((doc) => {
+      const ctx = doc.context
+      const one = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of('One') }))
+      const two = ctx.register(ctx.obj({ Type: 'OCG', Name: PDFString.of('Two') }))
+      doc.catalog.set(N('OCProperties'), ctx.obj({ OCGs: [one, two], D: { Name: PDFString.of('Default'), Order: [one] } }))
+    })
+    const { doc } = await converted('layer-order', file)
+    const order = ((doc.catalog.lookup(N('OCProperties')) as PDFDict).lookup(N('D')) as PDFDict).lookup(N('Order')) as PDFArray
+    expect(order.size()).toBe(2)
+  })
+
+  it('keeps one look (the shown state) for a comment whose normal look is a dictionary of states', async () => {
+    const file = await edited((doc) => {
+      const ctx = doc.context
+      const look = ctx.register(ctx.stream('1 0 0 RG 0 0 50 50 re S', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 50, 50] }))
+      doc.getPage(0).node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Square', Rect: [100, 100, 150, 150], F: 4, AS: 'On', AP: { N: { On: look } } })))
+    })
+    const { doc } = await converted('comment-states', file)
+    const annot = doc.context.lookup(doc.getPage(0).node.Annots()!.get(0)) as PDFDict
+    expect((annot.lookup(N('AP')) as PDFDict).lookup(N('N'))).toBeInstanceOf(PDFStream)
+  })
+
+  it('removes alternate presentations (slide shows) and page steps', async () => {
+    const file = await edited((doc) => {
+      doc.catalog.set(N('Names'), doc.context.obj({ AlternatePresentations: { Names: [] } }))
+      doc.getPage(0).node.set(N('PresSteps'), doc.context.obj({ Type: 'NavNode' }))
+    })
+    const { doc } = await converted('presentations', file)
+    expect((doc.catalog.lookup(N('Names')) as PDFDict | undefined)?.has(N('AlternatePresentations')) ?? false).toBe(false)
+    expect(doc.getPage(0).node.has(N('PresSteps'))).toBe(false)
+  })
+
+  it('draws a look for a comment with zero width but some height', async () => {
+    const file = await edited((doc) => {
+      doc.getPage(0).node.addAnnot(doc.context.register(doc.context.obj({ Type: 'Annot', Subtype: 'Square', Rect: [100, 100, 100, 200], C: [0, 0, 1], F: 4 })))
+    })
+    const { doc } = await converted('zero-width', file)
+    expect((doc.context.lookup(doc.getPage(0).node.Annots()!.get(0)) as PDFDict).has(N('AP'))).toBe(true)
+  })
+
+  it('names font dictionaries that lack /Type /Font', async () => {
+    const file = await rawPage('BT /F1 12 Tf 50 300 Td (Hi) Tj ET', () => ({ F1: { Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding' } }))
+    const { doc } = await converted('font-no-type', file)
+    expect(String(contentUse(doc).fonts[0].dict.lookup(N('Type')))).toBe('/Font')
+  })
+
+  it('removes an action with no type whose next action is JavaScript', async () => {
+    const file = await edited((doc) => {
+      const ctx = doc.context
+      doc.getPage(0).node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 200, 620], F: 4, Border: [0, 0, 0], A: { Next: { S: 'JavaScript', JS: PDFString.of('app.alert(9)') } } })))
+    })
+    const { doc } = await converted('untyped-action', file)
+    expect((doc.context.lookup(doc.getPage(0).node.Annots()!.get(0)) as PDFDict).has(N('A'))).toBe(false)
+  })
+
+  it('reports the XFA form removed even when a field needed a look drawn', async () => {
+    const file = await edited((doc) => {
+      const field = doc.getForm().createTextField('name')
+      field.addToPage(doc.getPage(0), { x: 72, y: 300, width: 200, height: 20 })
+      field.acroField.getWidgets()[0].dict.delete(N('AP'))
+      ;(doc.catalog.lookup(N('AcroForm')) as PDFDict).set(N('XFA'), PDFString.of('<xdp/>'))
+    })
+    const report = await checkPdfA(file)
+    expect(report.fixes.map((f) => f.what)).toContain('Removed the dynamic (XFA) form; the ordinary form fields stay.')
+  })
+
+  it("protects a file whose XMP can't be read without deleting that XMP", async () => {
+    const file = await edited((doc) => {
+      const bad = PDFRawStream.of(doc.context.obj({ Type: 'Metadata', Subtype: 'XML', Filter: 'FlateDecode' }), Uint8Array.of(1, 2, 3, 4, 5))
+      doc.catalog.set(N('Metadata'), doc.context.register(bad))
+    })
+    const out = await PDFDocument.load(await unlockPdf(await protectPdf(file, 'pw'), 'pw'), { updateMetadata: false })
+    expect(out.catalog.has(N('Metadata'))).toBe(true)
+  })
+})
+
 describe('refusals and claims', () => {
   it('refuses an encrypted file whose password LeafWorks was not given, and the check says why', async () => {
     await expect(convertToPdfA(pdfFixture('encrypted.pdf'))).rejects.toMatchObject({ code: 'pdfa' })
