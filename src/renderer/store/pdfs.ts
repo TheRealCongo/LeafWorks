@@ -137,6 +137,8 @@ export interface PdfDoc {
   fields: number
   signed: boolean
   standard: string | null
+  /** The PDF/A claim as read when the file was opened ('PDF/A-1'), or null. Kept after Enable editing; never re-read. */
+  archive: string | null
   undo: Snap[]
   redo: Snap[]
 }
@@ -285,7 +287,7 @@ export async function bake(id: string, opts: { quiet?: boolean } = {}): Promise<
   if (!d) return false
   let bytes = d.bytes
   if (d.formEdits) {
-    const doc = bridgeDoc(id)
+    const doc = d.locked ? null : bridgeDoc(id) // a view-only file never takes values typed into it
     if (doc) bytes = new Uint8Array(await doc.saveDocument())
     if (doc) bytes = await (await import('@shared/pdf/forms')).refreshAppearances(bytes) // values pdf.js saved without a look
   }
@@ -460,6 +462,8 @@ export async function addPdf(file: OpenedPdf, opts: { saved: boolean; page?: num
     pageCount = recovered
   }
   const props = locked ? null : await readProperties(bytes).catch(() => null)
+  const archive = props?.standard?.startsWith('PDF/A') ? props.standard : null
+  if (archive) locked = ARCHIVE_LOCK
   const id = newId('pdf_')
   const d: PdfDoc = {
     id,
@@ -481,12 +485,31 @@ export async function addPdf(file: OpenedPdf, opts: { saved: boolean; page?: num
     fields: fieldCount,
     signed: props?.signed ?? false,
     standard: props?.standard ?? null,
+    archive,
     undo: [],
     redo: []
   }
   usePdfs.setState((s) => ({ docs: [...s.docs, d], focused: id }))
   scanText(id)
   return id
+}
+
+/** Why a PDF/A file opens view-only, as the banner says it. */
+const ARCHIVE_LOCK = 'This file is an archive (PDF/A), so it opens view-only. Click Enable editing to change it.'
+
+/** True while a PDF/A file is view-only and Enable editing can open it up. */
+export const archiveLocked = (d: PdfDoc): boolean => d.archive !== null && d.locked === ARCHIVE_LOCK
+
+/**
+ * Enable editing (the PDF/A banner): the file can be changed from now on. The claim stays in `archive`. The viewer
+ * loads the file again, so nothing typed into a field while it was view-only survives, then the counts and the
+ * no-text scan run as they do for any other file (refresh starts the scan).
+ */
+export function enableEditing(id: string): void {
+  const d = pdfDoc(id)
+  if (!d || !archiveLocked(d)) return
+  patchPdf(id, { locked: null, formEdits: false, version: d.version + 1 })
+  void refresh(id)
 }
 
 async function tryRecover(bytes: Uint8Array): Promise<number> {
@@ -579,7 +602,7 @@ const exists = (p: string): Promise<boolean> => window.press.files.exists(p)
 export async function savePdf(id: string | null = usePdfs.getState().focused, opts: { as?: boolean; path?: string } = {}): Promise<boolean> {
   const d0 = pdfDoc(id)
   if (!d0) return false
-  if (d0.locked && (d0.pending.length > 0 || d0.bytes !== d0.saved)) {
+  if (d0.locked && (d0.pending.length > 0 || d0.bytes !== d0.saved || d0.formEdits)) {
     notify('warn', d0.locked)
     return false
   }

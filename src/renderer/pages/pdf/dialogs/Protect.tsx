@@ -13,7 +13,7 @@ import { Modal } from '../../../ui/dialogs'
 import { Toggle } from '../../../ui/Toggle'
 import { notify } from '../../../store/notices'
 import { Cancelled, runWithProgress } from '../../../store/progress'
-import { bakedBytes, openPdf, transform, usePdfs, type PdfDoc } from '../../../store/pdfs'
+import { archiveLocked, bakedBytes, openPdf, transform, usePdfs, type PdfDoc } from '../../../store/pdfs'
 import { setPage } from '../../../store/pages'
 import { usePdfUi } from '../../../store/pdfUi'
 import { drawPage } from '../renderPage'
@@ -480,7 +480,7 @@ export function PropertiesDialog({ d }: { d: PdfDoc }): JSX.Element {
         {p?.tagged ? 'Tagged for accessibility' : 'Not tagged for accessibility'}
         {p?.lang ? `, language ${p.lang}` : ', no language set'}.{p?.signed ? ' Signed.' : ''}
         {p?.standard ? ` Says it is ${p.standard}.` : ''}
-        {d.locked ? ' Protected: LeafWorks can read it but not change it.' : ''}
+        {archiveLocked(d) ? ' This file is an archive (PDF/A). Click Enable editing in the banner to change it.' : d.locked ? ' Protected: LeafWorks can read it but not change it.' : ''}
       </p>
       {perms === undefined ? null : perms === null ? (
         <p className="hint">The file sets no limits on what you can do with it.</p>

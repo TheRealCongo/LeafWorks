@@ -42,7 +42,7 @@ import { Chip } from '../../ui/Chip'
 import { promptText } from '../../ui/dialogs'
 import { notify } from '../../store/notices'
 import { useSettings } from '../../store/settings'
-import { addMark, closePdf, focusPdf, patchPdf, pdfDoc, setPdfPage, usePdfs, type PdfDoc } from '../../store/pdfs'
+import { addMark, archiveLocked, closePdf, enableEditing, focusPdf, patchPdf, pdfDoc, setPdfPage, usePdfs, type PdfDoc } from '../../store/pdfs'
 import { MARK_COLORS, setTool, setUi, usePdfUi, type Tool } from '../../store/pdfUi'
 import { CST_LEGEND, cstEntry } from '@shared/pdf/cst'
 import { mergeLineRects, pxRectToPdf, type PxRect } from './geometry'
@@ -115,7 +115,8 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
     if (sum) items.push({ key: 'signed', tone: sum.state === 'valid' ? 'info' : 'warn', text: sum.text + keep, sig: sum.state })
     else items.push({ key: 'signed', tone: 'warn', text: `This PDF is signed.${keep}`, sig: checks ? 'none' : 'checking' })
   }
-  if (d.locked) items.push({ key: 'locked', tone: 'warn', text: d.locked })
+  if (archiveLocked(d)) items.unshift({ key: 'pdfa', tone: 'info', text: d.locked ?? '' })
+  else if (d.locked) items.push({ key: 'locked', tone: 'warn', text: d.locked })
   if (d.noText.length > 0) {
     const list = d.noText.length > 8 ? `${d.noText.slice(0, 8).join(', ')} and ${d.noText.length - 8} more` : d.noText.join(', ')
     items.push({ key: 'notext', tone: 'info', text: `${d.noText.length} page${d.noText.length === 1 ? ' has' : 's have'} no text to select or search (page ${list}). Find can't see them.` })
@@ -126,6 +127,11 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
       {items.map((i) => (
         <div key={i.key} className={i.tone === 'warn' ? 'banner warn' : 'banner'} data-pdf-flag={i.key} {...(i.sig ? { 'data-sig-state': i.sig } : {})}>
           <span>{i.text}</span>
+          {i.key === 'pdfa' && (
+            <button type="button" className="btn sm" data-pdfa-enable onClick={() => enableEditing(d.id)}>
+              Enable editing
+            </button>
+          )}
           {i.key === 'signed' && (
             <button type="button" className="btn sm" data-open-signatures onClick={() => openDialog({ kind: 'signatures', docId: d.id })}>
               Signatures
@@ -182,6 +188,12 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
       if (cur) setPdfPage(cur, e.pageNumber)
     }
     const onScale = (): void => bumpLayout()
+    // A view-only file's form fields take no typing: their controls are inert (no click, no Tab focus). Links stay live.
+    const onAnnots = (e: { source?: { div?: HTMLElement } }): void => {
+      if (!pdfDoc(usePdfs.getState().focused)?.locked) return
+      for (const w of e.source?.div?.querySelectorAll<HTMLElement>('.annotationLayer section[class*="WidgetAnnotation"]') ?? []) w.inert = true
+    }
+    bus.on('annotationlayerrendered', onAnnots as never)
     bus.on('pagechanging', onPage as never)
     bus.on('scalechanging', onScale)
     bus.on('rotationchanging', onScale)
@@ -199,6 +211,7 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
     return () => {
       observer.disconnect()
       bus.off('pagechanging', onPage as never)
+      bus.off('annotationlayerrendered', onAnnots as never)
       void task.current?.destroy()
       setBridge(null)
       parts.current = null
@@ -249,9 +262,10 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
       p.viewer.currentScaleValue = scales.get(id) ?? 'page-width'
       p.viewer.currentPageNumber = Math.min(cur.page, doc.numPages)
       if (keepScroll !== undefined && cur.version > 0) el.scrollTop = keepScroll
-      // Typing in a form field on the page marks the PDF as changed; saving writes the values.
+      // Typing in a form field on the page marks the PDF as changed; saving writes the values. A view-only file ignores it.
       ;(doc.annotationStorage as unknown as { onSetModified: (() => void) | null }).onSetModified = () => {
-        if (pdfDoc(id)) patchPdf(id, { formEdits: true })
+        const now = pdfDoc(id)
+        if (now && !now.locked) patchPdf(id, { formEdits: true })
       }
       setBridge({ id, version: cur.version, doc, viewer: p.viewer, bus: p.bus, finder: p.finder, container: el })
       bumpLayout()
@@ -305,7 +319,7 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
   }, [])
 
   return (
-    <div className="viewer-wrap" ref={wrap} data-active-tool={tool} hidden={!d} onKeyDown={onKey}>
+    <div className="viewer-wrap" ref={wrap} data-active-tool={tool} data-locked={d?.locked ? '' : undefined} hidden={!d} onKeyDown={onKey}>
       {d && findOpen && <FindBar d={d} />}
       <div className="viewer-scroll" ref={container} tabIndex={0} data-viewer-scroll aria-label="PDF pages">
         <div className="pdfViewer" ref={viewerEl} />
