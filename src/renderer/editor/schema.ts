@@ -38,7 +38,11 @@ function textBlock(name: string, type: string, tag: string, extra: Record<string
   })
 }
 
-export const TgDocument = Node.create({ name: 'doc', topNode: true, content: 'tgBlock+' })
+/**
+ * The document. `meta`: the front matter (PressDoc.meta), kept here so that a change to it is a step like any other:
+ * it undoes, marks the document unsaved and runs the checks again. It is never drawn by the editor itself.
+ */
+export const TgDocument = Node.create({ name: 'doc', topNode: true, content: 'tgBlock+', addAttributes: () => ({ meta: { default: [], rendered: false } }) })
 
 export const TgPara = textBlock('tgPara', 'para', 'p', { ...attr('numbered', false), ...attr('label', null) }, (a) => ({
   class: a.numbered ? 'para numbered' : 'para',

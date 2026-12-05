@@ -19,7 +19,7 @@ import { renumber } from '@shared/tg/numbering'
 import { rewriteRefs } from '@shared/tg/refs'
 import { contentKey, derivedKey } from '@shared/tg/keys'
 import { newId } from '@shared/ids'
-import { blockToPm, pmToBlock, pmToDoc, rememberSources, structureKey, type KeepMap } from './pm'
+import { blockToPm, metaOf, pmToBlock, pmToDoc, rememberSources, sameMeta, structureKey, type KeepMap } from './pm'
 import { NODE } from './schema'
 import { editorDoc, tgDocKey } from './docState'
 import { TgInputRules } from './inputRules'
@@ -171,6 +171,8 @@ export function applyDocToEditor(editor: Editor, next: PressDoc, link: TgSession
     if (!nodes.length && cur.childCount - j - i === cur.childCount) nodes.push(blockToPm(schema, { id: newId('b_'), type: 'para', numbered: false, label: null, text: [] }))
     tr.replaceWith(from, to, nodes)
   }
+  // The front matter is the document's attribute: a change to it is a step, so it undoes and counts as a change.
+  if (!sameMeta(metaOf(cur), next.meta)) tr.setDocAttribute('meta', next.meta)
   tr.setMeta(DOC_META, next)
   if (opts.merge) tr.setMeta('appendedTransaction', opts.merge)
   else tr = closeHistory(tr)

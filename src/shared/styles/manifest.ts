@@ -215,6 +215,16 @@ export function styleForDoc(doc: PressDoc, styles: readonly StyleManifest[] = al
   return styles.find((s) => s.id === id) ?? BUILTIN_STYLES.find((s) => s.id === id) ?? PAPER_STYLE
 }
 
+/**
+ * The style a document names that LeafWorks doesn't have (a typo, a style's name in place of its id, a Bifrost Press
+ * style such as tfh-guide, a user style that didn't load), or null. Such a document prints as Paper (styleForDoc).
+ */
+export function unknownStyleOf(doc: PressDoc, styles: readonly StyleManifest[] = allStyles()): string | null {
+  const id = getMeta(doc, 'style')
+  if (!id) return null
+  return styles.some((s) => s.id === id) || isBuiltinStyle(id) ? null : id
+}
+
 /** The `release` key: 'public' (the default) or 'unit'. */
 export function releaseOf(doc: PressDoc): 'public' | 'unit' {
   return getMeta(doc, 'release') === 'unit' ? 'unit' : 'public'

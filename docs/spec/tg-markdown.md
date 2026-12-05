@@ -46,7 +46,7 @@ cover_title: CLIPWORKS | USER GUIDE
 | `date` | both | Publication date, as written ("14 October 2026"). It also becomes the PDF's creation and modification date, so rebuilding the same source gives the same metadata. |
 | `pdf_subject` | both | PDF Subject |
 | `author` | both | PDF Author (may be empty) |
-| `style` | LeafWorks | Style id (`guide`, `paper`, `opord`, or a user style). Without it, LeafWorks uses `guide` when `cover_title` is present, otherwise `paper`. LeafWorks never writes this key unless the user changes the style. |
+| `style` | LeafWorks | Style id (`guide`, `paper`, `opord`, `training-guide`, `memo`, or a user style). Without it, LeafWorks uses `guide` when `cover_title` is present, otherwise `paper`. An id LeafWorks doesn't have prints as `paper`, with a Preflight warning (`unknown-style`). LeafWorks never writes this key unless the user picks a style (New TG document, the Style readout, Library › Styles). |
 | `release` | LeafWorks | `public` or `unit`: picks the word list (see Preflight). Default `public`. |
 | `cover_logo` | LeafWorks | Relative path to an image for the cover. Without it, the Guide style draws no logo. |
 | `banner` | LeafWorks | The OPORD style's classification-style line, printed at the top and bottom of every page. Empty or missing: no line. |
@@ -222,6 +222,7 @@ such as reading ease.
 | Code | Severity | Rule | From |
 |---|---|---|---|
 | `missing-meta` | error | A front-matter key the style requires is missing or empty | `build_guide.py` |
+| `unknown-style` | warning | The `style` key names a style LeafWorks doesn't have (a typo, a style's name, a Bifrost Press style, a user style that didn't load), so the document prints as Paper | |
 | `missing-header` | error | A Chapter or Appendix has no `<!-- header: -->`, or it is longer than 3 words | `build_guide.py` |
 | `chapter-order` | error | Chapters are not 1..n in order | `check_guide.py` |
 | `appendix-order` | error | Appendixes are not A, B, C... in order | `check_guide.py` |

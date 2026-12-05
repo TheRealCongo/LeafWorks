@@ -21,7 +21,7 @@ const RULE_OPTS: Partial<Record<IssueCode, { pass?: object; fail?: object }>> = 
 describe('preflight on the source', () => {
   it('has a rule for every code in the spec, in the spec\'s order', () => {
     expect(RULES.map((r) => r.code)).toEqual([
-      'missing-meta', 'missing-header', 'chapter-order', 'appendix-order', 'label-sequence', 'orphan-series',
+      'missing-meta', 'unknown-style', 'missing-header', 'chapter-order', 'appendix-order', 'label-sequence', 'orphan-series',
       'broken-reference', 'table-shape', 'table-caption', 'figure-missing', 'figure-width', 'unsupported-markup',
       'prohibited-word', 'todo', 'empty-block', 'long-lead-in', 'figure-alt', 'caption-empty', 'link-bare-url'
     ])
@@ -48,6 +48,18 @@ describe('what each rule reports', () => {
     const r = of(check('missing-meta.fail'), 'missing-meta')
     expect(r.map((i) => [i.severity, i.at.label, i.at.line])).toEqual([['error', 'authority', 1], ['error', 'date', 5]])
     expect(r[0].message).toBe('The front matter has no authority, which the Guide style needs. Add "authority: ..." between the --- lines at the top.')
+  })
+
+  it('unknown-style names the style the document asks for and the one it prints in (B53)', () => {
+    const r = of(check('unknown-style.fail'), 'unknown-style')
+    expect(r.map((i) => [i.severity, i.at.id, i.at.label])).toEqual([['warning', 'meta', 'style']])
+    expect(r[0].message).toBe("LeafWorks doesn't have the tfh-guide style this document names, so it prints as Paper. Choose a style with Style in the top bar.")
+    // A style's name in place of its id, and a user style that didn't load, are the same case.
+    const named = preflightSource(parseTg('---\ntitle: T\nstyle: ACT Paper\n---\n\nText.\n'))
+    expect(of(named, 'unknown-style').map((i) => i.message)).toEqual(["LeafWorks doesn't have the ACT Paper style this document names, so it prints as Paper. Choose a style with Style in the top bar."])
+    // No style named, or one LeafWorks has: nothing to say.
+    expect(of(preflightSource(parseTg('---\ntitle: T\n---\n\nText.\n')), 'unknown-style')).toEqual([])
+    expect(of(preflightSource(parseTg('---\ntitle: T\nstyle: memo\n---\n\nText.\n')), 'unknown-style')).toEqual([])
   })
 
   it('missing-header: none, and more than three words', () => {

@@ -5,13 +5,13 @@ import type { Block, Inline, PressDoc } from '../tg/model'
 import { getMeta } from '../tg/model'
 import { plainText } from '../tg/inline'
 import { findRefs, refFields } from '../tg/refs'
-import type { StyleManifest, WordRule } from '../styles/manifest'
+import { type StyleManifest, type WordRule, unknownStyleOf } from '../styles/manifest'
 import { TODO_PATTERNS } from '../styles/wordLists'
 
 // ---------------------------------------------------------------- types
 
 export type IssueCode =
-  | 'missing-meta' | 'missing-header' | 'chapter-order' | 'appendix-order' | 'label-sequence' | 'orphan-series'
+  | 'missing-meta' | 'unknown-style' | 'missing-header' | 'chapter-order' | 'appendix-order' | 'label-sequence' | 'orphan-series'
   | 'long-sentence' | 'long-paragraph' | 'late-definition'
   | 'broken-reference' | 'table-shape' | 'table-caption' | 'figure-missing' | 'figure-width' | 'unsupported-markup'
   | 'prohibited-word' | 'todo' | 'empty-block' | 'long-lead-in' | 'figure-alt' | 'caption-empty' | 'link-bare-url'
@@ -122,6 +122,13 @@ export const missingMeta: Rule = (ctx) => {
     else if (!v.trim()) out.push(issue('missing-meta', 'error', `The front matter's ${key} is empty, and the ${ctx.style.name} style needs it. Fill it in.`, { id: META_ID, label: key }))
   }
   return out
+}
+
+/** The document names a style LeafWorks doesn't have, so it prints in another one (Paper). */
+export const unknownStyle: Rule = (ctx) => {
+  const id = unknownStyleOf(ctx.doc)
+  if (!id || ctx.style.id === id) return []
+  return [issue('unknown-style', 'warning', `LeafWorks doesn't have the ${id} style this document names, so it prints as ${ctx.style.name}. Choose a style with Style in the top bar.`, { id: META_ID, label: 'style' })]
 }
 
 /**
@@ -463,6 +470,7 @@ export const linkBareUrl: Rule = (ctx) => {
 /** Every rule, in the spec's order. */
 export const RULES: { code: IssueCode; rule: Rule }[] = [
   { code: 'missing-meta', rule: missingMeta },
+  { code: 'unknown-style', rule: unknownStyle },
   { code: 'missing-header', rule: missingHeader },
   { code: 'chapter-order', rule: chapterOrder },
   { code: 'appendix-order', rule: appendixOrder },

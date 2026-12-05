@@ -3,15 +3,16 @@
  * go back out as PressDocs (serializeTg writes the file).
  *
  * - docToPm(doc, schema): one top-level node per block, with the block's id and derived numbers as attributes.
- * - pmToDoc(pm, base, keep): the blocks back. Document-level fields (front matter, line endings...) come from
- *   `base`; each block's source fields (src, srcKey, gapAfter, gapSrc, danglingRefs) come from `keep`, by id, so
- *   blocks nobody changed are written back byte for byte.
+ * - pmToDoc(pm, base, keep): the blocks back, and the front matter from the document's `meta` attribute. The other
+ *   document-level fields (line endings, the front matter's source text...) come from `base`; each block's source
+ *   fields (src, srcKey, gapAfter, gapSrc, danglingRefs) come from `keep`, by id, so blocks nobody changed are written
+ *   back byte for byte.
  *
  * Conversions are cached per ProseMirror node: unchanged top-level nodes keep their identity across
  * transactions, so typing converts only the block being typed in.
  */
 import type { Mark as PmMark, Node as PmNode, Schema } from '@tiptap/pm/model'
-import type { Block, Caption, Inline, Mark, PressDoc, Run } from '@shared/tg/model'
+import type { Block, Caption, Inline, Mark, MetaEntry, PressDoc, Run } from '@shared/tg/model'
 import { normalizeInline } from '@shared/tg/inline'
 import { newId } from '@shared/ids'
 import { NODE } from './schema'
@@ -95,7 +96,17 @@ export function blockToPm(schema: Schema, b: Block): PmNode {
 
 export function docToPm(doc: PressDoc, schema: Schema): PmNode {
   const blocks = doc.blocks.length ? doc.blocks.map((b) => blockToPm(schema, b)) : [blockToPm(schema, { id: newId('b_'), type: 'para', numbered: false, label: null, text: [] })]
-  return schema.topNodeType.create(null, blocks)
+  return schema.topNodeType.create({ meta: doc.meta }, blocks)
+}
+
+/** The front matter the editor's document holds (its `meta` attribute). */
+export function metaOf(pm: PmNode): MetaEntry[] {
+  return Array.isArray(pm.attrs.meta) ? (pm.attrs.meta as MetaEntry[]) : []
+}
+
+/** Whether two front matters hold the same keys and values, in the same order. */
+export function sameMeta(a: readonly MetaEntry[], b: readonly MetaEntry[]): boolean {
+  return a.length === b.length && a.every((e, k) => e.key === b[k].key && e.value === b[k].value)
 }
 
 // ---------------------------------------------------------------- nodes to blocks
@@ -165,7 +176,8 @@ export function pmToBlock(node: PmNode, keep: KeepMap): Block {
 export function pmToDoc(pm: PmNode, base: PressDoc, keep: KeepMap): PressDoc {
   const blocks: Block[] = []
   pm.forEach((node) => blocks.push(pmToBlock(node, keep)))
-  return { ...base, blocks }
+  const meta = metaOf(pm)
+  return { ...base, meta: sameMeta(meta, base.meta) ? base.meta : meta, blocks }
 }
 
 /** Whether the top-level block at `pos` sits in a chapter or appendix: the last part before it is not a front part. */
