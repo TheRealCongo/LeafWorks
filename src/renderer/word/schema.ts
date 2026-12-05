@@ -112,7 +112,8 @@ export const WTable = Node.create({
   group: 'wBlock',
   content: 'wRow+',
   isolating: true,
-  addAttributes: () => ({ lead: hidden([]), borders: { default: true, rendered: false } }),
+  // `lead`: kept elements before the first row (w:tblPr, w:tblGrid first); `trail`: those after the last row.
+  addAttributes: () => ({ lead: hidden([]), trail: hidden([]), borders: { default: true, rendered: false } }),
   parseHTML: () => [{ tag: 'table' }],
   renderHTML: ({ node }) => ['table', { class: 'lw-wt', ...(node.attrs.borders ? { 'data-borders': '' } : {}) }, ['tbody', 0]]
 })
@@ -120,7 +121,9 @@ export const WTable = Node.create({
 export const WRow = Node.create({
   name: 'wRow',
   content: 'wCell+',
-  addAttributes: () => ({ lead: hidden([]) }),
+  // `before`: kept elements between the row before and this one (a content control of rows, a bookmark); `lead`:
+  // those before its first cell (w:trPr first); `trail`: those after its last cell.
+  addAttributes: () => ({ lead: hidden([]), before: hidden([]), trail: hidden([]) }),
   parseHTML: () => [{ tag: 'tr' }],
   renderHTML: () => ['tr', 0]
 })
@@ -129,7 +132,8 @@ export const WCell = Node.create({
   name: 'wCell',
   content: 'wBlock+',
   isolating: true,
-  addAttributes: () => ({ tcPr: hidden(), span: hidden(1), merge: hidden() }),
+  // `before`: kept elements between the cell before and this one (a cell in a content control).
+  addAttributes: () => ({ tcPr: hidden(), span: hidden(1), merge: hidden(), before: hidden([]) }),
   parseHTML: () => [{ tag: 'td' }, { tag: 'th' }],
   renderHTML: ({ node }) => ['td', { ...(Number(node.attrs.span) > 1 ? { colspan: String(node.attrs.span) } : {}), ...(node.attrs.merge === 'continue' ? { 'data-merged': '' } : {}) }, 0]
 })

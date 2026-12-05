@@ -8,7 +8,7 @@ import { Editor, type JSONContent } from '@tiptap/core'
 import { applyCommentOps, readBody, readComments, readPackage, readStyles, writeDocx, writePackage, type CommentOp } from '@renderer/word/docx'
 import { blankDocx } from '@renderer/word/template'
 import { wordExtensions } from '@renderer/word/schema'
-import { insertWordImage } from '@renderer/word/commands'
+import { addRow, deleteRow, insertWordImage } from '@renderer/word/commands'
 import { disposeWordSession, keepPicture, openDetachedWord, pictureUrl, wordBytes } from '@renderer/store/words'
 
 const url = (path: string): string => `blob:test/${path}`
@@ -129,5 +129,55 @@ describe('pasting from another open Word document (B43)', () => {
     expect((bodyOf(wordBytes(a)).match(/footnoteReference/g) ?? []).length).toBe(2)
     disposeWordSession(a)
     disposeWordSession(b)
+  })
+})
+
+describe('tables kept as Word wrote them (B44, B45)', () => {
+  const tc = (t: string): string => `<w:tc><w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr><w:p><w:r><w:t>${t}</w:t></w:r></w:p></w:tc>`
+  const tr = (...cells: string[]): string => `<w:tr>${cells.join('')}</w:tr>`
+  const sdt = (inner: string): string => `<w:sdt><w:sdtPr><w:id w:val="7"/></w:sdtPr><w:sdtContent>${inner}</w:sdtContent></w:sdt>`
+  /** A form: a header row, a repeating section of item rows in a content control, a bookmark, a total row; a cell in a content control between two cells. */
+  const FORM =
+    `<w:tbl><w:tblPr><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/><w:gridCol w:w="2000"/></w:tblGrid>` +
+    tr(tc('H1'), tc('H2'), tc('H3')) +
+    sdt(tr(tc('I1'), tc('I2'), tc('I3'))) +
+    `<w:bookmarkStart w:id="9" w:name="Totals"/>` +
+    tr(tc('A'), sdt(tc('B')), tc('C')) +
+    `<w:bookmarkEnd w:id="9"/></w:tbl><w:p/>`
+  const order = (xml: string): string => [...xml.matchAll(/<w:t>([^<]*)<\/w:t>|<w:(bookmarkStart|bookmarkEnd)\b/g)].map((m) => m[1] ?? m[2]).join(',')
+
+  it('rows and cells in content controls, and bookmarks between rows, stay where they were on save', () => {
+    const o = open(withBody(FORM))
+    expect(order(bodyOf(save(o)))).toBe('H1,H2,H3,I1,I2,I3,bookmarkStart,A,B,C,bookmarkEnd')
+  })
+
+  it('they stay in place when the table is edited too', () => {
+    const s = openDetachedWord(withBody(FORM), null)
+    let at = -1
+    s.editor.state.doc.descendants((n, pos) => {
+      if (at < 0 && n.type.name === 'wCell' && n.textContent === 'H1') at = pos + 2
+      return at < 0
+    })
+    s.editor.commands.setTextSelection(at)
+    expect(addRow(s.editor, true)).toBe(true)
+    expect(order(bodyOf(wordBytes(s)))).toBe('H1,H2,H3,I1,I2,I3,bookmarkStart,A,B,C,bookmarkEnd')
+    // Deleting the row after the bookmark keeps the bookmark (the cell in a content control goes with its row).
+    s.editor.state.doc.descendants((n, pos) => {
+      if (n.type.name === 'wCell' && n.textContent === 'A') at = pos + 2
+      return true
+    })
+    s.editor.commands.setTextSelection(at)
+    expect(deleteRow(s.editor)).toBe(true)
+    expect(order(bodyOf(wordBytes(s)))).toBe('H1,H2,H3,I1,I2,I3,bookmarkStart,bookmarkEnd')
+    disposeWordSession(s)
+  })
+
+  it('an untouched table whose rows leave grid columns out (gridBefore, gridAfter) keeps all its grid columns', () => {
+    const xml =
+      `<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/><w:gridCol w:w="1000"/></w:tblGrid>` +
+      `<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>${tc('a')}${tc('b')}${tc('c')}</w:tr>` +
+      `<w:tr><w:trPr><w:gridAfter w:val="1"/></w:trPr>${tc('d')}${tc('e')}${tc('f')}</w:tr></w:tbl><w:p/>`
+    const o = open(withBody(xml))
+    expect((bodyOf(save(o)).match(/<w:gridCol /g) ?? []).length).toBe(4)
   })
 })

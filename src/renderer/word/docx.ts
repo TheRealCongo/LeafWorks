@@ -742,30 +742,42 @@ function tableHasBorders(tbl: Element, ctx: ReadCtx): boolean {
   return false
 }
 
+/**
+ * A table: its rows and cells, and everything else kept where it was. What comes before the first row (w:tblPr,
+ * w:tblGrid) is the table's `lead` and what comes after the last its `trail`; what sits between two rows (a content
+ * control of rows, a bookmark) goes with the row after it (`before`). Inside a row the same: before its first cell
+ * (w:trPr) the row's `lead`, between cells the next cell's `before`, after the last the row's `trail`.
+ */
 function readTable(tbl: Element, ctx: ReadCtx): JSONContent {
   const lead: string[] = []
   const rows: JSONContent[] = []
+  let between: string[] = []
   for (const c of elementsOf(tbl)) {
     if (isW(c, 'tr')) {
       const rowLead: string[] = []
       const cells: JSONContent[] = []
+      let inRow: string[] = []
       for (const k of elementsOf(c)) {
         if (isW(k, 'tc')) {
           const tcPr = wChild(k, 'tcPr')
           const blocks = readBlocks(k, ctx)
           cells.push({
             type: 'wCell',
-            attrs: { tcPr: tcPr ? keep(tcPr) : null, span: num(wVal(wChild(tcPr, 'gridSpan'))) ?? 1, merge: wChild(tcPr, 'vMerge') ? (wVal(wChild(tcPr, 'vMerge')) ?? 'continue') : null },
+            attrs: { tcPr: tcPr ? keep(tcPr) : null, span: num(wVal(wChild(tcPr, 'gridSpan'))) ?? 1, merge: wChild(tcPr, 'vMerge') ? (wVal(wChild(tcPr, 'vMerge')) ?? 'continue') : null, before: inRow },
             content: blocks.length ? blocks : [emptyParagraph()]
           })
-        } else rowLead.push(keep(k))
+          inRow = []
+        } else if (cells.length) inRow.push(keep(k))
+        else rowLead.push(keep(k))
       }
-      if (!cells.length) cells.push({ type: 'wCell', attrs: { tcPr: null, span: 1, merge: null }, content: [emptyParagraph()] })
-      rows.push({ type: 'wRow', attrs: { lead: rowLead }, content: cells })
-    } else lead.push(keep(c))
+      if (!cells.length) cells.push({ type: 'wCell', attrs: { tcPr: null, span: 1, merge: null, before: [] }, content: [emptyParagraph()] })
+      rows.push({ type: 'wRow', attrs: { lead: rowLead, before: between, trail: inRow }, content: cells })
+      between = []
+    } else if (rows.length) between.push(keep(c))
+    else lead.push(keep(c))
   }
   if (!rows.length) return { type: 'wRawBlock', attrs: { ref: keep(tbl), kind: 'table', text: tbl.textContent ?? '' } }
-  return { type: 'wTable', attrs: { lead, borders: tableHasBorders(tbl, ctx) }, content: rows }
+  return { type: 'wTable', attrs: { lead, trail: between, borders: tableHasBorders(tbl, ctx) }, content: rows }
 }
 
 export const emptyParagraph = (): JSONContent => ({ type: 'wParagraph', attrs: { pPr: null, style: null, align: null, numId: null, ilvl: 0, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null } })
@@ -1665,7 +1677,11 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
   const tbl = make(ctx, 'tbl')
   const lead = ((n.attrs?.lead as string[] | undefined) ?? []).map((r) => imported(ctx, r)).filter((e): e is Element => !!e)
   const rows = n.content ?? []
-  const cols = Math.max(1, ...rows.map((r) => (r.content ?? []).reduce((s, c) => s + (Number(c.attrs?.span) || 1), 0)))
+  // The grid columns the widest row covers: the ones it leaves out at its start and end (w:gridBefore, w:gridAfter)
+  // and its cells' spans.
+  const trPrOf = (r: JSONContent): Element | null => ((r.attrs?.lead as string[] | undefined) ?? []).map((ref) => keptElement(ref)).find((e) => !!e && isW(e, 'trPr')) ?? null
+  const skipped = (r: JSONContent, local: string): number => num(wVal(wChild(trPrOf(r), local))) ?? 0
+  const cols = Math.max(1, ...rows.map((r) => skipped(r, 'gridBefore') + (r.content ?? []).reduce((s, c) => s + (Number(c.attrs?.span) || 1), 0) + skipped(r, 'gridAfter')))
   if (!lead.some((e) => isW(e, 'tblPr'))) {
     const tblPr = make(ctx, 'tblPr')
     tblPr.appendChild(make(ctx, 'tblW', { w: '0', type: 'auto' }))
@@ -1690,15 +1706,21 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
   }
   for (const e of lead) tbl.appendChild(e)
   const widths = elementsOf(lead.find((e) => isW(e, 'tblGrid'))!).filter((e) => isW(e, 'gridCol')).map((e) => Number(wAttr(e, 'w')) || 0)
-  for (const r of rows) {
-    const tr = make(ctx, 'tr')
-    for (const ref of (r.attrs?.lead as string[] | undefined) ?? []) {
+  // Kept elements go back where they were read (readTable): between rows, between cells, after the last.
+  const putKept = (parent: Element, refs: unknown): void => {
+    for (const ref of (refs as string[] | undefined) ?? []) {
       const e = imported(ctx, ref)
-      if (e) tr.appendChild(e)
+      if (e) parent.appendChild(e)
     }
+  }
+  for (const r of rows) {
+    putKept(tbl, r.attrs?.before)
+    const tr = make(ctx, 'tr')
+    putKept(tr, r.attrs?.lead)
     // The grid column each cell starts at (after the columns the row leaves out), for the width of a sized cell.
     let col = num(wVal(wChild(wChild(tr, 'trPr'), 'gridBefore'))) ?? 0
     for (const c of r.content ?? []) {
+      putKept(tr, c.attrs?.before)
       const tc = make(ctx, 'tc')
       tc.appendChild(cellProps(ctx, c, widths, col))
       col += Math.max(1, Number(c.attrs?.span) || 1)
@@ -1708,8 +1730,10 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
       for (const b of blocks) tc.appendChild(b)
       tr.appendChild(tc)
     }
+    putKept(tr, r.attrs?.trail)
     tbl.appendChild(tr)
   }
+  putKept(tbl, n.attrs?.trail)
   return tbl
 }
 
