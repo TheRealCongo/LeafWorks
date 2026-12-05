@@ -6,6 +6,10 @@
 import { Extension, type Editor } from '@tiptap/core'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { Node as PmNode, MarkType } from '@tiptap/pm/model'
+import {
+  cellOf, cellRange, deleteColumns, deleteRows, gridOfModel, insertColumn, insertRow, mergeCells, normalizeMerges, splitCell, tableGrid, tableModel, tableNode, whyNoSplit,
+  type CellTarget, type Slot, type TableModel
+} from './tableGrid'
 
 /** The paragraphs the selection touches, with their positions. */
 export function paragraphsIn(state: EditorState): { node: PmNode; pos: number }[] {
@@ -172,119 +176,93 @@ export function insertWordImage(editor: Editor, attrs: { media: string; src: str
 
 // ---------------------------------------------------------------- tables
 
-/** The table cell around the caret: the table, the row and the cell, with positions. */
-function cellAt(state: EditorState): { table: PmNode; tablePos: number; row: number; col: number } | null {
-  const $from = state.selection.$from
-  for (let d = $from.depth; d > 0; d--) {
-    if ($from.node(d).type.name === 'wCell' && d >= 2) return { table: $from.node(d - 2), tablePos: $from.before(d - 2), row: $from.index(d - 2), col: $from.index(d - 1) }
-  }
-  return null
-}
+/** The table cell around the caret. */
+const cellAt = (state: EditorState): ReturnType<typeof cellOf> => cellOf(state.selection.$from)
 
 export const inTable = (state: EditorState): boolean => !!cellAt(state)
 
-/** Adds a row above or below the caret's, as wide as it, the caret in its cell. */
-export function addRow(editor: Editor, below: boolean): boolean {
-  const at = cellAt(editor.state)
-  if (!at) return false
-  const { schema } = editor.state
-  const rowNode = at.table.child(at.row)
-  const row = schema.nodes.wRow.create({ lead: [] }, Array.from({ length: rowNode.childCount }, (_v, k) => schema.nodes.wCell.create({ tcPr: null, span: rowNode.child(k).attrs.span, merge: null }, schema.nodes.wParagraph.create())))
-  let pos = at.tablePos + 1
-  for (let r = 0; r < at.row + (below ? 1 : 0); r++) pos += at.table.child(r).nodeSize
-  const tr = editor.state.tr.insert(pos, row)
-  tr.setSelection(TextSelection.near(tr.doc.resolve(pos + 3)))
-  editor.view.dispatch(tr.scrollIntoView())
-  editor.view.focus()
-  return true
+/** Whether the selection runs over two or more cells of a table (Merge cells has something to merge). */
+export const canMergeCells = (state: EditorState): boolean => !!cellRange(state)
+
+/** Where the cell covering `target` starts (the first cell of its merge down), in a table at `tablePos`. */
+function cellStart(table: PmNode, tablePos: number, target: CellTarget): number {
+  const g = tableGrid(table)
+  const row = Math.max(0, Math.min(target.row, g.rows.length - 1))
+  const s = g.top(g.at(row, target.col) ?? g.rows[row][g.rows[row].length - 1])
+  let pos = tablePos + 2
+  for (let r = 0; r < s.row; r++) pos += table.child(r).nodeSize
+  for (let c = 0; c < s.index; c++) pos += table.child(s.row).child(c).nodeSize
+  return pos
 }
 
-/** Adds a column left or right of the caret's in every row. */
-export function addColumn(editor: Editor, right: boolean): boolean {
-  const at = cellAt(editor.state)
+/**
+ * One table edit as one transaction: the edit changes a plain copy of the caret's table (tableGrid.ts), which replaces
+ * the table, with the caret in the cell the edit names; or the edit says the whole table goes.
+ */
+function editTable(editor: Editor, edit: (m: TableModel, s: Slot) => CellTarget | 'table' | false): boolean {
+  const { state } = editor
+  const at = cellAt(state)
   if (!at) return false
-  const { schema } = editor.state
-  const tr = editor.state.tr
-  // Last row first, so earlier positions stay valid.
-  const rows: number[] = []
-  let pos = at.tablePos + 1
-  at.table.forEach((row) => {
-    rows.push(pos)
-    pos += row.nodeSize
-  })
-  for (let r = rows.length - 1; r >= 0; r--) {
-    const row = at.table.child(r)
-    const k = Math.min(at.col + (right ? 1 : 0), row.childCount)
-    let cellPos = rows[r] + 1
-    for (let c = 0; c < k; c++) cellPos += row.child(c).nodeSize
-    tr.insert(cellPos, schema.nodes.wCell.create(null, schema.nodes.wParagraph.create()))
-  }
-  editor.view.dispatch(tr.scrollIntoView())
-  editor.view.focus()
-  return true
-}
-
-export function deleteRow(editor: Editor): boolean {
-  const at = cellAt(editor.state)
-  if (!at) return false
-  const tr = editor.state.tr
-  if (at.table.childCount === 1) tr.delete(at.tablePos, at.tablePos + at.table.nodeSize)
+  const m = tableModel(at.table)
+  const s = gridOfModel(m).rows[at.row]?.[at.col]
+  if (!s) return false
+  const done = edit(m, s)
+  if (done === false) return false
+  const end = at.tablePos + at.table.nodeSize
+  const tr = state.tr
+  if (done === 'table') tr.delete(at.tablePos, end)
   else {
-    let pos = at.tablePos + 1
-    for (let r = 0; r < at.row; r++) pos += at.table.child(r).nodeSize
-    tr.delete(pos, pos + at.table.child(at.row).nodeSize)
+    normalizeMerges(m)
+    const table = tableNode(state.schema, m)
+    tr.replaceWith(at.tablePos, end, table)
+    tr.setSelection(TextSelection.near(tr.doc.resolve(cellStart(table, at.tablePos, done) + 1)))
   }
   editor.view.dispatch(tr.scrollIntoView())
   editor.view.focus()
   return true
 }
 
-export function deleteColumn(editor: Editor): boolean {
-  const at = cellAt(editor.state)
-  if (!at) return false
-  const tr = editor.state.tr
-  if (at.table.child(at.row).childCount === 1) tr.delete(at.tablePos, at.tablePos + at.table.nodeSize)
-  else {
-    const rows: number[] = []
-    let pos = at.tablePos + 1
-    at.table.forEach((row) => {
-      rows.push(pos)
-      pos += row.nodeSize
-    })
-    for (let r = rows.length - 1; r >= 0; r--) {
-      const row = at.table.child(r)
-      if (at.col >= row.childCount || row.childCount === 1) continue
-      let cellPos = rows[r] + 1
-      for (let c = 0; c < at.col; c++) cellPos += row.child(c).nodeSize
-      tr.delete(cellPos, cellPos + row.child(at.col).nodeSize)
-    }
-  }
-  editor.view.dispatch(tr.scrollIntoView())
-  editor.view.focus()
-  return true
+/** Adds a row above or below the caret's (below the last row of a cell merged down), the caret in its cell. */
+export const addRow = (editor: Editor, below: boolean): boolean => editTable(editor, (m, s) => insertRow(m, s, below))
+
+/** Adds a grid column left or right of the caret's cell in every row. */
+export const addColumn = (editor: Editor, right: boolean): boolean => editTable(editor, (m, s) => insertColumn(m, s, right))
+
+/** Deletes the caret's row (every row of a cell merged down; the table, when they are all its rows). */
+export const deleteRow = (editor: Editor): boolean => editTable(editor, deleteRows)
+
+/** Deletes the caret cell's grid columns (the table, when they are all its columns). */
+export const deleteColumn = (editor: Editor): boolean => editTable(editor, deleteColumns)
+
+/** Merges the selected cells into one; false when the selection doesn't run over two or more cells. */
+export function mergeWordCells(editor: Editor): boolean {
+  const range = cellRange(editor.state)
+  return !!range && editTable(editor, (m) => mergeCells(m, range.rect))
 }
 
-/** Tab in a table: the next cell (a new row after the last one); Shift+Tab: the one before. */
+/** Splits the caret's cell into columns and rows. */
+export const splitWordCell = (editor: Editor, cols: number, rows: number): boolean => editTable(editor, (m, s) => splitCell(m, s, cols, rows))
+
+/** Why the caret's cell can't be split into `rows` rows, or null. */
+export function splitProblem(state: EditorState, rows: number): string | null {
+  const at = cellAt(state)
+  if (!at) return null
+  const g = tableGrid(at.table)
+  return whyNoSplit(g, g.rows[at.row][at.col], rows)
+}
+
+/** Tab in a table: the next cell (a new row after the last one); Shift+Tab: the one before. A merged cell counts once. */
 function moveCell(editor: Editor, dir: 1 | -1): boolean {
   const at = cellAt(editor.state)
   if (!at) return false
-  const cells: number[] = []
-  let rowPos = at.tablePos + 1
-  at.table.forEach((row) => {
-    let cellPos = rowPos + 1
-    row.forEach((cell) => {
-      cells.push(cellPos)
-      cellPos += cell.nodeSize
-    })
-    rowPos += row.nodeSize
-  })
-  let index = 0
-  for (let r = 0; r < at.row; r++) index += at.table.child(r).childCount
-  index += at.col
-  const target = index + dir
-  if (target >= cells.length) return addRow(editor, true)
+  const g = tableGrid(at.table)
+  const order = g.rows.flat().filter((s) => !g.joinsAbove(s))
+  const here = g.top(g.rows[at.row][at.col])
+  const target = order.findIndex((s) => s.row === here.row && s.index === here.index) + dir
+  if (target >= order.length) return addRow(editor, true)
   if (target < 0) return true
-  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(cells[target] + 2))).scrollIntoView())
+  const t = order[target]
+  editor.view.dispatch(editor.state.tr.setSelection(TextSelection.near(editor.state.doc.resolve(cellStart(at.table, at.tablePos, { row: t.row, col: t.col }) + 1))).scrollIntoView())
   return true
 }
 

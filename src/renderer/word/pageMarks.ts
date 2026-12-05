@@ -7,7 +7,7 @@
  * count characters.
  */
 import { Extension } from '@tiptap/core'
-import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
 import type { WordPageStart } from '@shared/api'
 
@@ -86,12 +86,18 @@ function rowStart(view: EditorView, index: number, page: number): Decoration | n
   view.state.doc.descendants((n, pos) => {
     if (found) return false
     if (n.type.name === 'wRow' && k++ === index) {
-      found = Decoration.node(pos, pos + n.nodeSize, { class: 'lw-wsheet-start', 'data-sheet': String(page) })
+      found = Decoration.node(pos, pos + n.nodeSize, { class: 'lw-wsheet-start', 'data-sheet': String(page) }, { sheetRow: true })
       return false
     }
     return true
   })
   return found
+}
+
+/** Where the table rows that start a sheet in Print Layout are (tableGrid.ts ends a merge down's drawing above them). */
+export function sheetRows(state: EditorState): Set<number> {
+  const set = key.getState(state)
+  return new Set((set?.find(undefined, undefined, (spec) => spec.sheetRow === true) ?? []).map((d) => d.from))
 }
 
 /**

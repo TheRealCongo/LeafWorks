@@ -60,11 +60,26 @@ class InlineStyleIsDisplayed extends Handler {
   }
 }
 
+/**
+ * A Word table's cell merged down over rows that a page break splits: Paged.js starts the next page's rows with a copy
+ * of the cell, text and all, so the columns line up there. As in Word, the text stays where the merged cell starts and
+ * the part on the next page is empty. pagedWord (store/words.ts) marks a merged cell with the rows it covers
+ * (data-wrows); Paged.js's copy covers fewer. It is emptied before its content is laid out.
+ */
+class EmptyMergedCellCopy extends Handler {
+  renderNode(_clone: Node, node: Node): void {
+    if (node.nodeName !== 'TD') return
+    const td = node as HTMLTableCellElement
+    const rows = Number(td.dataset.wrows)
+    if (rows > 1 && td.rowSpan < rows) td.replaceChildren()
+  }
+}
+
 let registered = false
 function register(): void {
   if (registered) return
   registered = true
-  registerHandlers(RepeatTableHead, InlineStyleIsDisplayed)
+  registerHandlers(RepeatTableHead, InlineStyleIsDisplayed, EmptyMergedCellCopy)
 }
 
 /**
