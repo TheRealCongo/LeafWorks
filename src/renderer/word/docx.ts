@@ -49,6 +49,13 @@ export function parseXml(text: string, what: string): Document {
   return doc
 }
 
+/**
+ * Text without the characters XML 1.0 forbids: C0 controls other than tab, line feed and carriage return, U+FFFE,
+ * U+FFFF and unpaired surrogates. Written into a part, even as a character reference, they leave it unreadable to Word
+ * and to LeafWorks. Every piece of user text the writer puts into XML goes through this.
+ */
+export const xmlSafe = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+
 export function serializeXml(doc: Document): string {
   const text = new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, '')
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n${text}`
@@ -72,12 +79,30 @@ const num = (v: string | null): number | null => (v !== null && v !== '' && Numb
 /** Elements kept as read, by id. Shared by every open Word document, so a copy and paste between two keeps them. */
 const KEPT = new Map<string, Element>()
 let keptCount = 0
+/**
+ * The package each element kept while reading a file came from. A paste checks it (store/words.ts): an element from
+ * another document's package can point at parts, notes or comments this one lacks.
+ */
+const OWNER = new Map<string, WordPackage>()
+let reading: WordPackage | null = null
 function keep(el: Element): string {
   const id = `k${++keptCount}`
   KEPT.set(id, el)
+  if (reading) OWNER.set(id, reading)
   return id
 }
 export const keptElement = (id: string | null | undefined): Element | null => (id ? (KEPT.get(id) ?? null) : null)
+/** The package a kept element was read from; null for one LeafWorks made. */
+export const keptOwner = (id: string | null | undefined): WordPackage | null => (id ? (OWNER.get(id) ?? null) : null)
+
+/** Whether a kept element points into its own package: a relationship id, or a note or comment reference or range. */
+export function pointsIntoPackage(id: string | null | undefined): boolean {
+  const el = keptElement(id)
+  if (!el) return false
+  return [el, ...Array.from(el.getElementsByTagName('*'))].some(
+    (e) => Array.from(e.attributes).some((a) => a.namespaceURI === NS.r) || (e.namespaceURI === NS.w && /^(footnoteReference|endnoteReference|commentReference|commentRangeStart|commentRangeEnd)$/.test(e.localName))
+  )
+}
 
 // ---------------------------------------------------------------- the package
 
@@ -1019,7 +1044,7 @@ export function wordDate(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00Z`
 }
 
-const xmlText = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
+const xmlText = (s: string): string => xmlSafe(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
 
 /**
  * Applies comment changes to the package's comment parts (made when missing). An added comment whose id is not in
@@ -1200,6 +1225,16 @@ export function keepXml(xml: string): string {
 
 /** The editor's document for the package's body. `url` makes an object URL for a picture part. */
 export function readBody(pkg: WordPackage, styles: WordStyles, url: (path: string) => string): ReadResult {
+  // What is kept while reading is marked as this package's.
+  reading = pkg
+  try {
+    return readBodyOf(pkg, styles, url)
+  } finally {
+    reading = null
+  }
+}
+
+function readBodyOf(pkg: WordPackage, styles: WordStyles, url: (path: string) => string): ReadResult {
   const doc = parseXml(strFromU8(pkg.files[pkg.docPath]), 'The main document part')
   const body = doc.getElementsByTagNameNS(NS.w, 'body')[0]
   if (!body) throw new DocxError('The document has no body.')
@@ -1359,8 +1394,9 @@ function run(ctx: WriteCtx, marks: Marks, content: Element): Element {
   return r
 }
 
-function textRun(ctx: WriteCtx, text: string, marks: Marks): Element {
+function textRun(ctx: WriteCtx, raw: string, marks: Marks): Element {
   const t = make(ctx, 't')
+  const text = xmlSafe(raw)
   if (/^\s|\s$|\s\s/.test(text)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
   t.textContent = text
   return run(ctx, marks, t)
@@ -1392,7 +1428,7 @@ function newDrawing(ctx: WriteCtx, token: string, { cx, cy }: { cx: number; cy: 
   const xml =
     `<w:drawing xmlns:w="${NS.w}" xmlns:wp="${NS.wp}" xmlns:a="${NS.a}" xmlns:pic="${NS.pic}" xmlns:r="${NS.r}">` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    `<wp:docPr id="${id}" name="Picture ${id}" descr="${alt.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<wp:docPr id="${id}" name="Picture ${id}" descr="${xmlSafe(alt).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
     `<a:graphic><a:graphicData uri="${NS.pic}"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`

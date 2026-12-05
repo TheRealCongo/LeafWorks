@@ -9,7 +9,9 @@
  */
 import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { keptElement, paraMarkChange, readParaModel, type ParaModel } from './docx'
+import { Fragment, Slice, type Node as PmNode, type Schema } from '@tiptap/pm/model'
+import { Plugin } from '@tiptap/pm/state'
+import { keptElement, paraMarkChange, readParaModel, xmlSafe, type ParaModel } from './docx'
 import { pictureStyle, pictureView } from './pictureSize'
 import { WordTableGrid } from './tableGrid'
 
@@ -355,6 +357,43 @@ export const WRunProps = Mark.create({
 
 export const WORD_MARKS = ['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'textColor', 'highlight', 'fontFamily', 'fontSize', 'link', 'runProps'] as const
 
+/**
+ * Pasted text as a .docx can hold it: U+000B (a manual line break in text from PowerPoint) becomes a line break,
+ * U+000C (a form feed) a page break, and the other characters XML 1.0 forbids go (docx.ts xmlSafe), so the page shows
+ * what will be saved.
+ */
+function pastedText(frag: Fragment, schema: Schema): Fragment {
+  const out: PmNode[] = []
+  frag.forEach((n) => {
+    if (!n.isText) {
+      out.push(n.isLeaf ? n : n.copy(pastedText(n.content, schema)))
+      return
+    }
+    for (const part of n.text!.split(/([\u000B\u000C])/)) {
+      if (part === '\u000B') out.push(schema.nodes.hardBreak.create(null, null, n.marks))
+      else if (part === '\u000C') out.push(schema.nodes.wPageBreak.create())
+      else if (xmlSafe(part)) out.push(schema.text(xmlSafe(part), n.marks))
+    }
+  })
+  return Fragment.from(out)
+}
+
+export interface WordPasteOptions {
+  /** The document's own work on what is pasted or dropped into it, after the text is cleaned (store/words.ts). */
+  adopt: (slice: Slice) => Slice
+}
+
+/** What a paste or a drop brings into a Word document, made fit for it before it lands. */
+export const WordPaste = Extension.create<WordPasteOptions>({
+  name: 'wordPaste',
+  addOptions: () => ({ adopt: (slice) => slice }),
+  addProseMirrorPlugins() {
+    const { adopt } = this.options
+    const schema = this.editor.schema
+    return [new Plugin({ props: { transformPasted: (slice) => adopt(new Slice(pastedText(slice.content, schema), slice.openStart, slice.openEnd)) } })]
+  }
+})
+
 /** The Word editor's extensions. `keys` is the Word keyboard (word/keys.ts). */
 export function wordExtensions(keys: Extension[] = []): (Extension | Node | Mark)[] {
   return [
@@ -405,6 +444,8 @@ export function wordExtensions(keys: Extension[] = []): (Extension | Node | Mark
     WIns,
     WDel,
     WordTableGrid,
+    // A document's own paste handling (store/words.ts) replaces the plain one.
+    ...(keys.some((k) => k.name === 'wordPaste') ? [] : [WordPaste]),
     ...keys
   ]
 }
