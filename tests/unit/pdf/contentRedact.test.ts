@@ -21,9 +21,10 @@ import { interpret, parseOps, readPageContent, readStream } from '@shared/pdf/co
 import { parseToUnicode } from '@shared/pdf/content/fontInfo'
 import type { Glyph, PageModel } from '@shared/pdf/content'
 import { applyRedactions, keptFromUnder, readMarked, textUnderMarks, type RenderPage } from '@shared/pdf/redact'
-import { extractText } from '@shared/pdf/text'
+import { addTextLayer } from '@shared/pdf/ocr'
+import { extractItems, extractText, findQuote } from '@shared/pdf/text'
 import type { Rect } from '@shared/pdf/types'
-import { fileHolds, png, renderWithMarks } from './helpers'
+import { fileHolds, pdfFixture, png, renderWithMarks } from './helpers'
 import { LIBERATION_SANS, pdfWith, type PageOptions } from './content/fixtures'
 
 const render: RenderPage = async (_, marks) => renderWithMarks(612, 792, 1, marks)
@@ -177,6 +178,27 @@ describe('redaction that keeps the text', () => {
     const n = await redact(named.bytes, [around(modelOf(named.doc).glyphs, 'Jane')])
     expect(n.pages).toEqual([{ page: 1, way: 'picture', why: 'replacement text for what lies under a mark is stored where LeafWorks can’t remove it' }])
     for (const gone of ['Jane', 'Real Name']) expect(await fileHolds(n.bytes, gone), gone).toBe(false)
+  })
+
+  it('removes recognized (OCR) words under a mark with the scan they sit on: the page becomes a picture', async () => {
+    const px = 300 / 72
+    const words = ['Agent', 'Zulu', 'reporting']
+    let x = 72
+    const line = {
+      words: words.map((text) => {
+        const w = { text, x0: x * px, y0: 90 * px, x1: (x + text.length * 6) * px, y1: 100 * px, conf: 90 }
+        x += text.length * 6 + 4
+        return w
+      }),
+      baseline: { x0: 72 * px, y0: 100 * px, x1: x * px, y1: 100 * px }
+    }
+    const scanned = await addTextLayer(pdfFixture('scanned.pdf'), [{ page: 1, widthPx: Math.round(612 * px), heightPx: Math.round(792 * px), lines: [line], confidence: 90 }])
+    expect((await extractText(scanned))[0].text).toBe('Agent Zulu reporting')
+    const rect = findQuote(await extractItems(scanned), 'Zulu')[0].rects[0]
+    const r = await redact(scanned, [rect])
+    expect(r.pages).toEqual([{ page: 1, way: 'picture', why: 'a picture lies under a mark' }])
+    expect(await fileHolds(r.bytes, 'Zulu')).toBe(false)
+    expect((await extractText(r.bytes))[0].text).toBe('')
   })
 
   it('makes the page a picture when its text uses a Type3 font or another character map', async () => {
