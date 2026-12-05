@@ -396,7 +396,7 @@ export interface Settings {
   agents: { mode: 'off' | 'suggest' | 'edit'; runner: RunnerConfig }
   pdf: { openPdfsIn: 'press' | 'ask'; toolKeys?: boolean }              // toolKeys false turns the PDF viewer's letter keys off; absent is on
   welcomeSeen: string                                                   // the last version whose changelog was shown
-  view: { zoom: number }                                                // document zoom in percent, 50 to 200 (default 100)
+  view: { zoom: number; wordLayout?: 'continuous' }                     // document zoom in percent, 50 to 200 (default 100); Word view
   reopenLastSession: boolean                                            // off by default
   lastSession: string[]                                                 // absolute paths open at the last close, in tab order
 }
@@ -408,6 +408,10 @@ export interface Settings {
 - `view.zoom`: set with Ctrl+=, Ctrl+-, Ctrl+0, Ctrl+wheel or the zoom control in the bottom bar. It scales the
   document only (the page in the editor), never the app's own text and controls, and is never written to a document.
   Values outside 50 to 200 are clamped when settings are read.
+- `view.wordLayout`: how Word documents are shown. Absent (the default) is Print Layout: each page drawn as a sheet
+  of its page size and margins, as in Word. `'continuous'` shows one continuous page with dashed lines where the
+  pages start. Set with View: Print layout and View: Continuous view (Ctrl K, or the toggle in the bottom bar); one
+  app-wide choice, never written into a .docx. Any other value is dropped when settings are read.
 - `reopenLastSession`: when on, LeafWorks opens the files in `lastSession` at start (files that are gone are skipped, with
   a notice). Settings › General has the switch.
 

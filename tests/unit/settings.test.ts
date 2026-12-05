@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { DEFAULT_SETTINGS, MAX_RECENT, ZOOM_MAX, ZOOM_MIN, clampZoom, nextZoom, normalizeSettings } from '../../src/shared/settings'
 
 describe('normalizeSettings', () => {
@@ -91,6 +91,30 @@ describe('normalizeSettings', () => {
     for (const bad of ['150', null, NaN, Infinity, {}]) expect(normalizeSettings({ view: { zoom: bad } }).view.zoom).toBe(100)
     expect(clampZoom(undefined)).toBe(100)
     expect(normalizeSettings({ reopenLastSession: 'yes' }).reopenLastSession).toBe(false)
+  })
+
+  it('shows Word documents in Print Layout unless the continuous view was chosen', () => {
+    expect(DEFAULT_SETTINGS.view.wordLayout).toBeUndefined()
+    expect(normalizeSettings({ view: { zoom: 100, wordLayout: 'continuous' } }).view).toEqual({ zoom: 100, wordLayout: 'continuous' })
+    for (const bad of ['print', 'Continuous', true, 1, null, {}]) expect(normalizeSettings({ view: { zoom: 100, wordLayout: bad } }).view).toEqual({ zoom: 100 })
+  })
+
+  it('keeps the Word layout when the zoom changes, and the zoom when the layout changes', async () => {
+    vi.useFakeTimers()
+    try {
+      const { useSettings } = await import('../../src/renderer/store/settings')
+      const { setWordLayout, setZoom, wordLayout } = await import('../../src/renderer/store/view')
+      expect(wordLayout()).toBe('print')
+      setWordLayout('continuous')
+      setZoom(130)
+      expect(useSettings.getState().settings.view).toEqual({ zoom: 130, wordLayout: 'continuous' })
+      setWordLayout('print')
+      expect(useSettings.getState().settings.view).toEqual({ zoom: 130 })
+      expect(wordLayout()).toBe('print')
+    } finally {
+      vi.clearAllTimers()
+      vi.useRealTimers()
+    }
   })
 
   it('steps the zoom by 10 on the grid, and from between two steps goes to the next one that way', () => {

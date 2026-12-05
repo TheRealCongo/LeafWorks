@@ -15,6 +15,7 @@ import { documentCss } from '../word/css'
 import { WordKeys } from '../word/commands'
 import { TgFind } from '../editor/find'
 import { WordPageMarks, setPageMarks } from '../word/pageMarks'
+import { layoutSheets, layoutSheetsSoon } from '../word/printLayout'
 import { WordCommentMarks } from '../word/comments'
 import { buildToc, findToc, tocHeadings, tocLevels } from '../word/toc'
 import { WordTrack, isTracking, setTracking } from '../word/track'
@@ -25,6 +26,7 @@ import { chooseDialog } from '../ui/dialogs'
 import { focusDocument, useDocs } from './documents'
 import { notify } from './notices'
 import { useSettings } from './settings'
+import { wordLayout } from './view'
 
 export interface WordInfo {
   id: string
@@ -47,8 +49,12 @@ export interface WordSession {
   id: string
   path: string | null
   editor: Editor
-  /** The scrolling element the Editor pane adopts; the page is the editor inside it. */
+  /** The scrolling element the Editor pane adopts; the page is the editor inside it. `data-layout`: print or continuous. */
   host: HTMLDivElement
+  /** Print Layout's sheets, drawn behind the editor (word/printLayout.ts). */
+  sheets: HTMLDivElement
+  /** Print Layout's sizes: the page-start spacers and the editor's height over all its sheets. */
+  sheetCss: HTMLStyleElement
   pkg: WordPackage
   styles: WordStyles
   numbering: WordNumbering
@@ -74,6 +80,8 @@ export interface WordSession {
   commentOps: CommentOp[]
   /** Where each page after the first starts, from the last page layout (store/words.ts page map). */
   pageStarts?: { page: number; wpi: number; offset: number }[]
+  /** The page count from the last page layout. */
+  pages?: number
   /** The next w:id for a tracked change, above every id the file has (agent edits in Suggest mode use it too). */
   nextChangeId: () => string
   /** Opened for an AI agent's call without a tab (word/agentTools.ts): nothing is shown, and it is closed after the call. */
@@ -87,6 +95,8 @@ export function setWordPage(s: WordSession, page: PageSetup): void {
   s.pageChanged = true
   restyleWord(s)
   setInfo(s.id, { dirty: true })
+  // Another page size moves where the pages start.
+  if (!s.detached) schedulePageMap(s, 0)
 }
 
 const sessions = new Map<string, WordSession>()
@@ -115,6 +125,7 @@ const countWords = (doc: PmNode): number => doc.textBetween(0, doc.content.size,
 export function restyleWord(s: WordSession): void {
   s.numbering = readNumbering(s.pkg)
   s.css.textContent = documentCss(`.lw-word-page[data-word="${s.id}"]`, s.styles, s.numbering, s.page)
+  layoutSheets(s)
 }
 
 /** A .docx read for the editor: its package, styles, lists, body and the object URLs of its pictures. */
@@ -148,13 +159,22 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   const track = WordTrack.configure({ author: () => commenter().author, nextId: () => String(changeId++), now: () => wordDate(new Date()) })
   const host = document.createElement('div')
   host.className = 'lw-word-scroll'
+  host.dataset.layout = wordLayout()
+  // The sheets and the editor share a box the page's width, so the sheets sit behind the page wherever it scrolls.
+  const box = document.createElement('div')
+  box.className = 'lw-word-sheetbox'
+  const sheets = document.createElement('div')
+  sheets.className = 'lw-wsheets'
+  sheets.setAttribute('aria-hidden', 'true')
+  box.appendChild(sheets)
+  host.appendChild(box)
   const nextStyle = (style: string | null): string | null | undefined => {
     const s = styles.byId.get(style ?? styles.defaultPara ?? '')
     if (!s?.next || s.next === s.id) return undefined
     return s.next === styles.defaultPara ? null : s.next
   }
   const editor = new Editor({
-    element: host,
+    element: box,
     extensions: wordExtensions([track, WordKeys.configure({ nextStyle }), TgFind, WordPageMarks, WordCommentMarks]),
     content: body.json,
     injectCSS: false,
@@ -162,8 +182,10 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   })
   const css = document.createElement('style')
   css.dataset.wordCss = id
-  if (!detached) document.head.appendChild(css)
-  const s: WordSession = { id, path, editor, host, pkg, styles, numbering, page: body.page, sectPr: body.sectPr, saved: editor.state.doc, css, newMedia: new Map(), mediaRels: new Map(), urls, blobs, pageChanged: false, stories: body.stories, notes: body.notes, comments: body.comments, commentOps: [], nextChangeId: () => String(changeId++), ...(detached ? { detached: true } : {}) }
+  const sheetCss = document.createElement('style')
+  sheetCss.dataset.wordSheets = id
+  if (!detached) document.head.append(css, sheetCss)
+  const s: WordSession = { id, path, editor, host, sheets, sheetCss, pkg, styles, numbering, page: body.page, sectPr: body.sectPr, saved: editor.state.doc, css, newMedia: new Map(), mediaRels: new Map(), urls, blobs, pageChanged: false, stories: body.stories, notes: body.notes, comments: body.comments, commentOps: [], nextChangeId: () => String(changeId++), ...(detached ? { detached: true } : {}) }
   restyleWord(s)
   if (detached) {
     if (tracksRevisions(pkg)) setTracking(editor.view, true)
@@ -176,6 +198,7 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
     if (wordInfo(id)?.dirty !== dirty) setInfo(id, { dirty })
     if (timer) clearTimeout(timer)
     timer = setTimeout(() => setInfo(id, { words: countWords(editor.state.doc) }), 300)
+    layoutSheetsSoon(s)
     schedulePageMap(s)
   })
   sessions.set(id, s)
@@ -460,6 +483,7 @@ export async function closeWord(id: string): Promise<boolean> {
   mapping.delete(id)
   s.editor.destroy()
   s.css.remove()
+  s.sheetCss.remove()
   for (const u of s.urls) URL.revokeObjectURL(u)
   sessions.delete(id)
   if (s.path) void window.press.files.unwatch(s.path).catch(() => {})
@@ -694,7 +718,14 @@ export function pagedWord(s: WordSession, opts: { map?: boolean } = {}): { html:
   }
   const page = s.editor.view.dom.cloneNode(true) as HTMLElement
   page.removeAttribute('contenteditable')
-  page.querySelectorAll('.lw-wpage-mark').forEach((m) => m.remove())
+  // What the editor draws for the page starts is not part of the document: the page lines and Print Layout's empty
+  // blocks go, and the paragraphs and rows that start a sheet stay, without their sheet marks.
+  page.querySelectorAll('.lw-wpage-mark, .lw-wsheet-gap').forEach((m) => m.remove())
+  page.querySelectorAll<HTMLElement>('[data-sheet]').forEach((el) => {
+    el.removeAttribute('data-sheet')
+    el.classList.remove('lw-wsheet-start')
+    if (!el.classList.length) el.removeAttribute('class')
+  })
   inline(page)
   // The page map names paragraphs by their index and counts characters in them (render.ts wordMap).
   if (opts.map) {
@@ -816,7 +847,10 @@ function schedulePageMap(s: WordSession, ms = PAGE_MAP_MS): void {
   }, ms)
 }
 
-/** Lays out the pages in the hidden render window and draws the page lines and the page count from what it found. */
+/**
+ * Lays out the pages in the hidden render window and, from what it found, draws the page starts (page lines, or the
+ * sheets of Print Layout) and the page count.
+ */
 async function runPageMap(s: WordSession): Promise<void> {
   const m = mapping.get(s.id)
   if (!m || !sessions.has(s.id)) return
@@ -828,7 +862,9 @@ async function runPageMap(s: WordSession): Promise<void> {
     // Typed meanwhile: these places are out of date, and the next layout is on its way.
     if (sessions.has(s.id) && s.editor.state.doc === doc) {
       s.pageStarts = r.starts
-      setPageMarks(s.editor.view, r.starts)
+      s.pages = r.pages
+      setPageMarks(s.editor.view, r.starts, wordLayout())
+      layoutSheets(s)
       patchProof(s.id, { pages: r.pages })
     }
   } catch {
@@ -935,6 +971,17 @@ useDocs.subscribe((st, prev) => {
   }
 })
 
+// Print Layout or the continuous view (settings view.wordLayout): every open Word document follows the choice at once.
+useSettings.subscribe((st, prev) => {
+  if (st.settings.view.wordLayout === prev.settings.view.wordLayout) return
+  const layout = wordLayout()
+  for (const s of sessions.values()) {
+    s.host.dataset.layout = layout
+    setPageMarks(s.editor.view, s.pageStarts ?? [], layout)
+    layoutSheets(s)
+  }
+})
+
 /** For end-to-end tests (window.__press.word, main.tsx). */
 export const wordForTests = {
     store: useWords,
@@ -975,6 +1022,38 @@ export const wordForTests = {
       if (at < 0) return false
       s.editor.chain().focus().setTextSelection(at).run()
       return true
+    },
+    /**
+     * The document in front as it is drawn: the layout, the page count of the last layout, the page's margins and
+     * each sheet's place (pixels from the top of the first sheet). `topOf` is where the line holding these words
+     * starts, the same way.
+     */
+    layout: (topOf?: string) => {
+      const s = focusedWord()
+      if (!s) return null
+      const box = s.sheets.getBoundingClientRect()
+      let wordsTop: number | null = null
+      if (topOf) {
+        const walk = document.createTreeWalker(s.editor.view.dom, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n && wordsTop === null; n = walk.nextNode()) {
+          const k = n.textContent?.indexOf(topOf) ?? -1
+          if (k < 0) continue
+          const range = document.createRange()
+          range.setStart(n, k)
+          range.setEnd(n, k + 1)
+          wordsTop = range.getBoundingClientRect().top - box.top
+        }
+      }
+      return {
+        layout: s.host.dataset.layout ?? null,
+        pages: s.pages ?? null,
+        margin: { top: s.page.top / 15, bottom: s.page.bottom / 15 },
+        sheets: Array.from(s.sheets.children, (el) => {
+          const r = el.getBoundingClientRect()
+          return { top: r.top - box.top, height: r.height, width: r.width }
+        }),
+        wordsTop
+      }
     },
     saveTo: (path: string) => saveWordAs(useWords.getState().focused, path),
     exportTo: (path: string) => exportWordPdf(useWords.getState().focused, path)

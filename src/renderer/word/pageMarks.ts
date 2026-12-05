@@ -1,8 +1,10 @@
 /**
- * Page lines in a Word document's editor: where each page after the first starts, as the hidden layout found it
- * (store/words.ts runs it a moment after typing stops). Each is a zero-width widget at that character, drawn as a
- * dashed line across the page with "Page N" (word.css), so it moves no text. Between layouts the lines follow the
- * edits; the next layout puts them where the pages now start.
+ * Page starts in a Word document's editor: where each page after the first starts, as the hidden layout found it
+ * (store/words.ts runs it a moment after typing stops). In the continuous view each is a zero-width widget at that
+ * character, drawn as a dashed line across the page with "Page N" (word.css), so it moves no text. In Print Layout
+ * each is a spacer that moves the page's text onto its sheet (printLayout.ts). Between layouts the starts follow the
+ * edits; the next layout puts them where the pages now start. Neither holds any text: positionIn and the page map
+ * count characters.
  */
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
@@ -43,12 +45,53 @@ function positionIn(view: EditorView, para: HTMLElement, offset: number): number
   }
 }
 
-/** Puts the page lines where the layout says the pages start (`wpi`: the paragraph's index among `.lw-wp`). */
-export function setPageMarks(view: EditorView, starts: { page: number; wpi: number; offset: number }[]): void {
+/**
+ * Where a page starts in Print Layout (printLayout.ts sizes it): a paragraph that starts the page gets a margin above
+ * it (a node decoration, so a list's number moves with it); a table row whose first cell starts the page gets
+ * padding; a paragraph split across two pages gets an empty block where the second page's text starts.
+ */
+function sheetStart(view: EditorView, para: HTMLElement, offset: number, page: number): Decoration | null {
+  const pos = positionIn(view, para, offset)
+  if (pos === null || pos < 0 || pos > view.state.doc.content.size) return null
+  const attrs = { class: 'lw-wsheet-start', 'data-sheet': String(page) }
+  if (offset <= 0) {
+    const $p = view.state.doc.resolve(pos)
+    if (!$p.parent.isTextblock) return null
+    const cell = $p.depth >= 3 && $p.node($p.depth - 1).type.name === 'wCell' && $p.index($p.depth - 1) === 0 ? $p.depth - 1 : -1
+    if (cell > 0) {
+      const at = $p.before(cell - 1)
+      return Decoration.node(at, at + $p.node(cell - 1).nodeSize, attrs)
+    }
+    const at = $p.before()
+    return Decoration.node(at, at + $p.parent.nodeSize, attrs)
+  }
+  return Decoration.widget(
+    pos,
+    () => {
+      const el = document.createElement('span')
+      el.className = 'lw-wsheet-gap'
+      el.dataset.sheet = String(page)
+      el.contentEditable = 'false'
+      return el
+    },
+    { side: -1, key: `sheet-${page}-${pos}`, ignoreSelection: true }
+  )
+}
+
+/**
+ * Puts the page starts where the layout says the pages start (`wpi`: the paragraph's index among `.lw-wp`): page
+ * lines in the continuous view, the starts of sheets in Print Layout.
+ */
+export function setPageMarks(view: EditorView, starts: { page: number; wpi: number; offset: number }[], layout: 'print' | 'continuous'): void {
   const paras = Array.from(view.dom.querySelectorAll<HTMLElement>('.lw-wp'))
   const decos: Decoration[] = []
   for (const s of starts) {
     const para = paras[s.wpi]
+    if (layout === 'print') {
+      const d = para ? sheetStart(view, para, s.offset, s.page) : null
+      if (d) decos.push(d)
+      continue
+    }
     const pos = para ? positionIn(view, para, s.offset) : null
     if (pos === null || pos < 0 || pos > view.state.doc.content.size) continue
     const page = s.page

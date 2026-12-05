@@ -115,8 +115,11 @@ export interface Settings {
   window: WindowState | null
   /** Addition: the shell's last page, and the panes shown or hidden with the top-bar tabs ("<page>.<pane>": shown). */
   ui: { page: string; panes: Record<string, boolean> }
-  /** Addition: how the documents are drawn. `zoom` is a percent, 50 to 200; it is never written to a document. */
-  view: { zoom: number }
+  /**
+   * Addition: how the documents are drawn. `zoom` is a percent, 50 to 200; it is never written to a document.
+   * `wordLayout`: Word documents in one continuous page; absent means Print Layout (each page a sheet, the default).
+   */
+  view: { zoom: number; wordLayout?: 'continuous' }
   /** Addition: open the documents that were open when Press last closed. Off by default. */
   reopenLastSession: boolean
   /** Addition: the absolute paths of the documents open when Press last closed, in tab order. */
