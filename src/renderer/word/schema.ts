@@ -9,7 +9,7 @@
  */
 import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { keptElement, paraMarkChange, readParaModel, type ParaModel } from './docx'
+import { keptElement, paraMarkChange, readParaModel, withoutSection, type ParaModel } from './docx'
 import { pictureStyle, pictureView } from './pictureSize'
 import { WordTableGrid } from './tableGrid'
 
@@ -73,7 +73,8 @@ export const WParagraph = Node.create({
   group: 'wBlock',
   content: 'inline*',
   addAttributes: () => ({
-    pPr: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-ppr'), renderHTML: () => ({}) },
+    // A pasted paragraph leaves a section break behind: the section it ended is still where it was.
+    pPr: { default: null, parseHTML: (el: HTMLElement) => withoutSection(el.getAttribute('data-ppr')), renderHTML: () => ({}) },
     style: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-style') ?? (/^H([1-3])$/.test(el.tagName) ? `Heading${el.tagName[1]}` : null), renderHTML: () => ({}) },
     align: fromPPr('align'),
     numId: fromPPr('numId'),
@@ -285,22 +286,27 @@ export const WStrike = Mark.create({
  * Tracked changes (w:ins, w:del, w:moveTo, w:moveFrom): the text inside is the document's own, carrying the change as a
  * mark. `ref` keeps the change's own element (its id, author and date) so it is written back as it was.
  */
-const changeAttrs = () => ({ ref: hidden(), author: hidden(''), date: hidden('') })
+// Drawn as data attributes, so a pasted change keeps its element, author and date. A run can carry both: words one
+// author deleted out of another's insertion.
+const changeAttr = (name: string, dflt: string | null) => ({
+  default: dflt,
+  parseHTML: (el: HTMLElement) => el.getAttribute(`data-${name}`) ?? dflt,
+  renderHTML: (a: Record<string, unknown>) => (a[name] ? { [`data-${name}`]: String(a[name]) } : {})
+})
+const changeAttrs = () => ({ ref: changeAttr('ref', null), author: changeAttr('author', ''), date: changeAttr('date', '') })
 export const WIns = Mark.create({
   name: 'wIns',
   inclusive: false,
-  excludes: 'wDel',
   addAttributes: changeAttrs,
   parseHTML: () => [{ tag: 'ins.lw-wins' }],
-  renderHTML: ({ mark }) => ['ins', { class: 'lw-wins', title: `Inserted${mark.attrs.author ? ` by ${mark.attrs.author}` : ''}` }, 0]
+  renderHTML: ({ mark, HTMLAttributes }) => ['ins', mergeAttributes(HTMLAttributes, { class: 'lw-wins', title: `Inserted${mark.attrs.author ? ` by ${mark.attrs.author}` : ''}` }), 0]
 })
 export const WDel = Mark.create({
   name: 'wDel',
   inclusive: false,
-  excludes: 'wIns',
   addAttributes: changeAttrs,
   parseHTML: () => [{ tag: 'del.lw-wdel' }],
-  renderHTML: ({ mark }) => ['del', { class: 'lw-wdel', title: `Deleted${mark.attrs.author ? ` by ${mark.attrs.author}` : ''}` }, 0]
+  renderHTML: ({ mark, HTMLAttributes }) => ['del', mergeAttributes(HTMLAttributes, { class: 'lw-wdel', title: `Deleted${mark.attrs.author ? ` by ${mark.attrs.author}` : ''}` }), 0]
 })
 
 export const WSuperscript = Mark.create({ name: 'superscript', excludes: 'subscript', parseHTML: () => [{ tag: 'sup' }], renderHTML: () => ['sup', 0] })

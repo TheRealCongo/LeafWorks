@@ -10,6 +10,7 @@ import type { Node as PmNode } from '@tiptap/pm/model'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import { NODE } from './schema'
+import { trackedReplaceMany } from '../word/track'
 
 /** Where to look: the whole document, the selection as it was when chosen, or the text of one kind of block. */
 export type FindScope = 'doc' | 'selection' | 'para' | 'bullet' | 'note' | 'subhead' | 'band' | 'table' | 'figure'
@@ -85,7 +86,8 @@ export function findMatches(doc: PmNode, o: FindOptions): { matches: Match[]; er
     node.forEach((child, off) => {
       if (child.isText && child.text) {
         for (let k = 0; k < child.text.length; k++) map.push(pos + 1 + off + k)
-        text += child.text
+        // Words marked deleted (Word's Track changes) are not found: they are going.
+        text += child.marks.some((m) => m.type.name === 'wDel') ? '￼'.repeat(child.text.length) : child.text
       } else {
         text += '\uFFFC'
         map.push(pos + 1 + off)
@@ -199,20 +201,26 @@ export function replaceCurrent(editor: Editor, replace: string): void {
   const st = findState(editor.state)
   if (!st || st.current < 0) return
   const m = st.matches[st.current]
-  editor.view.dispatch(editor.state.tr.insertText(replacement(st.opts, m, replace), m.from, m.to))
+  const text = replacement(st.opts, m, replace)
+  editor.view.dispatch(trackedReplaceMany(editor.state, [{ from: m.from, to: m.to, text }]) ?? editor.state.tr.insertText(text, m.from, m.to))
   stepFind(editor, 1)
 }
 
-/** Replaces every match in one transaction (one undo step). Returns how many. */
+/**
+ * Replaces every match in one transaction (one undo step). Returns how many. In a Word document with Track changes on,
+ * each match is marked deleted and its replacement inserted.
+ */
 export function replaceAll(editor: Editor, replace: string): number {
   const st = findState(editor.state)
   if (!st || !st.matches.length) return 0
-  const tr = editor.state.tr
-  for (let k = st.matches.length - 1; k >= 0; k--) {
-    const m = st.matches[k]
-    tr.insertText(replacement(st.opts, m, replace), m.from, m.to)
+  const edits = st.matches.map((m) => ({ from: m.from, to: m.to, text: replacement(st.opts, m, replace) }))
+  const tracked = trackedReplaceMany(editor.state, edits)
+  if (tracked) editor.view.dispatch(tracked)
+  else {
+    const tr = editor.state.tr
+    for (const e of [...edits].reverse()) tr.insertText(e.text, e.from, e.to)
+    editor.view.dispatch(tr)
   }
-  editor.view.dispatch(tr)
   return st.matches.length
 }
 

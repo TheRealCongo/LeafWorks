@@ -4,7 +4,7 @@
  * formatting on every paragraph the selection touches.
  */
 import { Extension, type Editor } from '@tiptap/core'
-import { Plugin, TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PmNode, MarkType } from '@tiptap/pm/model'
@@ -12,6 +12,8 @@ import {
   cellOf, cellRange, deleteColumns, deleteRows, gridOfModel, insertColumn, insertRow, mergeCells, normalizeMerges, splitCell, tableGrid, tableModel, tableNode, whyNoSplit,
   type CellTarget, type Slot, type TableModel
 } from './tableGrid'
+import { hasMarkOrSection, splitParaProps } from './docx'
+import { trackedInsertNode } from './track'
 
 /** The paragraphs the selection touches, with their positions. */
 export function paragraphsIn(state: EditorState): { node: PmNode; pos: number }[] {
@@ -141,13 +143,20 @@ export function indent(editor: Editor, dir: 1 | -1): boolean {
 
 // ---------------------------------------------------------------- inserting
 
+/** A node put in at the selection while Track changes is on (the selection marked deleted); false when it is off. */
+function trackedInsert(editor: Editor, node: PmNode): boolean {
+  if (!trackedInsertNode(editor.view, node)) return false
+  editor.view.focus()
+  return true
+}
+
 /** A page break where the caret is (Ctrl+Enter): what follows starts on a new page. */
 export function insertWordPageBreak(editor: Editor): boolean {
-  return editor.chain().focus().insertContent({ type: 'wPageBreak' }).run()
+  return trackedInsert(editor, editor.schema.nodes.wPageBreak.create()) || editor.chain().focus().insertContent({ type: 'wPageBreak' }).run()
 }
 
 export function insertWordTab(editor: Editor): boolean {
-  return editor.chain().focus().insertContent({ type: 'wTab' }).run()
+  return trackedInsert(editor, editor.schema.nodes.wTab.create()) || editor.chain().focus().insertContent({ type: 'wTab' }).run()
 }
 
 /** A table of empty cells after the paragraph the caret is in, the caret in its first cell. */
@@ -173,7 +182,7 @@ export function insertWordTable(editor: Editor, rows: number, cols: number): boo
 
 /** A picture at the caret. `media` is the token its bytes are kept under until the document is saved. */
 export function insertWordImage(editor: Editor, attrs: { media: string; src: string; width: number; height: number; alt: string }): boolean {
-  return editor.chain().focus().insertContent({ type: 'wImage', attrs: { ref: null, ...attrs } }).run()
+  return trackedInsert(editor, editor.schema.nodes.wImage.create({ ref: null, ...attrs })) || editor.chain().focus().insertContent({ type: 'wImage', attrs: { ref: null, ...attrs } }).run()
 }
 
 // ---------------------------------------------------------------- tables
@@ -301,6 +310,44 @@ function readPageSelection(view: EditorView): void {
   }
 }
 
+/**
+ * After a paragraph is split (Enter), both halves have the same kept properties. The paragraph's mark, with its tracked
+ * change and the section break it may end, now ends the second half, so the first half gets its properties without
+ * them: otherwise the file would have the section break twice, and the change on two marks. Only the paragraphs where
+ * the document changed are looked at.
+ */
+function splitParagraphs(trs: readonly Transaction[], after: EditorState): Transaction | null {
+  if (!trs.some((t) => t.docChanged)) return null
+  const maps = trs.flatMap((t) => t.mapping.maps)
+  const size = after.doc.content.size
+  const firsts = new Set<number>()
+  maps.forEach((m, i) =>
+    m.forEach((_a, _b, start, end) => {
+      let from = start
+      let to = end
+      for (let k = i + 1; k < maps.length; k++) {
+        from = maps[k].map(from, -1)
+        to = maps[k].map(to, 1)
+      }
+      after.doc.nodesBetween(Math.max(0, from - 1), Math.min(size, to + 1), (n, pos, parent, index) => {
+        if (n.type.name !== 'wParagraph') return true
+        const next = parent && index + 1 < parent.childCount ? parent.child(index + 1) : null
+        if (next?.type.name === 'wParagraph' && n.attrs.pPr && next.attrs.pPr === n.attrs.pPr && hasMarkOrSection(n.attrs.pPr as string)) firsts.add(pos)
+        const prev = parent && index > 0 ? parent.child(index - 1) : null
+        if (prev?.type.name === 'wParagraph' && n.attrs.pPr && prev.attrs.pPr === n.attrs.pPr && hasMarkOrSection(n.attrs.pPr as string)) firsts.add(pos - prev.nodeSize)
+        return false
+      })
+    })
+  )
+  if (!firsts.size) return null
+  const tr = after.tr
+  for (const pos of firsts) {
+    const p = tr.doc.nodeAt(pos)!
+    tr.setNodeMarkup(pos, undefined, { ...p.attrs, pPr: splitParaProps(p.attrs.pPr as string).first })
+  }
+  return tr
+}
+
 function listParagraph(state: EditorState): { node: PmNode; pos: number } | null {
   const p = paragraphsIn(state)[0]
   return p && p.node.attrs.numId ? p : null
@@ -320,7 +367,8 @@ export const WordKeys = Extension.create<WordKeysOptions>({
               return false
             }
           }
-        }
+        },
+        appendTransaction: (trs, _before, after) => splitParagraphs(trs, after)
       })
     ]
   },
@@ -329,6 +377,8 @@ export const WordKeys = Extension.create<WordKeysOptions>({
     const options = this.options
     return {
       'Mod-Enter': () => insertWordPageBreak(editor),
+      // A line break over a selection while Track changes is on; otherwise the usual line break.
+      'Shift-Enter': () => trackedInsert(editor, editor.schema.nodes.hardBreak.create()),
       Tab: () => moveCell(editor, 1) || (listParagraph(editor.state) ? indent(editor, 1) || true : insertWordTab(editor)),
       'Shift-Tab': () => moveCell(editor, -1) || (listParagraph(editor.state) ? indent(editor, -1) || true : true),
       Enter: () => {
@@ -346,9 +396,12 @@ export const WordKeys = Extension.create<WordKeysOptions>({
           const next = options.nextStyle(para.attrs.style as string | null)
           if (next !== undefined && next !== para.attrs.style) {
             const tr = state.tr.split($from.pos)
-            // The new paragraph starts right after the old one closes.
+            // The new paragraph starts right after the old one closes. It takes the paragraph's mark (its tracked
+            // change and the section break it may end), and none of the heading's other properties.
             const at = $from.pos + 1
-            tr.setNodeMarkup(at, null, { ...para.attrs, style: next, pPr: null, numId: null, ilvl: 0, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null })
+            const cut = hasMarkOrSection(para.attrs.pPr as string | null) ? splitParaProps(para.attrs.pPr as string) : null
+            if (cut) tr.setNodeMarkup($from.before(), null, { ...para.attrs, pPr: cut.first })
+            tr.setNodeMarkup(at, null, { ...para.attrs, style: next, pPr: cut?.rest ?? null, numId: null, ilvl: 0, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null })
             tr.setSelection(TextSelection.create(tr.doc, at + 1))
             editor.view.dispatch(tr.scrollIntoView())
             return true

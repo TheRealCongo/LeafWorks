@@ -12,6 +12,7 @@ import type { Editor } from '@tiptap/core'
 import { checkLinkAddress, checkPart, insertPart, linkAt, setLink, type PartKind } from '../../editor/format'
 import { insertWordTable, splitProblem, splitWordCell } from '../../word/commands'
 import { naturalSize, resizePicture, selectedPicture } from '../../word/pictureSize'
+import { trackedReplaceMany } from '../../word/track'
 import { useWords, wordSession } from '../../store/words'
 import { codeOf, recentSymbols, rememberSymbol, searchSymbols } from '../../editor/symbols'
 import { session, useDocs } from '../../store/documents'
@@ -584,7 +585,10 @@ function SymbolDialog({ docId }: { docId: string }): JSX.Element {
           const editor = editorOf(docId)
           if (!editor) return
           editor.view.focus()
-          editor.view.dispatch(editor.state.tr.insertText(sym.char).scrollIntoView())
+          // In a Word document with Track changes on, a selection is marked deleted and the symbol inserted.
+          const { from, to } = editor.state.selection
+          const tr = trackedReplaceMany(editor.state, [{ from, to, text: sym.char }]) ?? editor.state.tr.insertText(sym.char)
+          editor.view.dispatch(tr.scrollIntoView())
         })
       }}
     />

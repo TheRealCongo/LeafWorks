@@ -11,6 +11,7 @@ import { TextSelection, type EditorState } from '@tiptap/pm/state'
 import type { MarkType, Node as PmNode } from '@tiptap/pm/model'
 import { newId } from '@shared/ids'
 import { NODE } from './schema'
+import { trackedReplaceMany } from '../word/track'
 import { TEXT_BLOCKS, newPara, numberedHere, topLevel } from './extensions'
 
 /** TG's marks: what Clear formatting takes off. */
@@ -108,7 +109,7 @@ export function setLink(editor: Editor, href: string, text = ''): boolean {
   if (!marksAllowed(state) || (href && checkLinkAddress(href))) return false
   let { from, to } = state.selection
   const { empty, $from } = state.selection
-  const tr = state.tr
+  let tr = state.tr
   if (!empty) {
     const a = linkRangeAt(state, from)
     const b = linkRangeAt(state, to)
@@ -122,7 +123,8 @@ export function setLink(editor: Editor, href: string, text = ''): boolean {
       ;({ from, to } = r)
     } else {
       if (!href || !text) return false
-      tr.insertText(text, from)
+      // In a Word document with Track changes on, the link's words are recorded as inserted.
+      tr = trackedReplaceMany(state, [{ from, to: from, text }]) ?? tr.insertText(text, from)
       to = from + text.length
       tr.setSelection(TextSelection.create(tr.doc, to))
     }

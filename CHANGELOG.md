@@ -34,9 +34,11 @@ What changed in each version of LeafWorks, in plain language.
   Outline pane lists the document's headings: click one to go there.
 - **Comments and tracked changes.** A document's comments are listed beside the page: add one with Ctrl+Alt+M, reply,
   resolve or reopen. Track changes marks what you type and delete for Accept or Reject, and Accept and Reject work on
-  changes made in Word too. Cut, dragged words, Ctrl+Backspace and Ctrl+Delete are tracked, and so are paragraphs: a
+  changes made in Word too. Cut, dragged words and pictures, Find and replace, Ctrl+Backspace and Ctrl+Delete are
+  tracked, and so are tabs, line and page breaks, pictures, symbols and links you insert. Paragraphs are tracked too: a
   new one from Enter is marked for Accept or Reject, and Backspace or Delete between two paragraphs marks the join,
-  which Accept makes. Formatting changes are not tracked.
+  which Accept makes. Formatting, tables (inserting one, adding or deleting rows and columns, merging or splitting
+  cells) and the table of contents are not tracked.
 - **PDF and printing.** Export PDF (Ctrl+E) and Print (Ctrl+P) lay the pages out as Print Layout shows them, with
   footnotes, and pictures keep the proportions they were saved with. On the Proof page, Export has the Word
   document's own Export PDF button and the PDF/A choice. Find and replace (Ctrl+F, Ctrl+H) works in Word documents too.

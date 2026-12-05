@@ -1103,21 +1103,59 @@ export function applyCommentOps(pkg: WordPackage, ops: CommentOp[], present: Set
   }
 }
 
-/** A paragraph mark's own tracked change (w:pPr/w:rPr/w:ins and the rest): 'wIns' for inserted or moved here, 'wDel' for deleted or moved away. */
-export function paraMarkChange(pPrRef: string | null | undefined): 'wIns' | 'wDel' | null {
-  const rPr = wChild(keptElement(pPrRef), 'rPr')
-  for (const c of rPr ? elementsOf(rPr) : []) {
-    if (isW(c, 'ins') || isW(c, 'moveTo')) return 'wIns'
-    if (isW(c, 'del') || isW(c, 'moveFrom')) return 'wDel'
+const isMarkChange = (c: Element): boolean => isW(c, 'ins') || isW(c, 'del') || isW(c, 'moveTo') || isW(c, 'moveFrom')
+const isInsLike = (c: Element): boolean => isW(c, 'ins') || isW(c, 'moveTo')
+/** A paragraph mark's own tracked changes (w:pPr/w:rPr/w:ins and the rest). */
+const markChanges = (p: Element | null): Element[] => {
+  const rPr = wChild(p, 'rPr')
+  return rPr ? elementsOf(rPr).filter(isMarkChange) : []
+}
+const newPPr = (): Element => parseXml(`<w:pPr xmlns:w="${NS.w}"/>`, 'A paragraph').documentElement
+const keptPPr = (ref: string | null | undefined): Element => (keptElement(ref)?.cloneNode(true) as Element | undefined) ?? newPPr()
+const keepPPr = (p: Element): string | null => (elementsOf(p).length || p.attributes.length ? keep(p) : null)
+
+/** Puts `changes` in as the paragraph mark's tracked changes, in CT_ParaRPr's order (first in w:rPr), replacing any. */
+function setMarkChanges(p: Element, changes: Element[]): void {
+  const doc = p.ownerDocument
+  for (const c of markChanges(p)) c.remove()
+  let rPr = wChild(p, 'rPr')
+  if (changes.length && !rPr) {
+    rPr = doc.createElementNS(NS.w, 'w:rPr')
+    // w:rPr comes before w:sectPr and w:pPrChange, the last two children a w:pPr can have (CT_PPr).
+    p.insertBefore(rPr, elementsOf(p).find((c) => isW(c, 'sectPr') || isW(c, 'pPrChange')) ?? null)
   }
-  return null
+  if (!rPr) return
+  const order = ['ins', 'del', 'moveFrom', 'moveTo']
+  const first = rPr.firstChild
+  for (const c of [...changes].sort((a, b) => order.indexOf(a.localName) - order.indexOf(b.localName))) rPr.insertBefore(doc.importNode(c, true), first)
+  if (!elementsOf(rPr).length) rPr.remove()
 }
 
-/** Who made a paragraph mark's own tracked change, or null when it has none. */
+/** Puts a section break in (before w:pPrChange, the only child after it), replacing any. */
+function setSection(p: Element, sect: Element | null): void {
+  wChild(p, 'sectPr')?.remove()
+  if (sect) p.insertBefore(p.ownerDocument.importNode(sect, true), wChild(p, 'pPrChange'))
+}
+
+/**
+ * A paragraph mark's own tracked change: 'wIns' for inserted or moved here, 'wDel' for deleted or moved away. A mark one
+ * author inserted and another deleted counts as deleted.
+ */
+export function paraMarkChange(pPrRef: string | null | undefined): 'wIns' | 'wDel' | null {
+  const all = markChanges(keptElement(pPrRef))
+  return all.some((c) => !isInsLike(c)) ? 'wDel' : all.length ? 'wIns' : null
+}
+
+/** Which tracked changes a paragraph mark carries: inserted, deleted, or both (deleted out of another's insertion). */
+export function paraMarkKinds(pPrRef: string | null | undefined): { ins: boolean; del: boolean } {
+  const all = markChanges(keptElement(pPrRef))
+  return { ins: all.some(isInsLike), del: all.some((c) => !isInsLike(c)) }
+}
+
+/** Who made a paragraph mark's own tracked change (the insertion when it has two), or null when it has none. */
 export function paraMarkAuthor(pPrRef: string | null | undefined): string | null {
-  const rPr = wChild(keptElement(pPrRef), 'rPr')
-  for (const c of rPr ? elementsOf(rPr) : []) if (isW(c, 'ins') || isW(c, 'moveTo') || isW(c, 'del') || isW(c, 'moveFrom')) return wAttr(c, 'author')
-  return null
+  const c = markChanges(keptElement(pPrRef))[0]
+  return c ? wAttr(c, 'author') : null
 }
 
 /** The paragraph's properties without its paragraph mark's tracked change (kept anew), or null when nothing is left. */
@@ -1125,32 +1163,64 @@ export function withoutParaMarkChange(pPrRef: string | null | undefined): string
   const p = keptElement(pPrRef)
   if (!p) return null
   const copy = p.cloneNode(true) as Element
-  const rPr = wChild(copy, 'rPr')
-  if (rPr) {
-    for (const c of elementsOf(rPr)) if (isW(c, 'ins') || isW(c, 'del') || isW(c, 'moveTo') || isW(c, 'moveFrom')) c.remove()
-    if (!elementsOf(rPr).length) rPr.remove()
-  }
-  return elementsOf(copy).length || copy.attributes.length ? keep(copy) : null
+  setMarkChanges(copy, [])
+  return keepPPr(copy)
 }
 
 /**
  * The paragraph's properties with its paragraph mark tracked as inserted or deleted (`change` is the w:ins or w:del
- * element's XML), kept anew. Accepting or rejecting then removes or keeps the whole paragraph with its words.
+ * element's XML), kept anew. Accepting or rejecting then removes or keeps the whole paragraph with its words. A deletion
+ * keeps an insertion already there (someone else's new paragraph, deleted), as Word does.
  */
 export function withParaMarkChange(pPrRef: string | null | undefined, change: string): string {
-  const base = withoutParaMarkChange(pPrRef)
-  const p = (keptElement(base)?.cloneNode(true) as Element | undefined) ?? parseXml(`<w:pPr xmlns:w="${NS.w}"/>`, 'A paragraph').documentElement
-  const doc = p.ownerDocument
-  let rPr = wChild(p, 'rPr')
-  if (!rPr) {
-    rPr = doc.createElementNS(NS.w, 'w:rPr')
-    // w:rPr comes before w:sectPr and w:pPrChange, the last two children a w:pPr can have (CT_PPr).
-    const after = elementsOf(p).find((c) => isW(c, 'sectPr') || isW(c, 'pPrChange')) ?? null
-    p.insertBefore(rPr, after)
-  }
+  const p = keptPPr(pPrRef)
   const el = parseXml(`<x xmlns:w="${NS.w}">${change}</x>`, 'A tracked change').documentElement.firstElementChild!
-  rPr.insertBefore(doc.importNode(el, true), rPr.firstChild)
+  setMarkChanges(p, [...(isInsLike(el) ? [] : markChanges(p).filter(isInsLike)), el])
   return keep(p)
+}
+
+/**
+ * A paragraph split in two (Enter): the paragraph's mark, with its tracked change and the section break it may end,
+ * now ends the second paragraph. `first` is the first paragraph's properties without them; `rest` holds only them, for a
+ * second paragraph that gets none of the other properties (null when there are none).
+ */
+export function splitParaProps(pPrRef: string | null | undefined): { first: string | null; rest: string | null } {
+  const p = keptElement(pPrRef)
+  if (!p) return { first: null, rest: null }
+  const first = p.cloneNode(true) as Element
+  setMarkChanges(first, [])
+  setSection(first, null)
+  const rest = newPPr()
+  setMarkChanges(rest, markChanges(p))
+  setSection(rest, wChild(p, 'sectPr'))
+  return { first: keepPPr(first), rest: keepPPr(rest) }
+}
+
+/**
+ * Two paragraphs joined over the first one's mark: the joined paragraph keeps the first one's properties, but the mark
+ * that remains is the second one's, with its tracked change and the section break it may end.
+ */
+export function joinedParaProps(firstRef: string | null | undefined, secondRef: string | null | undefined): string | null {
+  const p = keptPPr(firstRef)
+  const second = keptElement(secondRef)
+  setMarkChanges(p, markChanges(second))
+  setSection(p, wChild(second, 'sectPr'))
+  return keepPPr(p)
+}
+
+/** The paragraph's properties without the section break they may end (the same id when there is none). */
+export function withoutSection(pPrRef: string | null | undefined): string | null {
+  const p = keptElement(pPrRef)
+  if (!p || !wChild(p, 'sectPr')) return pPrRef ?? null
+  const copy = p.cloneNode(true) as Element
+  setSection(copy, null)
+  return keepPPr(copy)
+}
+
+/** Whether a paragraph's properties hold what one paragraph alone may carry: a section break or its mark's change. */
+export function hasMarkOrSection(pPrRef: string | null | undefined): boolean {
+  const p = keptElement(pPrRef)
+  return !!p && (!!wChild(p, 'sectPr') || markChanges(p).length > 0)
 }
 
 /** Whether a kept element is a move's range mark (w:moveFromRangeStart and the rest), left over once a move is decided. */
@@ -1453,73 +1523,122 @@ function ensureHyperlinkStyle(pkg: WordPackage): string {
   return 'Hyperlink'
 }
 
-/** The paragraph's content as runs, with consecutive runs that link to the same address inside one w:hyperlink. */
+/** Consecutive items with the same key, in order. */
+function runsOf<T, K>(items: T[], keyOf: (t: T) => K): [K, T[]][] {
+  const out: [K, T[]][] = []
+  for (const t of items) {
+    const k = keyOf(t)
+    const last = out[out.length - 1]
+    if (last && last[0] === k) last[1].push(t)
+    else out.push([k, [t]])
+  }
+  return out
+}
+
+type ChangeMark = { type: string; attrs?: Record<string, unknown> }
+const markOf = (n: JSONContent, type: string): ChangeMark | undefined => ((n.marks ?? []) as Marks).find((m) => m.type === type)
+/** Which change a mark is, for grouping runs: its kept element, or who and when for a change that has none. */
+const changeKey = (m: ChangeMark | undefined): string | null => (m ? String(m.attrs?.ref ?? `${m.attrs?.author ?? ''}|${m.attrs?.date ?? ''}`) : null)
+
 /**
- * A paragraph's content: tracked changes first (runs carrying one change go back inside its kept w:ins, w:del, w:moveTo
- * or w:moveFrom, deleted text as w:delText), then links within them.
+ * A paragraph's content. Runs that link to the same address go inside one w:hyperlink, and tracked changes inside the
+ * link, as Word nests them (a w:ins or w:del may hold runs, not links or fields).
  */
 function paragraphContent(ctx: WriteCtx, nodes: JSONContent[]): Element[] {
-  const changeOf = (n: JSONContent): { type: string; attrs?: Record<string, unknown> } | undefined => ((n.marks ?? []) as Marks).find((m) => m.type === 'wIns' || m.type === 'wDel')
+  const hrefOf = (n: JSONContent): string | undefined => (n.type === 'wRawInline' ? undefined : (markAttr((n.marks ?? []) as Marks, 'link', 'href') as string | undefined))
   const out: Element[] = []
-  let i = 0
-  while (i < nodes.length) {
-    const change = changeOf(nodes[i])
-    if (!change) {
-      let j = i
-      while (j < nodes.length && !changeOf(nodes[j])) j++
-      out.push(...linkedContent(ctx, nodes.slice(i, j)))
-      i = j
+  for (const [href, group] of runsOf(nodes, hrefOf)) {
+    const content = changedContent(ctx, group)
+    if (!href) {
+      out.push(...content)
       continue
     }
-    const ref = change.attrs?.ref as string | null
-    let j = i
-    while (j < nodes.length && changeOf(nodes[j])?.type === change.type && changeOf(nodes[j])?.attrs?.ref === ref) j++
-    const inner = nodes.slice(i, j).map((n) => ({ ...n, marks: ((n.marks ?? []) as Marks).filter((m) => m.type !== 'wIns' && m.type !== 'wDel') }))
-    const kept = imported(ctx, ref)
-    const wrap = kept ?? make(ctx, change.type === 'wDel' ? 'del' : 'ins', { id: '0', author: String(change.attrs?.author ?? '') })
-    for (const e of linkedContent(ctx, inner)) wrap.appendChild(e)
-    // Deleted words are w:delText in Word's files (moved-away text keeps w:t).
-    if (isW(wrap, 'del')) {
-      for (const t of Array.from(wrap.getElementsByTagNameNS(NS.w, 't'))) {
-        const d = make(ctx, 'delText')
+    const h = make(ctx, 'hyperlink')
+    h.setAttributeNS(NS.r, 'r:id', linkRel(ctx, href))
+    for (const e of content) {
+      for (const r of isW(e, 'r') ? [e] : Array.from(e.getElementsByTagNameNS(NS.w, 'r'))) linkStyle(ctx, r)
+      h.appendChild(e)
+    }
+    out.push(h)
+  }
+  return out
+}
+
+/**
+ * Inline content with its tracked changes: runs carrying a change go back inside its kept w:ins, w:del, w:moveTo or
+ * w:moveFrom. Words one author deleted out of another's insertion carry both, the w:del inside the w:ins.
+ */
+function changedContent(ctx: WriteCtx, nodes: JSONContent[]): Element[] {
+  const out: Element[] = []
+  for (const [, insGroup] of runsOf(nodes, (n) => changeKey(markOf(n, 'wIns')))) {
+    const ins = markOf(insGroup[0], 'wIns')
+    const inner: Element[] = []
+    for (const [, delGroup] of runsOf(insGroup, (n) => changeKey(markOf(n, 'wDel')))) {
+      const del = markOf(delGroup[0], 'wDel')
+      const els = inlineElements(ctx, delGroup.map((n) => ({ ...n, marks: ((n.marks ?? []) as Marks).filter((m) => m.type !== 'wIns' && m.type !== 'wDel') })))
+      inner.push(...(del ? wrapChange(ctx, els, del, 'del') : els))
+    }
+    out.push(...(ins ? wrapChange(ctx, inner, ins, 'ins') : inner))
+  }
+  return out
+}
+
+/**
+ * `elements` inside the change's element (its kept one, or a new w:ins or w:del with who and when). A link or field
+ * among them stays where it is and holds the change around its own runs instead. Deleted words are w:delText in Word's
+ * files (moved-away text keeps w:t). Ids that repeat are made unique once the body is written (uniqueChangeIds).
+ */
+function wrapChange(ctx: WriteCtx, elements: Element[], m: ChangeMark, kind: 'ins' | 'del'): Element[] {
+  const out: Element[] = []
+  const made: Element[] = []
+  let cur: Element | null = null
+  for (const e of elements) {
+    if (isW(e, 'hyperlink') || isW(e, 'fldSimple') || isW(e, 'subDoc')) {
+      cur = null
+      const kids = elementsOf(e)
+      for (const k of kids) e.removeChild(k)
+      for (const k of wrapChange(ctx, kids, m, kind)) e.appendChild(k)
+      out.push(e)
+      continue
+    }
+    if (!cur) {
+      const date: Record<string, string> = m.attrs?.date ? { date: String(m.attrs.date) } : {}
+      cur = imported(ctx, m.attrs?.ref as string | null) ?? make(ctx, kind, { id: '0', author: String(m.attrs?.author ?? ''), ...date })
+      made.push(cur)
+      out.push(cur)
+    }
+    cur.appendChild(e)
+  }
+  for (const w of made) {
+    if (!isW(w, 'del')) continue
+    for (const [from, to] of [['t', 'delText'], ['instrText', 'delInstrText']]) {
+      for (const t of Array.from(w.getElementsByTagNameNS(NS.w, from))) {
+        const d = make(ctx, to)
         for (const a of Array.from(t.attributes)) d.setAttributeNS(a.namespaceURI, a.name, a.value)
         d.textContent = t.textContent
         t.replaceWith(d)
       }
     }
-    out.push(wrap)
-    i = j
   }
   return out
 }
 
-function linkedContent(ctx: WriteCtx, nodes: JSONContent[]): Element[] {
-  const out: Element[] = []
-  let group: { href: string; nodes: JSONContent[] } | null = null
-  const flush = (): void => {
-    if (!group) return
-    const h = make(ctx, 'hyperlink')
-    h.setAttributeNS(NS.r, 'r:id', linkRel(ctx, group.href))
-    for (const e of inlineElements(ctx, group.nodes)) {
-      linkStyle(ctx, e)
-      h.appendChild(e)
-    }
-    out.push(h)
-    group = null
+/** Tracked changes' elements, whose w:id must be unique in the document. */
+const CHANGE_ELEMENTS = new Set(['ins', 'del', 'moveFrom', 'moveTo', 'cellIns', 'cellDel', 'cellMerge', 'pPrChange', 'rPrChange', 'sectPrChange', 'tblPrChange', 'tblPrExChange', 'tblGridChange', 'trPrChange', 'tcPrChange', 'numberingChange'])
+
+/**
+ * Gives every tracked change in the body an id of its own: one change written in pieces (across paragraphs, or around
+ * a link), or pasted more than once, keeps its id on the first piece and gets new ids, after the largest, for the rest.
+ */
+function uniqueChangeIds(body: Element): void {
+  const all = Array.from(body.getElementsByTagNameNS(NS.w, '*')).filter((e) => CHANGE_ELEMENTS.has(e.localName) && wAttr(e, 'id') !== null)
+  let next = Math.max(0, ...all.map((e) => Number(wAttr(e, 'id')) || 0)) + 1
+  const seen = new Set<string>()
+  for (const e of all) {
+    const id = wAttr(e, 'id')!
+    if (!seen.has(id)) seen.add(id)
+    else e.setAttributeNS(NS.w, `${e.prefix ?? 'w'}:id`, String(next++))
   }
-  for (const n of nodes) {
-    const href = n.type === 'wRawInline' ? undefined : (markAttr((n.marks ?? []) as Marks, 'link', 'href') as string | undefined)
-    if (href) {
-      if (group && group.href !== href) flush()
-      group ??= { href, nodes: [] }
-      group.nodes.push(n)
-    } else {
-      flush()
-      out.push(...inlineElements(ctx, [n]))
-    }
-  }
-  flush()
-  return out
 }
 
 function applyPara(ctx: WriteCtx, pPr: Element, want: ParaModel, had: ParaModel): void {
@@ -1752,6 +1871,7 @@ export function writeDocx(pkg: WordPackage, input: WriteInput): Uint8Array {
     applyPage(ctx, sect, input.page)
   }
   if (sect) body.appendChild(sect)
+  uniqueChangeIds(body)
   pkg.files[pkg.docPath] = strToU8(serializeXml(doc))
   return writePackage(pkg)
 }
