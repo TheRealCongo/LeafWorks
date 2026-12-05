@@ -1,6 +1,6 @@
 // Tools dialogs for Protect: apply redactions, remove hidden information, page marks and properties.
 import { useEffect, useRef, useState } from 'react'
-import { applyRedactions, type RenderPage } from '@shared/pdf/redact'
+import { applyRedactions, type PageWay, type RenderPage } from '@shared/pdf/redact'
 import { readRedactionMarks } from '@shared/pdf/annotate'
 import { openWithPdfJs } from '@shared/pdf/pdfjs'
 import { outputPath } from '@shared/pdf/outName'
@@ -15,6 +15,7 @@ import { notify } from '../../../store/notices'
 import { Cancelled, runWithProgress } from '../../../store/progress'
 import { bakedBytes, openPdf, transform, usePdfs, type PdfDoc } from '../../../store/pdfs'
 import { setPage } from '../../../store/pages'
+import { usePdfUi } from '../../../store/pdfUi'
 import { drawPage } from '../renderPage'
 import { closeDialog } from './dialogStore'
 import { baseName, CopyCommand, reportError, Row, testDelay } from './common'
@@ -92,6 +93,16 @@ export function SanitizeDialog({ d }: { d: PdfDoc }): JSX.Element {
 export const REDACT_LOSS =
   'The redacted copy is a new file, so it does not keep the outline, named destinations, page labels or tagged structure, and form fields on the pages you keep can no longer be filled in.'
 
+/** One sentence on how the marked pages went, for the toast after Apply redactions. */
+export function redactSummary(pages: PageWay[]): string {
+  const pictures = pages.filter((p) => p.way === 'picture').length
+  const kept = pages.length - pictures
+  const n = (k: number, one: string, many: string): string => `${k} ${k === 1 ? one : many}`
+  if (pictures === 0) return kept === 1 ? 'The marked page kept its other text.' : 'Every marked page kept its other text.'
+  if (kept === 0) return `${n(pictures, 'marked page became a picture', 'marked pages became pictures')}; the Redact tab says why.`
+  return `${n(kept, 'marked page kept its other text', 'marked pages kept their other text')} and ${n(pictures, 'became a picture', 'became pictures')}; the Redact tab says why.`
+}
+
 export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
   const hidden = useHidden(d)
   const [opts, setOpts] = useState<Required<SanitizeOptions>>({ ...SANITIZE_DEFAULTS })
@@ -141,18 +152,21 @@ export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
             }
             const redacted = await applyRedactions(bytes, marks, render, { removeInfo: opts.info })
             if (signal.aborted) throw new Cancelled()
-            return await sanitize(redacted.bytes, opts)
+            return { bytes: await sanitize(redacted.bytes, opts), pages: redacted.pages }
           } finally {
             await doc.loadingTask.destroy().catch(() => undefined)
           }
         },
         { cancellable: true }
       )
-      await window.press.pdf.save(path, out)
+      await window.press.pdf.save(path, out.bytes)
       path = path as string
       const id = await openPdf(path)
-      if (id) setPage('pdf')
-      notify('ok', `Saved ${path.split(/[\\/]/).pop()} with the marked content removed. The original is unchanged.`)
+      if (id) {
+        usePdfUi.setState((s) => ({ redactReport: { ...s.redactReport, [id]: out.pages } }))
+        setPage('pdf')
+      }
+      notify('ok', `Saved ${path.split(/[\\/]/).pop()} with the marked content removed. ${redactSummary(out.pages)} The original is unchanged.`)
     } catch (e) {
       if (e instanceof Cancelled) notify('info', 'Redaction cancelled. No file was written.')
       else reportError('LeafWorks could not apply the redactions', e)
@@ -176,7 +190,9 @@ export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
         </>
       }
     >
-      <p data-redact-warning>This removes the marked content for good. Pages with marks become images; their text can't be selected afterwards.</p>
+      <p data-redact-warning>
+        This removes the marked content for good. Marked pages keep the rest of their text; a page that can't be cleaned that way, such as one with a picture under a mark, becomes an image of itself.
+      </p>
       <p data-redact-loss>{REDACT_LOSS}</p>
       <Row label="Save the redacted copy as">
         <span className="row">

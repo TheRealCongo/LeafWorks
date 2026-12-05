@@ -1,6 +1,7 @@
 // What the PDF page is set to: the tool, its colour, the layout, the selected pages. Nothing here is saved in a file.
 import { create } from 'zustand'
 import type { ShapeKind } from '@shared/pdf/annotate'
+import type { PageWay } from '@shared/pdf/redact'
 
 export type Tool = 'select' | 'highlight' | 'note' | 'text' | 'ink' | 'stamp' | 'signature' | 'redact' | 'fill' | 'field' | 'shape' | 'link'
 /** The kind of form field the Field tool adds (Forms tab, Add a field). */
@@ -55,6 +56,8 @@ export interface PdfUi {
   selection: Record<string, number[]>
   /** Timings the last open took, for the large-file check. */
   metrics: { openStart: number; firstPageAt: number | null; firstPageMs: number | null; thumbsMs: number | null; path: string | null }
+  /** How each marked page was redacted, by the id of the redacted copy that Apply redactions opened. */
+  redactReport: Record<string, PageWay[]>
 }
 
 export const usePdfUi = create<PdfUi>(() => {
@@ -80,7 +83,8 @@ export const usePdfUi = create<PdfUi>(() => {
     thumbsTab: 'pages',
     toolsTab: 'tools',
     selection: {},
-    metrics: { openStart: 0, firstPageAt: null, firstPageMs: null, thumbsMs: null, path: null }
+    metrics: { openStart: 0, firstPageAt: null, firstPageMs: null, thumbsMs: null, path: null },
+    redactReport: {}
   }
 })
 

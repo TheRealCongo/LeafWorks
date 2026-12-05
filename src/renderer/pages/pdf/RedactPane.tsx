@@ -1,5 +1,5 @@
 // The Redact tab: reasons, finding text to mark, and the list of marks. Marks only mark; Apply redactions (a
-// dialog) removes the content.
+// dialog) removes the content. In the redacted copy it opens, the tab lists how each marked page was redacted.
 import { useEffect, useMemo, useState } from 'react'
 import { Plus, Trash, X } from 'lucide-react'
 import { removeRedactAnnots, redactionAnnots, type RedactAnnot } from '@shared/pdf/annotate'
@@ -25,6 +25,7 @@ export function RedactPane({ d }: { d: PdfDoc }): JSX.Element {
   const [inFile, setInFile] = useState<RedactAnnot[]>([])
   const locked = !!d.locked
   const pending = useMemo(() => d.pending.filter((m) => m.kind === 'redact'), [d.pending])
+  const report = ui.redactReport[d.id]
 
   useEffect(() => {
     let live = true
@@ -171,6 +172,21 @@ export function RedactPane({ d }: { d: PdfDoc }): JSX.Element {
             </li>
           ))}
         </ul>
+      )}
+      {report && report.length > 0 && (
+        <>
+          <div className="band-title">Last redaction</div>
+          <ul className="mark-list" data-redact-report>
+            {report.map((p) => (
+              <li key={p.page} data-redact-outcome={p.page} data-way={p.way}>
+                <button type="button" className="go" onClick={() => bridge && (bridge.viewer.currentPageNumber = p.page)}>
+                  <span className="num">p. {p.page}</span>
+                  <span>{p.way === 'text' ? 'text kept' : `made a picture${p.why ? `: ${p.why}` : ''}`}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
       <button type="button" className="btn primary" disabled={locked || total === 0} title={locked ? (d.locked ?? '') : total === 0 ? 'Mark something first.' : ''} data-redact-apply onClick={() => openDialog({ kind: 'redact', docId: d.id })}>
         Apply redactions...
