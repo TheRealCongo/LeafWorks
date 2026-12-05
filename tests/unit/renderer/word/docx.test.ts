@@ -20,6 +20,8 @@ import { commentQuote, commentRanges, commentThreads } from '@renderer/word/comm
 import { documentCss } from '@renderer/word/css'
 import { dragSize, sizeAttrs } from '@renderer/word/pictureSize'
 import { pictureEmu } from '@renderer/word/docx'
+import { addRow, deleteColumn } from '@renderer/word/commands'
+import { TextSelection } from '@tiptap/pm/state'
 
 const url = (path: string): string => `blob:test/${path}`
 
@@ -704,5 +706,71 @@ describe('picture size', () => {
     expect((again.getJSON() as JSONContent).content![0].content![0].attrs).toMatchObject({ width: 192, height: 48, cx: 1828800, cy: 457200 })
     editor.destroy()
     again.destroy()
+  })
+})
+
+describe('merged table cells', () => {
+  const tc = (text: string, props = ''): string => `<w:tc>${props ? `<w:tcPr>${props}</w:tcPr>` : ''}${text ? `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>` : '<w:p/>'}</w:tc>`
+  const w = (twips: number): string => `<w:tcW w:w="${twips}" w:type="dxa"/>`
+  /** A table merged across (A spans two columns) and down (M covers rows one to three), as Word writes it. */
+  const MERGED = `<w:tbl><w:tblPr><w:tblStyle w:val="TableGrid"/><w:tblW w:w="0" w:type="auto"/></w:tblPr><w:tblGrid><w:gridCol w:w="1000"/><w:gridCol w:w="2000"/><w:gridCol w:w="3000"/></w:tblGrid>` +
+    `<w:tr>${tc('A', w(3000) + '<w:gridSpan w:val="2"/>')}${tc('M', w(3000) + '<w:vMerge w:val="restart"/><w:shd w:val="clear" w:color="auto" w:fill="FFFF00"/>')}</w:tr>` +
+    `<w:tr>${tc('b', w(1000))}${tc('c', w(2000))}${tc('', w(3000) + '<w:vMerge/>')}</w:tr>` +
+    `<w:tr>${tc('d', w(1000))}${tc('e', w(2000))}${tc('', w(3000) + '<w:vMerge/>')}</w:tr></w:tbl><w:p/>`
+  const tableXml = (bytes: Uint8Array): string => /<w:tbl>[\s\S]*<\/w:tbl>/.exec(bodyOf(bytes))![0]
+  const rowsOf = (xml: string): string[] => xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g) ?? []
+
+  function edited(at: string, edit: (ed: Editor) => boolean): string {
+    const o = open(withBody(MERGED))
+    const ed = new Editor({ extensions: wordExtensions(), content: o.json })
+    let pos = -1
+    ed.state.doc.descendants((n, p) => {
+      if (pos < 0 && n.type.name === 'wCell' && n.textContent === at) pos = p + 2
+      return pos < 0
+    })
+    ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, pos)))
+    expect(edit(ed)).toBe(true)
+    const xml = tableXml(save(o, ed.getJSON()))
+    ed.destroy()
+    return xml
+  }
+
+  it('reads merges across and down, and writes them back unchanged', () => {
+    const o = open(withBody(MERGED))
+    const cells = o.json.content![0].content!.map((r) => r.content!.map((c) => c.attrs))
+    expect(cells[0]).toMatchObject([{ span: 2, merge: null }, { span: 1, merge: 'restart' }])
+    expect(cells[2][2]).toMatchObject({ merge: 'continue' })
+    expect(tableXml(save(o))).toBe(/<w:tbl>[\s\S]*<\/w:tbl>/.exec(reserialized(MERGED))![0])
+  })
+
+  it('a row inserted beside a merged cell saves its gridSpan and width, the merge down going on through it', () => {
+    const rows = rowsOf(edited('A', (ed) => addRow(ed, true)))
+    expect(rows).toHaveLength(4)
+    expect(rows[1]).toContain('<w:tcPr><w:tcW w:w="3000" w:type="dxa"/><w:gridSpan w:val="2"/></w:tcPr>')
+    // The new row is inside M's merge: its cell continues it, keeping the cell's shading.
+    expect(rows[1]).toMatch(/<w:tcPr><w:tcW w:w="3000" w:type="dxa"\/><w:vMerge\/><w:shd [^>]*\/><\/w:tcPr>/)
+  })
+
+  it('writes a changed cell’s tcPr children in CT order', () => {
+    const o = open(withBody(`<w:tbl><w:tblPr/><w:tblGrid><w:gridCol w:w="1500"/><w:gridCol w:w="1500"/></w:tblGrid><w:tr>${tc('x', '<w:shd w:val="clear" w:fill="00FF00"/><w:vAlign w:val="center"/>')}${tc('y')}</w:tr></w:tbl><w:p/>`))
+    const json = o.json
+    json.content![0].content![0].content![0].attrs = { ...json.content![0].content![0].content![0].attrs, span: 2, merge: 'restart' }
+    const xml = tableXml(save(o, json))
+    const tcPr = /<w:tcPr>([\s\S]*?)<\/w:tcPr>/.exec(xml)![1]
+    expect(tcPr.match(/<w:(\w+)/g)).toEqual(['<w:tcW', '<w:gridSpan', '<w:vMerge', '<w:shd', '<w:vAlign'])
+    expect(tcPr).toContain('<w:tcW w:w="3000" w:type="dxa"/>')
+  })
+
+  it('deleting a column under a merged cell keeps the grid valid: every row covers the grid, the widths add up', () => {
+    const xml = edited('b', deleteColumn)
+    const cols = (xml.match(/<w:gridCol w:w="(\d+)"\/>/g) ?? []).map((g) => Number(/\d+/.exec(g)![0]))
+    expect(cols).toEqual([2000, 3000])
+    for (const row of rowsOf(xml)) {
+      const spans = (row.match(/<w:tc>[\s\S]*?<\/w:tc>/g) ?? []).map((c) => Number(/<w:gridSpan w:val="(\d+)"/.exec(c)?.[1] ?? 1))
+      expect(spans.reduce((s, n) => s + n, 0)).toBe(cols.length)
+    }
+    // A narrowed by the deleted column: one grid column, as wide as it.
+    expect(rowsOf(xml)[0]).toContain('<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>')
+    expect(xml).toContain('<w:vMerge w:val="restart"/>')
   })
 })

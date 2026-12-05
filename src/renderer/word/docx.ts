@@ -1592,6 +1592,32 @@ function paragraphElement(ctx: WriteCtx, n: JSONContent): Element {
 /** Twips of text width a new table spreads over: the page less its margins, set by the caller. */
 let tableWidth = 9360
 
+/** CT_TcPr's child order (a cell's width and merges come first). */
+const TCPR_ORDER = ['cnfStyle', 'tcW', 'gridSpan', 'hMerge', 'vMerge', 'tcBorders', 'shd', 'noWrap', 'tcMar', 'textDirection', 'tcFitText', 'vAlign', 'hideMark', 'headers', 'cellIns', 'cellDel', 'cellMerge', 'tcPrChange']
+
+/**
+ * A cell's w:tcPr. A cell as it was read (the same merge across and down as its kept w:tcPr says, and a width) is
+ * written as it was. A new cell, or one whose merges or columns changed in the editor (tableGrid.ts drops its width),
+ * gets w:gridSpan and w:vMerge from the editor and the width of the grid columns it covers, in CT order.
+ */
+function cellProps(ctx: WriteCtx, c: JSONContent, widths: number[], col: number): Element {
+  const tcPr = imported(ctx, c.attrs?.tcPr as string | null) ?? make(ctx, 'tcPr')
+  const span = Math.max(1, Number(c.attrs?.span) || 1)
+  const merge = c.attrs?.merge === 'restart' ? 'restart' : c.attrs?.merge ? 'continue' : null
+  const vMerge = wChild(tcPr, 'vMerge')
+  const had = { span: num(wVal(wChild(tcPr, 'gridSpan'))) ?? 1, merge: vMerge ? (wVal(vMerge) === 'restart' ? 'restart' : 'continue') : null }
+  if (wChild(tcPr, 'tcW') && had.span === span && had.merge === merge) return tcPr
+  const tcW = placeChild(ctx, tcPr, 'tcW', TCPR_ORDER)
+  setW(ctx, tcW, 'w', String(widths.slice(col, col + span).reduce((s, w) => s + w, 0) || Math.floor(tableWidth / Math.max(1, widths.length))))
+  setW(ctx, tcW, 'type', 'dxa')
+  if (span > 1) setW(ctx, placeChild(ctx, tcPr, 'gridSpan', TCPR_ORDER), 'val', String(span))
+  else dropChild(tcPr, 'gridSpan')
+  if (merge === 'restart') setW(ctx, placeChild(ctx, tcPr, 'vMerge', TCPR_ORDER), 'val', 'restart')
+  else if (merge === 'continue') removeW(placeChild(ctx, tcPr, 'vMerge', TCPR_ORDER), 'val')
+  else dropChild(tcPr, 'vMerge')
+  return tcPr
+}
+
 function tableElement(ctx: WriteCtx, n: JSONContent): Element {
   const tbl = make(ctx, 'tbl')
   const lead = ((n.attrs?.lead as string[] | undefined) ?? []).map((r) => imported(ctx, r)).filter((e): e is Element => !!e)
@@ -1620,17 +1646,19 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
     for (let k = have.length - 1; k >= cols && k >= 0; k--) grid.removeChild(have[k])
   }
   for (const e of lead) tbl.appendChild(e)
+  const widths = elementsOf(lead.find((e) => isW(e, 'tblGrid'))!).filter((e) => isW(e, 'gridCol')).map((e) => Number(wAttr(e, 'w')) || 0)
   for (const r of rows) {
     const tr = make(ctx, 'tr')
     for (const ref of (r.attrs?.lead as string[] | undefined) ?? []) {
       const e = imported(ctx, ref)
       if (e) tr.appendChild(e)
     }
+    // The grid column each cell starts at (after the columns the row leaves out), for the width of a sized cell.
+    let col = num(wVal(wChild(wChild(tr, 'trPr'), 'gridBefore'))) ?? 0
     for (const c of r.content ?? []) {
       const tc = make(ctx, 'tc')
-      const tcPr = imported(ctx, c.attrs?.tcPr as string | null)
-      if (tcPr) tc.appendChild(tcPr)
-      else tc.appendChild(make(ctx, 'tcPr')).appendChild(make(ctx, 'tcW', { w: String(Math.floor(tableWidth / cols)), type: 'dxa' }))
+      tc.appendChild(cellProps(ctx, c, widths, col))
+      col += Math.max(1, Number(c.attrs?.span) || 1)
       const blocks = blockElements(ctx, c.content ?? [])
       // A cell must end with a paragraph.
       if (!blocks.length || !isW(blocks[blocks.length - 1], 'p')) blocks.push(make(ctx, 'p'))

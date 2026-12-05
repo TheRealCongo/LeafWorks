@@ -11,6 +11,7 @@ import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/cor
 import StarterKit from '@tiptap/starter-kit'
 import { keptElement, readParaModel, type ParaModel } from './docx'
 import { pictureStyle, pictureView } from './pictureSize'
+import { WordTableGrid } from './tableGrid'
 
 const hidden = (dflt: unknown = null) => ({ default: dflt, rendered: false })
 const num = (v: string | null): number | null => (v && Number(v) > 0 ? Number(v) : null)
@@ -400,6 +401,7 @@ export function wordExtensions(keys: Extension[] = []): (Extension | Node | Mark
     WRunProps,
     WIns,
     WDel,
+    WordTableGrid,
     ...keys
   ]
 }

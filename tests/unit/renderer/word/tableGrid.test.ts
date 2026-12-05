@@ -7,7 +7,7 @@ import { TextSelection } from '@tiptap/pm/state'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { wordExtensions } from '@renderer/word/schema'
 import { WordKeys, addColumn, addRow, deleteColumn, deleteRow, mergeWordCells, splitProblem, splitWordCell } from '@renderer/word/commands'
-import { WordTableGrid, cellRange, gridOf, gridWidths, tableGrid, tableModel } from '@renderer/word/tableGrid'
+import { cellRange, gridOf, gridWidths, tableGrid, tableModel } from '@renderer/word/tableGrid'
 import { WordPageMarks, setPageMarks } from '@renderer/word/pageMarks'
 import { keepXml } from '@renderer/word/docx'
 
@@ -199,7 +199,7 @@ describe('merge and split', () => {
 
 describe('drawing merges in the editor', () => {
   it('draws a merge down as a rowspan, ends it above a row that starts a sheet, and marks selected cells', () => {
-    const ed = new Editor({ extensions: wordExtensions([WordTableGrid, WordPageMarks]), content: { type: 'doc', content: [T([], R(C('a'), C('m', 1, 'restart')), R(C('b'), C('', 1, 'continue')), R(C('c'), C('', 1, 'continue'))), P('after')] } })
+    const ed = new Editor({ extensions: wordExtensions([WordPageMarks]), content: { type: 'doc', content: [T([], R(C('a'), C('m', 1, 'restart')), R(C('b'), C('', 1, 'continue')), R(C('c'), C('', 1, 'continue'))), P('after')] } })
     const tds = (): HTMLTableCellElement[] => Array.from(ed.view.dom.querySelectorAll('td'))
     expect(tds()[1].rowSpan).toBe(3)
     expect(tds()[1].dataset.wrows).toBe('3')
