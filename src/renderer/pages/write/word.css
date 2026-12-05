@@ -21,6 +21,12 @@
 .lw-word-sw { width: 18px; height: 18px; padding: 0; border: 1px solid var(--outline); border-radius: 3px; cursor: pointer; }
 .lw-word-sw:hover, .lw-word-sw:focus-visible { outline: 2px solid var(--app); outline-offset: 1px; }
 
+/* Modify style (WordStyleDialog.tsx): the fields two to a row, the style's name and the check boxes across. */
+.lw-style-dialog .lw-style-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 14px; min-width: 420px; }
+.lw-style-dialog .lw-style-name, .lw-style-dialog .lw-style-checks { grid-column: 1 / -1; }
+.lw-style-dialog .lw-style-checks { display: flex; gap: 18px; }
+.lw-style-dialog .lw-style-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; }
+
 /* ---------- the page ---------- */
 .pane-body:has(> .lw-word-host) { display: flex; flex-direction: column; padding: 0; overflow: hidden; }
 .lw-word-host { flex: 1; min-height: 0; display: flex; }

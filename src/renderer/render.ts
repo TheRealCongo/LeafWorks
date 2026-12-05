@@ -31,17 +31,22 @@ declare global {
 }
 
 let running: Promise<RenderOutcome> | null = null
-/** The style elements Paged.js added for the pages on show; removed when the next pages replace them. */
+/** The style elements Paged.js added for the pages on show; removed when the next layout starts. */
 let shownStyles: Element[] = []
 
 /**
- * Lays out a document in a fresh container and swaps it in when done, so the previous pages stay up meanwhile.
+ * Lays out a document in a fresh container and swaps it in when done, with only its own styles in the window.
  * Calls made while one runs wait for it.
  */
 async function render(html: string, sheets: Sheet[], ids: string[] = []): Promise<RenderOutcome> {
   while (running) await running.catch(() => undefined)
   const job = (async () => {
     const shown = document.getElementById('pages')!
+    // The last layout's styles go before this one starts: a rule that only they had (a style made bigger, then put
+    // back with Undo) would otherwise still apply to these pages. The windows are hidden, so nobody sees the old
+    // pages without them meanwhile.
+    for (const el of shownStyles) el.remove()
+    shownStyles = []
     const next = document.createElement('div')
     next.className = 'pages-next'
     next.style.cssText = 'position:absolute;left:0;top:0;visibility:hidden;'
@@ -51,7 +56,6 @@ async function render(html: string, sheets: Sheet[], ids: string[] = []): Promis
       const r = await paginate(html, sheets, next)
       const out: RenderOutcome = { pages: r.pages, ms: r.ms, anchors: pagesOf(next, ids), layout: layoutChecks(next) }
       shown.replaceChildren(...Array.from(next.childNodes))
-      for (const el of shownStyles) el.remove()
       shownStyles = Array.from(document.head.children).filter((el) => !before.has(el))
       return out
     } catch (e) {

@@ -53,10 +53,17 @@ function paraStyle(a: Record<string, unknown>): string {
   if (typeof a.indHanging === 'number') css.push(`text-indent: -${pt(a.indHanging)}`)
   else if (typeof a.indFirstLine === 'number') css.push(`text-indent: ${pt(a.indFirstLine)}`)
   if (typeof a.spacingLine === 'number') css.push(a.spacingRule === 'auto' || !a.spacingRule ? `line-height: ${(a.spacingLine / 240).toFixed(3)}` : `line-height: ${pt(a.spacingLine)}`)
+  // The styles draw their space before and after as padding (css.ts); the paragraph's own replaces it.
+  if (typeof a.spacingBefore === 'number') css.push(`padding-top: ${pt(a.spacingBefore)}`)
+  if (typeof a.spacingAfter === 'number') css.push(`padding-bottom: ${pt(a.spacingAfter)}`)
   return css.join('; ')
 }
 
-export const WDocument = Node.create({ name: 'doc', topNode: true, content: 'wBlock+' })
+/**
+ * The document. `styleEdits`: the styles changed with Modify style since the file was read (docx.ts StyleEdits), kept
+ * here so that Undo and Redo take them back and forth and a changed style counts as a change to the document.
+ */
+export const WDocument = Node.create({ name: 'doc', topNode: true, content: 'wBlock+', addAttributes: () => ({ styleEdits: hidden() }) })
 
 export const WParagraph = Node.create({
   name: 'wParagraph',
@@ -72,7 +79,9 @@ export const WParagraph = Node.create({
     indHanging: fromPPr('indHanging'),
     indFirstLine: fromPPr('indFirstLine'),
     spacingLine: fromPPr('spacingLine'),
-    spacingRule: fromPPr('spacingRule')
+    spacingRule: fromPPr('spacingRule'),
+    spacingBefore: fromPPr('spacingBefore'),
+    spacingAfter: fromPPr('spacingAfter')
   }),
   parseHTML: () => [{ tag: 'p' }, { tag: 'h1' }, { tag: 'h2' }, { tag: 'h3' }, { tag: 'h4' }, { tag: 'li' }, { tag: 'blockquote' }],
   renderHTML: ({ node }) => {

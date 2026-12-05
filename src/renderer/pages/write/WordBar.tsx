@@ -8,7 +8,7 @@
  * shortcut and, when it can't run, says why. Clicking keeps the caret in the text; Escape gives the focus back to it.
  */
 import { useEffect, useRef, useState } from 'react'
-import { ChevronDown, Baseline, Highlighter, ListChevronsUpDown, Ruler } from 'lucide-react'
+import { ChevronDown, Baseline, Highlighter, ListChevronsUpDown, PencilLine, Ruler } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
 import { styleLabel } from '../../word/docx'
 import { firstParagraph, inTable, markValue, setLineSpacing, setParagraphStyle, setWordMark } from '../../word/commands'
@@ -16,6 +16,8 @@ import { HIGHLIGHTS } from '../../word/schema'
 import { hasTrackedChanges } from '../../word/changes'
 import { setWordPage, useWords, wordSession, type WordSession } from '../../store/words'
 import { Modal } from '../../ui/dialogs'
+import { notify } from '../../store/notices'
+import { WordStyleDialog } from './WordStyleDialog'
 import { PopMenu, type MenuItem } from './PopMenu'
 import { MENUS, WORD_COMMANDS, findWordCommand, runWordCommand } from './wordCommands'
 import './word.css'
@@ -58,7 +60,9 @@ function useBarKey(s: WordSession | undefined): number {
         p?.attrs.numId,
         p?.attrs.spacingLine,
         state.storedMarks?.map((m) => m.type.name + JSON.stringify(m.attrs)),
-        state.doc.content.size
+        state.doc.content.size,
+        // Modify style changes the font and size the bar shows at the caret.
+        state.doc.attrs.styleEdits
       ])
       if (k === key) return
       key = k
@@ -82,6 +86,7 @@ export function WordBar(): JSX.Element | null {
   const [marker, setMarker] = useState('yellow')
   const [size, setSize] = useState<string | null>(null)
   const [pageOpen, setPageOpen] = useState(false)
+  const [styleOpen, setStyleOpen] = useState<string | null>(null)
   const anchors = useRef(new Map<string, HTMLElement>())
 
   useEffect(() => {
@@ -90,6 +95,7 @@ export function WordBar(): JSX.Element | null {
       const el = anchors.current.get(id === 'word.fontColor' ? 'word.fontColorMenu' : id === 'word.highlight' ? 'word.highlightMenu' : id)
       const r = el?.getBoundingClientRect()
       if (id === 'word.pageSetup') return setPageOpen(true)
+      if (id === 'word.modifyStyle') return openStyle()
       if (id === 'word.fontColor' || id === 'word.highlight') return void apply(id)
       setMenu({ id, at: { x: r?.left ?? 0, y: (r?.bottom ?? 0) + 2 } })
     }
@@ -103,6 +109,13 @@ export function WordBar(): JSX.Element | null {
   const drawn = drawnAt(editor)
 
   const refocus = (): void => void editor.view.focus()
+  const styles = s.styles
+  /** Modify style, for the style of the paragraph at the cursor. */
+  function openStyle(): void {
+    const id = (firstParagraph(editor.state)?.attrs.style as string | null) ?? styles.defaultPara
+    if (!id || !styles.byId.has(id)) return void notify('warn', "This paragraph's style isn't defined in the document, so it can't be changed. Pick a style from the list first.")
+    setStyleOpen(id)
+  }
   function apply(id: string, value?: string): void {
     if (id === 'word.fontColor') setWordMark(editor, 'textColor', (value ?? colour) === 'auto' ? null : { color: value ?? colour })
     if (id === 'word.highlight') setWordMark(editor, 'highlight', (value ?? marker) === 'none' ? null : { color: value ?? marker })
@@ -145,6 +158,7 @@ export function WordBar(): JSX.Element | null {
         }}
         onClick={(e) => {
           if (id === 'word.pageSetup') return setPageOpen(true)
+          if (id === 'word.modifyStyle') return openStyle()
           if (id === 'word.fontColor' || id === 'word.highlight') return apply(id)
           if (menu?.id === id) return setMenu(null)
           const r = e.currentTarget.getBoundingClientRect()
@@ -245,6 +259,7 @@ export function WordBar(): JSX.Element | null {
             </option>
           ))}
         </select>
+        {menuButton('word.modifyStyle', <PencilLine />)}
       </span>
       <span className="lw-fmt-group">
         <select
@@ -321,6 +336,7 @@ export function WordBar(): JSX.Element | null {
       {menuEl}
     </div>
     {pageOpen && <PageSetupDialog s={s} onClose={() => (setPageOpen(false), refocus())} />}
+    {styleOpen && <WordStyleDialog s={s} id={styleOpen} onClose={() => (setStyleOpen(null), refocus())} />}
     </>
   )
 }

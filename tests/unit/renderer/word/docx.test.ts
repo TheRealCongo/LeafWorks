@@ -7,7 +7,7 @@ import type { JSONContent } from '@tiptap/core'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import {
-  DocxError, NS, applyCommentOps, ensureList, listKind, newParaId, nextCommentId, pageNumberText, readBody, readComments, readNumbering, readPackage, readStyles, wordDate, writeDocx, writePackage,
+  DocxError, NS, applyCommentOps, applyStyleEdits, ensureList, styleLook, writeStyle, listKind, newParaId, nextCommentId, pageNumberText, readBody, readComments, readNumbering, readPackage, readStyles, wordDate, writeDocx, writePackage,
   type CommentOp, type WordPackage
 } from '@renderer/word/docx'
 import { blankDocx } from '@renderer/word/template'
@@ -541,5 +541,90 @@ describe('headers and footers', () => {
     expect(pageNumberText(3, 'upperLetter')).toBe('C')
     expect(pageNumberText(7, 'decimal')).toBe('7')
     expect(pageNumberText(7, 'chineseCounting')).toBe('7')
+  })
+})
+
+describe('Modify style', () => {
+  const STYLES = 'word/styles.xml'
+  /** A blank document's package, its Heading 1 on the theme's heading font and a style based on it that sets nothing. */
+  function styled(): WordPackage {
+    const files = unzipSync(blankDocx())
+    files[STYLES] = strToU8(
+      strFromU8(files[STYLES])
+        .replace('<w:rPr><w:b/><w:sz w:val="32"/>', '<w:rPr><w:rFonts w:asciiTheme="majorHAnsi" w:eastAsiaTheme="majorEastAsia" w:hAnsiTheme="majorHAnsi"/><w:b/><w:sz w:val="32"/>')
+        .replace('</w:styles>', '<w:style w:type="paragraph" w:customStyle="1" w:styleId="Plain1"><w:name w:val="Plain heading"/><w:basedOn w:val="Heading1"/></w:style></w:styles>')
+    )
+    return readPackage(zipSync(files))
+  }
+  const stylesText = (pkg: WordPackage): string => strFromU8(pkg.files[STYLES])
+  /** The part's text with one style's element cut out, and that element. */
+  function cut(text: string, id: string): { rest: string; el: string } {
+    const m = new RegExp(`<w:style\\b[^>]*w:styleId="${id}"[^>]*>[\\s\\S]*?</w:style>`).exec(text)!
+    return { rest: text.slice(0, m.index) + text.slice(m.index + m[0].length), el: m[0] }
+  }
+  const childNames = (xml: string, local: string): string[] => {
+    const inner = new RegExp(`<w:${local}>([\\s\\S]*?)</w:${local}>`).exec(xml)?.[1] ?? ''
+    return [...inner.matchAll(/<w:(\w+)/g)].map((m) => m[1])
+  }
+
+  it('rewrites only the target style, its children in the order Word requires, and the others byte for byte', () => {
+    const pkg = styled()
+    const before = stylesText(pkg)
+    expect(writeStyle(pkg, 'Heading1', { font: 'Arial', size: 20, italic: true, underline: true, color: '1F3864', align: 'center', spacingBefore: 120, spacingAfter: 240, spacingLine: 360, spacingRule: 'auto', indLeft: 720, indHanging: 360, indFirstLine: null })).toBe(true)
+    const after = stylesText(pkg)
+    expect(cut(after, 'Heading1').rest).toBe(cut(before, 'Heading1').rest)
+    const el = cut(after, 'Heading1').el
+    // The part's namespace is declared once, on its root.
+    expect(el).not.toContain('xmlns')
+    expect(el).toContain('<w:rFonts w:eastAsiaTheme="majorEastAsia" w:ascii="Arial" w:hAnsi="Arial" w:cs="Arial"/>')
+    const order = (names: string[], all: string[]): void => expect(names.map((n) => all.indexOf(n))).toEqual(names.map((n) => all.indexOf(n)).sort((a, b) => a - b))
+    const RPR = ['rStyle', 'rFonts', 'b', 'bCs', 'i', 'iCs', 'caps', 'smallCaps', 'strike', 'dstrike', 'outline', 'shadow', 'emboss', 'imprint', 'noProof', 'snapToGrid', 'vanish', 'webHidden', 'color', 'spacing', 'w', 'kern', 'position', 'sz', 'szCs', 'highlight', 'u']
+    const PPR = ['pStyle', 'keepNext', 'keepLines', 'pageBreakBefore', 'framePr', 'widowControl', 'numPr', 'suppressLineNumbers', 'pBdr', 'shd', 'tabs', 'suppressAutoHyphens', 'kinsoku', 'wordWrap', 'overflowPunct', 'topLinePunct', 'autoSpaceDE', 'autoSpaceDN', 'bidi', 'adjustRightInd', 'snapToGrid', 'spacing', 'ind', 'contextualSpacing', 'mirrorIndents', 'suppressOverlap', 'jc', 'textDirection', 'textAlignment', 'textboxTightWrap', 'outlineLvl']
+    expect(childNames(el, 'rPr')).toEqual(['rFonts', 'b', 'i', 'color', 'sz', 'szCs', 'u'])
+    order(childNames(el, 'rPr'), RPR)
+    expect(childNames(el, 'pPr')).toEqual(['keepNext', 'keepLines', 'spacing', 'ind', 'jc', 'outlineLvl'])
+    order(childNames(el, 'pPr'), PPR)
+    // The pPr comes before the rPr, as in CT_Style.
+    expect(el.indexOf('<w:pPr>')).toBeLessThan(el.indexOf('<w:rPr>'))
+    expect(styleLook(readStyles(pkg), 'Heading1')).toEqual({ font: 'Arial', size: 20, bold: true, italic: true, underline: true, color: '1F3864', align: 'center', spacingBefore: 120, spacingAfter: 240, spacingLine: 360, spacingRule: 'auto', indLeft: 720, indHanging: 360, indFirstLine: null })
+    // The styles based on it follow.
+    expect(styleLook(readStyles(pkg), 'Plain1')).toMatchObject({ font: 'Arial', size: 20, align: 'center' })
+  })
+
+  it('writes an off over an inherited on, a first line of 0 over a hanging indent, and leaves a missing style alone', () => {
+    const pkg = styled()
+    writeStyle(pkg, 'Heading1', { indHanging: 360, indFirstLine: null })
+    const before = stylesText(pkg)
+    expect(writeStyle(pkg, 'Plain1', { bold: false, color: null, indHanging: null, indFirstLine: null })).toBe(true)
+    const el = cut(stylesText(pkg), 'Plain1').el
+    // Plain heading had no properties: bold off has to be said, the colour was automatic already.
+    expect(el).toContain('<w:rPr><w:b w:val="0"/></w:rPr>')
+    expect(el).toContain('<w:pPr><w:ind w:firstLine="0"/></w:pPr>')
+    expect(cut(stylesText(pkg), 'Plain1').rest).toBe(cut(before, 'Plain1').rest)
+    expect(styleLook(readStyles(pkg), 'Plain1')).toMatchObject({ bold: false, indHanging: null, indFirstLine: 0 })
+    const same = stylesText(pkg)
+    expect(writeStyle(pkg, 'NoSuchStyle', { size: 30 })).toBe(false)
+    expect(stylesText(pkg)).toBe(same)
+  })
+
+  it('applies the edits a document keeps in its styleEdits attribute, and Undo takes that attribute back', () => {
+    const pkg = styled()
+    applyStyleEdits(pkg, { Heading1: { size: 18 }, Quote: { italic: false, spacingAfter: 0 } })
+    const st = readStyles(pkg)
+    expect(styleLook(st, 'Heading1').size).toBe(18)
+    expect(styleLook(st, 'Quote')).toMatchObject({ italic: false, spacingAfter: 0 })
+    const ed = new Editor({ extensions: wordExtensions(), content: open(blankDocx()).json })
+    ed.view.dispatch(ed.state.tr.setDocAttribute('styleEdits', { Heading1: { size: 18 } }))
+    expect(ed.getJSON().attrs).toEqual({ styleEdits: { Heading1: { size: 18 } } })
+    ed.commands.undo()
+    expect(ed.state.doc.attrs.styleEdits).toBeNull()
+    ed.destroy()
+  })
+
+  it('reads and writes a paragraph own space before and after', () => {
+    const o = open(withBody('<w:p><w:pPr><w:spacing w:before="0" w:beforeAutospacing="1" w:after="120"/></w:pPr><w:r><w:t>Spaced</w:t></w:r></w:p>'))
+    expect(o.json.content![0].attrs).toMatchObject({ spacingBefore: 0, spacingAfter: 120 })
+    const json = { ...o.json, content: [{ ...o.json.content![0], attrs: { ...o.json.content![0].attrs, spacingBefore: 240, spacingAfter: null } }] }
+    expect(bodyOf(save(o, json))).toContain('<w:spacing w:before="240"/>')
   })
 })
