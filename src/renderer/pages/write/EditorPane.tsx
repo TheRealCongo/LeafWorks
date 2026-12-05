@@ -19,6 +19,7 @@ import { FindBar, openFind } from './FindReplace'
 import { FormatBar } from './FormatBar'
 import { WordBar } from './WordBar'
 import { WordComments } from './WordComments'
+import { WordMenu } from './WordMenu'
 import { installWordCommands } from './wordCommands'
 import { runCommand } from '../../ui/registry'
 import { usePages } from '../../store/pages'
@@ -62,7 +63,18 @@ function WordHost({ id }: { id: string }): JSX.Element {
     const s = wordSession(id)
     if (s && shown) layoutSheets(s)
   }, [id, shown])
-  return <div ref={box} className="lw-word-host" data-word-host={id} />
+  return (
+    <div
+      ref={box}
+      className="lw-word-host"
+      data-word-host={id}
+      onContextMenu={(e) => {
+        // Only the page itself: the faint headers and footers on the sheets behind it are not the editor.
+        const s = wordSession(id)
+        if (s && (e.target as Element).closest?.('.lw-word-page') === s.editor.view.dom) openEditorMenu(e, s.editor.view)
+      }}
+    />
+  )
 }
 
 function Banner({ id }: { id: string }): JSX.Element | null {
@@ -134,7 +146,15 @@ function EditorHost({ id }: { id: string }): JSX.Element {
     }
   }, [id])
   return (
-    <div ref={box} className="doc-scroll" data-editor-host={id} onContextMenu={(e) => openEditorMenu(e, id)}>
+    <div
+      ref={box}
+      className="doc-scroll"
+      data-editor-host={id}
+      onContextMenu={(e) => {
+        const s = session(id)
+        if (s) openEditorMenu(e, s.editor.view)
+      }}
+    >
       <MarginPins id={id} />
     </div>
   )
@@ -224,6 +244,7 @@ export function EditorPane(): JSX.Element {
       )}
       <BlockDialogs />
       <EditorContextMenu />
+      <WordMenu />
     </Pane>
   )
 }

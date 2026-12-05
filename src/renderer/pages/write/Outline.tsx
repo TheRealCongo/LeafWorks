@@ -3,6 +3,7 @@
  * block; drag a section or a paragraph to move it (moveBlocks). Each part shows its preflight issue count. The row of
  * the block at the top of the Editor is marked as the writer scrolls ("you are here"), a part folds and unfolds
  * (kept in memory for each document, not saved), and while Find has a query each part shows how many matches it holds.
+ * With a Word document in front the pane lists its headings instead (WordOutline.tsx).
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
@@ -14,6 +15,8 @@ import { moveBlocks } from '@shared/ops/docOps'
 import { findState, matchCounts } from '../../editor/find'
 import { Pane } from '../../ui/Pane'
 import { apply, currentDoc, revealBlock, session, useDocs, type Session } from '../../store/documents'
+import { useWords } from '../../store/words'
+import { WordOutline } from './WordOutline'
 
 export interface OutlineItem {
   id: string
@@ -232,7 +235,14 @@ function findQuery(docId: string): boolean {
   return !!session(docId) && !!findState(session(docId)!.editor.state)?.opts.query
 }
 
+/** The Outline pane: a Word document's headings when a Word document is in front, else the TG outline. */
 export function OutlinePane(): JSX.Element {
+  const focused = useDocs((s) => s.focused)
+  const word = useWords((s) => s.focused)
+  return !focused && word ? <WordOutline key={word} id={word} /> : <TgOutline />
+}
+
+function TgOutline(): JSX.Element {
   const focused = useDocs((s) => s.focused)
   const selected = useDocs((s) => s.selected)
   // Re-read the document when its checks run (300 ms after the last change).

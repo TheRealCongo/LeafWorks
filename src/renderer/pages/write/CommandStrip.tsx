@@ -123,7 +123,7 @@ export function EditorContextMenu(): JSX.Element | null {
   const own = BLOCK_COMMANDS.filter((c) => c.appliesTo(caret) && c.id !== 'write.turnInto').map((c) => item(c))
   const turn = caret && findBlockCommand('write.turnInto')!.appliesTo(caret) ? TURN_INTO.filter((c) => c.appliesTo(caret)).map((c, k) => ({ ...item(c, k === 0 && own.length > 0), icon: undefined })) : []
   const rest = GLOBAL_COMMANDS.filter((c) => c.id !== 'write.hexToCharacter').map((c, k) => item(c, k === 0))
-  const spelling = at.spell ? spellingItems(s, at.spell) : []
+  const spelling = at.spell ? spellingItems(s.editor.view, at.spell) : []
   if (spelling.length && own.length) own[0] = { ...own[0], rule: true }
   return (
     <PopMenu
@@ -164,8 +164,8 @@ function spellHitAt(view: EditorView, x: number, y: number, answer: SpellingHit)
   return { word, from, to: from + word.length, suggestions: answer.suggestions }
 }
 
-/** A right-click on the editor, waiting for the checker's answer from the main process before the menu opens. */
-let waiting: { x: number; y: number; docId: string; timer: number } | null = null
+/** A right-click on an editor, waiting for the checker's answer from the main process before the menu opens. */
+let waiting: { x: number; y: number; view: EditorView; timer: number } | null = null
 let listening = false
 /** The answer comes in a few milliseconds; if it never does, the menu opens without spelling items. */
 const ANSWER_WAIT_MS = 250
@@ -175,11 +175,11 @@ function showEditorMenu(answer: SpellingHit | null): void {
   if (!w) return
   waiting = null
   window.clearTimeout(w.timer)
-  const view = session(w.docId)?.editor.view
+  if (w.view.isDestroyed) return
   let spell: SpellHit | null = null
-  if (view && answer) {
+  if (answer) {
     try {
-      spell = spellHitAt(view, w.x, w.y, answer)
+      spell = spellHitAt(w.view, w.x, w.y, answer)
     } catch {
       spell = null
     }
@@ -187,30 +187,34 @@ function showEditorMenu(answer: SpellingHit | null): void {
   useBlockUi.setState({ context: { x: w.x, y: w.y, ...(spell ? { spell } : {}) }, turnInto: false })
 }
 
-/** Opens the right-click menu where the pointer is, with the caret moved to the block under it unless it is inside the selection. */
-export function openEditorMenu(e: React.MouseEvent, docId: string): void {
-  const s = session(docId)
-  if (!s) return
+/**
+ * Opens the right-click menu of an editor (a TG document's or a Word document's) where the pointer is, with the caret
+ * moved under the pointer unless it is inside the selection. The menu for the document in front draws itself from
+ * `useBlockUi.context`: EditorContextMenu for TG, WordMenu for Word.
+ */
+export function openEditorMenu(e: React.MouseEvent, view: EditorView): void {
   if (!listening) {
     listening = true
     window.press.spelling.onHit((answer) => showEditorMenu(answer))
   }
-  const view = s.editor.view
   const hit = view.posAtCoords({ left: e.clientX, top: e.clientY })
   const { from, to } = view.state.selection
   if (hit && (hit.pos < from || hit.pos > to)) view.dispatch(view.state.tr.setSelection(Selection.near(view.state.doc.resolve(hit.pos))))
   // The event is left alone, so that the browser asks the system checker about the word under the pointer.
   if (waiting) window.clearTimeout(waiting.timer)
-  waiting = { x: e.clientX, y: e.clientY, docId, timer: window.setTimeout(() => showEditorMenu(null), ANSWER_WAIT_MS) }
+  waiting = { x: e.clientX, y: e.clientY, view, timer: window.setTimeout(() => showEditorMenu(null), ANSWER_WAIT_MS) }
 }
 
+/** Puts `word` in place of from..to: a plain replace in a TG document; a Word document passes its tracked replace. */
+type PutWord = (view: EditorView, from: number, to: number, word: string) => void
+const plainPut: PutWord = (view, from, to, word) => view.dispatch(view.state.tr.insertText(word, from, to))
+
 /** The spelling part of the right-click menu: the suggestions, then Add to dictionary. */
-function spellingItems(s: NonNullable<ReturnType<typeof session>>, hit: SpellHit): MenuItem[] {
+export function spellingItems(view: EditorView, hit: SpellHit, put: PutWord = plainPut): MenuItem[] {
   const replace = (word: string): void => {
-    const view = s.editor.view
     // The word is checked again: an edit since the menu opened leaves it alone.
-    if (view.state.doc.textBetween(hit.from, hit.to) !== hit.word) return
-    view.dispatch(view.state.tr.insertText(word, hit.from, hit.to))
+    if (view.isDestroyed || view.state.doc.textBetween(hit.from, hit.to) !== hit.word) return
+    put(view, hit.from, hit.to, word)
     view.focus()
   }
   const out: MenuItem[] = hit.suggestions.length

@@ -62,7 +62,10 @@ export function tocLevels(instr: string): [number, number] {
   return m ? [Number(m[1]), Number(m[2])] : [1, 3]
 }
 
-/** A paragraph's outline level (1-9): its style's (Heading1 to Heading9, or the style's outlineLvl), or 0 for body text. */
+/**
+ * A paragraph's outline level (1-9): its own outlineLvl, else its style's (Heading1 to Heading9 by id or by the name
+ * "heading 1" to "heading 9", or the style's outlineLvl, following basedOn), or 0 for body text.
+ */
 export function outlineLevel(p: PmNode, styles: WordStyles): number {
   const own = keptElement(p.attrs.pPr as string | null)?.getElementsByTagNameNS(W, 'outlineLvl')[0]
   const val = (e: Element | undefined): number | null => {
@@ -72,9 +75,9 @@ export function outlineLevel(p: PmNode, styles: WordStyles): number {
   const ownLevel = val(own)
   if (ownLevel) return ownLevel
   for (let id = p.attrs.style as string | null, n = 0; id && n < 10; n++) {
-    const m = /^Heading([1-9])$/i.exec(id)
-    if (m) return Number(m[1])
     const s = styles.byId.get(id)
+    const m = /^Heading([1-9])$/i.exec(id) ?? /^heading ([1-9])$/i.exec(s?.name ?? '')
+    if (m) return Number(m[1])
     const lvl = val(s?.pPr?.getElementsByTagNameNS(W, 'outlineLvl')[0])
     if (lvl) return lvl
     id = s?.basedOn ?? null
@@ -111,6 +114,18 @@ export function tocHeadings(doc: PmNode, styles: WordStyles, [lo, hi]: [number, 
     return false
   })
   return out
+}
+
+/**
+ * Every heading of the document (levels 1-9), in order: the Outline pane's rows and get_outline's headings. Headings
+ * inside tables and content controls count; the table of contents' own entries do not.
+ */
+export function wordHeadings(doc: PmNode, styles: WordStyles): TocHeading[] {
+  const toc = findToc(doc)
+  if (!toc) return tocHeadings(doc, styles, [1, 9])
+  const $b = doc.resolve(toc.begin)
+  const $e = doc.resolve(toc.end)
+  return tocHeadings(doc, styles, [1, 9], { from: $b.before($b.depth), to: $e.after($e.depth) })
 }
 
 const raw = (schema: Schema, xml: string, kind = 'fieldcode', note: string | null = null): PmNode => schema.nodes.wRawInline.create({ ref: keepXml(xml), kind, text: '', note })
