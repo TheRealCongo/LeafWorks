@@ -8,12 +8,6 @@ branches). Each section starts with "## <version>".
 
 What changed in each version of LeafWorks, in plain language.
 
-<!--
-0.5.0 is a draft until the version bump. Still to do before the tag:
-- add the merge and split cells lines where the gap below says;
-- after the track changes work, rewrite the "Comments and tracked changes" line to say what is tracked then;
-- remove this note and the gap note.
--->
 ## 0.5.0
 
 ### Word documents
@@ -30,14 +24,19 @@ What changed in each version of LeafWorks, in plain language.
   delete rows and columns, and Table of contents builds one from the headings with their page numbers, or updates the
   one the document has. Resize a picture by dragging its handles, or set its exact size in Picture size (inches,
   centimetres or percent); Word and LibreOffice open it at that size.
-<!-- Gap: the merge and split cells lines go here. -->
+- **Merged cells.** Merge cells in a Word table across and down: select the cells and choose Merge cells. Split cell
+  splits a cell into the columns and rows you give. Word and LibreOffice open the table as it shows. Insert and delete
+  row and column work with merged cells too: a new row keeps the cells' widths, and a column goes in or out at its
+  place in the grid. A table with merged cells breaks across pages as in Word, in Print Layout and in the PDF.
 - **Styles.** Modify style changes a paragraph style's font, size, colour, spacing and indents, and every paragraph in
   that style follows. Undo takes a style change back, and saving writes it into that style only.
 - **Right-click, spelling and the outline.** Right-click a word for spelling suggestions, Cut, Copy and Paste. The
   Outline pane lists the document's headings: click one to go there.
 - **Comments and tracked changes.** A document's comments are listed beside the page: add one with Ctrl+Alt+M, reply,
   resolve or reopen. Track changes marks what you type and delete for Accept or Reject, and Accept and Reject work on
-  changes made in Word too. Cutting, dragging, splitting paragraphs and formatting are not tracked yet.
+  changes made in Word too. Cut, dragged words, Ctrl+Backspace and Ctrl+Delete are tracked, and so are paragraphs: a
+  new one from Enter is marked for Accept or Reject, and Backspace or Delete between two paragraphs marks the join,
+  which Accept makes. Formatting changes are not tracked.
 - **PDF and printing.** Export PDF (Ctrl+E) and Print (Ctrl+P) lay the pages out as Print Layout shows them, with
   footnotes, and pictures keep the proportions they were saved with. On the Proof page, Export has the Word
   document's own Export PDF button and the PDF/A choice. Find and replace (Ctrl+F, Ctrl+H) works in Word documents too.
