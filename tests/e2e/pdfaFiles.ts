@@ -16,9 +16,13 @@ export function xmpOf(doc: PDFDocument): string {
 
 /**
  * Checks a written file is PDF/A-2 at `level`: the claim, one output intent, an ID, embedded fonts, no JavaScript and
- * no encryption. Keeps a copy in PRESS_PDFA_OUT (under `keepAs` when given) for veraPDF.
+ * no encryption. Keeps a copy in PRESS_PDFA_OUT (under `keepAs` when given) for veraPDF, first, so a failed check
+ * can still be looked at. `invisibleTextOnly`: the file's only text is recognized text drawn invisible, whose font
+ * PDF/A lets stay unembedded, so no embedded font is expected.
  */
-export async function expectArchive(path: string, level: 'B' | 'U', keepAs?: string): Promise<void> {
+export async function expectArchive(path: string, level: 'B' | 'U', keepAs?: string, invisibleTextOnly = false): Promise<void> {
+  const keep = process.env.PRESS_PDFA_OUT
+  if (keep) copyFileSync(path, join(keep, keepAs ?? path.split(/[\\/]/).pop()!))
   const doc = await PDFDocument.load(readFileSync(path), { updateMetadata: false })
   const xmp = xmpOf(doc)
   expect(xmp).toMatch(/pdfaid:part(="|>)2/)
@@ -38,9 +42,7 @@ export async function expectArchive(path: string, level: 'B' | 'U', keepAs?: str
       expect(['FontFile', 'FontFile2', 'FontFile3'].some((k) => desc.has(N(k)))).toBe(true)
     }
   }
-  expect(fonts).toBeGreaterThan(0)
-  const keep = process.env.PRESS_PDFA_OUT
-  if (keep) copyFileSync(path, join(keep, keepAs ?? path.split(/[\\/]/).pop()!))
+  if (!invisibleTextOnly) expect(fonts).toBeGreaterThan(0)
 }
 
 /** Liberation Sans as a subset with its ToUnicode map taken out: nothing says which characters it draws. */
