@@ -1,7 +1,8 @@
 // Redaction that keeps the page's text: exactly the marked glyphs leave the drawing and the file while everything
 // else stays where it was, and every case the rewrite can't make safe turns the page into a picture with a reason.
 
-import { PDFDict, PDFDocument, PDFName, PDFStream, StandardFonts } from 'pdf-lib'
+import { readFileSync } from 'node:fs'
+import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFStream, StandardFonts } from 'pdf-lib'
 import { describe, expect, it, vi } from 'vitest'
 import { markRedactions, readRedactionMarks } from '@shared/pdf/annotate'
 
@@ -17,11 +18,11 @@ vi.mock('@shared/pdf/contentRedact', async (original) => {
 })
 import { interpret, parseOps, readPageContent, readStream } from '@shared/pdf/content'
 import type { Glyph, PageModel } from '@shared/pdf/content'
-import { applyRedactions, textUnderMarks, type RenderPage } from '@shared/pdf/redact'
+import { applyRedactions, keptFromUnder, readMarked, textUnderMarks, type RenderPage } from '@shared/pdf/redact'
 import { extractText } from '@shared/pdf/text'
 import type { Rect } from '@shared/pdf/types'
 import { fileHolds, png, renderWithMarks } from './helpers'
-import { pdfWith } from './content/fixtures'
+import { LIBERATION_SANS, pdfWith, type PageOptions } from './content/fixtures'
 
 const render: RenderPage = async (_, marks) => renderWithMarks(612, 792, 1, marks)
 
@@ -335,5 +336,173 @@ describe('the check that pdf.js does', () => {
     } finally {
       sloppy.on = false
     }
+  })
+
+  it('finds text that pdf.js saw under a mark in the original but that the copy moved out from under it', async () => {
+    const original = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td (ZULU kept) Tj ET')
+    const moved = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 300 700 Td (ZULU kept) Tj ET')
+    const removed = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td [-2900 ( kept)] TJ ET')
+    const pages = new Map([[0, [around(modelOf(original.doc).glyphs, 'ZULU')]]])
+    const before = (await readMarked(original.bytes, pages)).get(0)!
+    expect(before.under).toEqual(['ZULU'])
+    expect(keptFromUnder(before, (await readMarked(moved.bytes, pages)).get(0)!)).toBe(true)
+    expect(keptFromUnder(before, (await readMarked(removed.bytes, pages)).get(0)!)).toBe(false)
+  })
+})
+
+/** A two-page file: a cover page and `second`, both drawn with the same resources. */
+function twoPages(second: string, resources?: PageOptions['resources']): ReturnType<typeof pdfWith> {
+  return pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td (Cover page) Tj ET', { more: [second], ...(resources ? { resources } : {}) })
+}
+
+const page2 = (bytes: Uint8Array, rect: Rect): ReturnType<typeof applyRedactions> => applyRedactions(bytes, [{ page: 2, rect }], render, { removeInfo: true })
+
+/** Saves `doc` after `change` and loads it back. */
+async function changed(doc: PDFDocument, change: (doc: PDFDocument) => void): Promise<Uint8Array> {
+  change(doc)
+  return doc.save({ useObjectStreams: false })
+}
+
+describe('what the review tried, kept out of the file', () => {
+  it('a Tc with an extra operand that readers take differently', async () => {
+    const { bytes } = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 10 Tf 60 0 Tc 72 700 Td (iiiiiiiiiiZULU) Tj ET')
+    const r = await redact(bytes, [{ x: 72, y: 697.93, w: 48.31, h: 9.25 }])
+    expect(r.pages[0].way).toBe('picture')
+    expect(await fileHolds(r.bytes, 'ZULU')).toBe(false)
+  })
+
+  it('a font without its widths, which readers size from different guesses', async () => {
+    const { bytes } = await pdfWith({ F1: StandardFonts.Helvetica }, () => `BT /F9 12 Tf 72 700 Td (${'i'.repeat(60)}ZULU) Tj ET`, {
+      resources: (d) => ({
+        Font: {
+          F9: d.context.obj({
+            Type: 'Font',
+            Subtype: 'Type1',
+            BaseFont: 'MyFont',
+            FontDescriptor: d.context.obj({ Type: 'FontDescriptor', FontName: 'MyFont', Flags: 34, Ascent: 718, Descent: -207, CapHeight: 700, ItalicAngle: 0, StemV: 80, FontBBox: [0, -200, 1000, 900] })
+          })
+        }
+      })
+    })
+    const r = await redact(bytes, [{ x: 72, y: 697.516, w: 191.17, h: 11.1 }])
+    expect(r.pages).toEqual([{ page: 1, way: 'picture', why: 'text on this page uses a font whose letter widths aren’t in the file' }])
+    expect(await fileHolds(r.bytes, 'ZULU')).toBe(false)
+  })
+
+  it('a form under a mark that an unmarked page lists in shared or inherited resources', async () => {
+    const form = (d: PDFDocument, secret: string): ReturnType<PDFDocument['context']['register']> =>
+      d.context.register(d.context.flateStream(`BT /F1 8 Tf 2 10 Td (${secret}) Tj ET`, { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 60, 30], Resources: { Font: { F1: d.getForm().getDefaultFont().ref } } }))
+    const shared = await twoPages('BT /F1 12 Tf 72 700 Td (Page two) Tj ET q 1 0 0 1 300 500 cm /Fm0 Do Q', (d) => ({ XObject: { Fm0: form(d, 'FORMSECRET') } }))
+    const a = await page2(shared.bytes, { x: 295, y: 495, w: 70, h: 40 })
+    expect(a.pages[0].way).toBe('picture')
+    expect(await fileHolds(a.bytes, 'FORMSECRET')).toBe(false)
+    expect((await extractText(a.bytes))[0].text).toBe('Cover page')
+
+    const doc = await PDFDocument.create({ updateMetadata: false })
+    const font = await doc.embedFont(StandardFonts.Helvetica)
+    const ctx = doc.context
+    const fm = ctx.register(ctx.flateStream('BT /F1 8 Tf 2 10 Td (INHERITSECRET) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 60, 30] }))
+    doc.catalog.Pages().set(PDFName.of('Resources'), ctx.obj({ Font: { F1: font.ref }, XObject: { Fm0: fm } }))
+    for (const draw of ['BT /F1 12 Tf 72 700 Td (Cover page) Tj ET', 'q 1 0 0 1 300 500 cm /Fm0 Do Q']) {
+      const p = doc.addPage([612, 792])
+      p.node.delete(PDFName.of('Resources'))
+      p.node.set(PDFName.of('Contents'), ctx.register(ctx.flateStream(draw)))
+    }
+    const b = await page2(await doc.save(), { x: 295, y: 495, w: 70, h: 40 })
+    expect(await fileHolds(b.bytes, 'INHERITSECRET')).toBe(false)
+    expect((await extractText(b.bytes))[0].text).toBe('Cover page')
+  })
+
+  it('a note on an unmarked page that replies to a note on the marked page', async () => {
+    const { doc } = await twoPages('BT /F1 12 Tf 72 700 Td (Agent Kilo) Tj ET')
+    const bytes = await changed(doc, (d) => {
+      const ctx = d.context
+      const note = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [300, 500, 320, 520], Contents: PDFHexString.fromText('NOTE-TANGO-4471') }))
+      d.getPage(1).node.addAnnot(note)
+      d.getPage(0).node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Text', Rect: [300, 500, 320, 520], IRT: note, Contents: PDFHexString.fromText('A reply') })))
+    })
+    const r = await page2(bytes, { x: 295, y: 495, w: 30, h: 30 })
+    expect(await fileHolds(r.bytes, 'NOTE-TANGO')).toBe(false)
+    expect(await fileHolds(r.bytes, 'A reply')).toBe(true)
+  })
+
+  it('a link on an unmarked page whose Hide action names a field widget on the marked page', async () => {
+    const { doc } = await twoPages('BT /F1 12 Tf 72 700 Td (Agent Kilo) Tj ET')
+    const bytes = await changed(doc, (d) => {
+      const ctx = d.context
+      const look = ctx.register(ctx.flateStream('BT /F1 10 Tf 2 5 Td (WIDGET-JANE-PUBLIC) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 150, 20], Resources: { Font: { F1: d.getForm().getDefaultFont().ref } } }))
+      const widget = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', FT: 'Tx', T: PDFHexString.fromText('name'), V: PDFHexString.fromText('FIELD-JANE-PUBLIC'), Rect: [300, 500, 450, 520], AP: { N: look } }))
+      d.getPage(1).node.addAnnot(widget)
+      d.getPage(0).node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Link', Rect: [72, 600, 200, 620], A: { S: 'Hide', T: widget } })))
+    })
+    const r = await page2(bytes, { x: 295, y: 495, w: 160, h: 30 })
+    expect(await fileHolds(r.bytes, 'JANE-PUBLIC')).toBe(false)
+  })
+
+  it('a hidden widget on an unmarked page whose field holds the marked value', async () => {
+    const { doc } = await twoPages('BT /F1 12 Tf 72 700 Td (Agent Kilo) Tj ET')
+    const bytes = await changed(doc, (d) => {
+      const ctx = d.context
+      const field = ctx.register(ctx.obj({ FT: 'Tx', T: PDFHexString.fromText('name'), V: PDFHexString.fromText('HIDDENCOPY-JANE') }))
+      const w1 = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', F: 2, Rect: [0, 0, 0, 0], Parent: field }))
+      const w2 = ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Widget', Rect: [300, 500, 450, 520], Parent: field }))
+      ;(ctx.lookup(field) as PDFDict).set(PDFName.of('Kids'), ctx.obj([w1, w2]))
+      d.getPage(0).node.addAnnot(w1)
+      d.getPage(1).node.addAnnot(w2)
+      d.catalog.set(PDFName.of('AcroForm'), ctx.obj({ Fields: [field] }))
+    })
+    const r = await page2(bytes, { x: 295, y: 495, w: 160, h: 30 })
+    expect(await fileHolds(r.bytes, 'HIDDENCOPY-JANE')).toBe(false)
+  })
+
+  it('a font only the removed text used, on a page that also draws a form, or chosen through a graphics state', async () => {
+    const withForm = await pdfWith({ F1: StandardFonts.Helvetica, F3: 'Type0' }, (enc) => `BT /F1 12 Tf 72 700 Td (Kept words ) Tj /F3 12 Tf ${enc('F3', 'Zulu Whiskey')} Tj /F1 12 Tf ( end) Tj ET\nq 1 0 0 1 300 300 cm /Fm0 Do Q`, {
+      resources: (d) => ({ XObject: { Fm0: d.context.register(d.context.flateStream('0 0 10 10 re f', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 10, 10] })) } })
+    })
+    const a = await redact(withForm.bytes, [around(modelOf(withForm.doc).glyphs, 'Zulu Whiskey')])
+    expect(a.pages[0].way).toBe('text')
+    expect(await fileHolds(a.bytes, 'LiberationSans')).toBe(false)
+
+    let shown = ''
+    const viaGs = await pdfWith({ F1: StandardFonts.Helvetica }, () => `BT /F1 12 Tf 72 700 Td (Kept words ) Tj /GS1 gs ${shown} Tj ET`, {
+      resources: async (d) => {
+        const f = await d.embedFont(readFileSync(LIBERATION_SANS), { subset: true })
+        shown = f.encodeText('Zulu Whiskey').toString()
+        return { ExtGState: { GS1: d.context.obj({ Type: 'ExtGState', Font: [f.ref, 12] }) } }
+      }
+    })
+    const mark = { x: 100, y: 690, w: 200, h: 25 }
+    const b = await redact(viaGs.bytes, [mark])
+    expect(b.pages[0].way).toBe('picture')
+    expect(await fileHolds(b.bytes, 'LiberationSans')).toBe(false)
+  })
+
+  it('text a form draws under a mark, clipped away by a box somewhere else', async () => {
+    const { bytes, doc } = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td (Kept Jane) Tj ET q 1 0 0 1 400 100 cm /Fm0 Do Q', {
+      resources: (d) => ({
+        XObject: { Fm0: d.context.register(d.context.flateStream('BT /F1 12 Tf -296 600 Td (HIDDENFORMJANE) Tj ET', { Type: 'XObject', Subtype: 'Form', BBox: [0, 0, 20, 20], Resources: { Font: { F1: d.getForm().getDefaultFont().ref } } })) }
+      })
+    })
+    const jane = around(modelOf(doc).glyphs, 'Jane')
+    const r = await redact(bytes, [{ ...jane, x: jane.x - 80, w: jane.w + 160 }])
+    expect(r.pages).toEqual([{ page: 1, way: 'picture', why: 'a grouped drawing (form) draws under a mark' }])
+    expect(await fileHolds(r.bytes, 'HIDDENFORMJANE')).toBe(false)
+  })
+
+  it('a marked-content operator with one operand too many', async () => {
+    const { bytes, doc } = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td (Kept ) Tj /Span /X <</ActualText (AT-SECRET-NAME)>> BDC (Jane) Tj EMC ET')
+    const r = await redact(bytes, [around(modelOf(doc).glyphs, 'Jane')])
+    expect(r.pages).toEqual([{ page: 1, way: 'picture', why: 'its drawing has an operator with the wrong values (BDC)' }])
+    expect(await fileHolds(r.bytes, 'AT-SECRET')).toBe(false)
+  })
+
+  it('private data inside the transparency group a page keeps', async () => {
+    const { doc } = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td (Kept Jane) Tj ET')
+    const bytes = await changed(doc, (d) => d.getPage(0).node.set(PDFName.of('Group'), d.context.obj({ S: 'Transparency', CS: 'DeviceRGB', Note: PDFHexString.fromText('GROUP-PRIVATE-NOTE') })))
+    const r = await redact(bytes, [around(modelOf(doc).glyphs, 'Jane')])
+    expect(r.pages[0].way).toBe('text')
+    expect(await fileHolds(r.bytes, 'GROUP-PRIVATE')).toBe(false)
+    const group = (await PDFDocument.load(r.bytes)).getPage(0).node.lookup(PDFName.of('Group'), PDFDict)
+    expect(group.keys().map((k) => k.decodeText()).sort()).toEqual(['CS', 'S'])
   })
 })

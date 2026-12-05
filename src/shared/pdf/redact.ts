@@ -23,7 +23,7 @@ import {
 import type { PDFContext, PDFObject, PDFPage } from 'pdf-lib'
 import { readStream } from './content'
 import { isUnsupported } from './content/stream'
-import { redactPageText, type PageWay } from './contentRedact'
+import { keepDrawnResources, redactPageText, type PageWay } from './contentRedact'
 import { PdfError } from './errors'
 import { annotationDicts, displaySize, loadPdf, subtypeOf } from './load'
 import { noSuchPage } from './pageRanges'
@@ -85,6 +85,22 @@ function eachDest(annot: PDFDict, fn: (dest: PDFArray) => void): void {
   if (aa) for (const [, action] of aa.entries()) visit(action, 0, false)
 }
 
+function rectArea(rect: PDFArray): number {
+  const n = rect.asArray().map((o) => (o instanceof PDFNumber ? o.asNumber() : 0))
+  return n.length === 4 ? Math.abs((n[2] - n[0]) * (n[3] - n[1])) : 0
+}
+
+/**
+ * Empties every annotation of a marked page, on the throwaway copy, before anything is copied: a note that replies
+ * to one of them, a popup, a form action or a field on another page can point at it, and the copy would then carry
+ * its text, value or look into the file.
+ */
+function scrubAnnotations(page: PDFPage): void {
+  for (const annot of annotationDicts(page)) {
+    for (const key of annot.keys()) if (key.decodeText() !== 'Type' && key.decodeText() !== 'Subtype') annot.delete(key)
+  }
+}
+
 /** What a widget keeps of its field when it is cut loose. Its own look (/AP) already shows whatever it needs to. */
 const FIELD_KEEPS = ['FT', 'Ff', 'DA', 'Q', 'MaxLen']
 
@@ -108,7 +124,11 @@ function cutFromFieldTree(widget: PDFDict): void {
     node = node.lookupMaybe(parentKey, PDFDict)
   }
   const type = inherited.get('FT') ?? widget.get(N('FT'))
-  const showsItsValue = type instanceof PDFName && (type.decodeText() === 'Tx' || type.decodeText() === 'Ch')
+  // A hidden or empty widget shows nothing, so it doesn't get the value another widget of its field shows.
+  const flags = widget.lookup(N('F'))
+  const rect = widget.lookup(N('Rect'))
+  const hidden = (flags instanceof PDFNumber && (flags.asNumber() & (2 | 32)) !== 0) || !(rect instanceof PDFArray) || rectArea(rect) === 0
+  const showsItsValue = !hidden && type instanceof PDFName && (type.decodeText() === 'Tx' || type.decodeText() === 'Ch')
   for (const [key, value] of inherited) if (key !== 'V' || showsItsValue) widget.set(N(key), value)
   widget.delete(parentKey)
   if (names.length) widget.set(N('T'), PDFHexString.fromText(names.join('.')))
@@ -201,17 +221,27 @@ function withoutPdfaClaim(xmp: PDFStream, ctx: PDFContext): PDFStream | undefine
   return ctx.stream(new TextEncoder().encode(text), { Type: 'Metadata', Subtype: 'XML' })
 }
 
+/** A marked page as pdf.js reads it: all its text, and the text under each mark. Whitespace is left out of both. */
+export interface MarkedRead {
+  text: string
+  under: string[]
+}
+
+const visible = (s: string): string => s.replace(/\s+/g, '')
+
 /**
- * The pages (from 0) where pdf.js still finds text under a mark. Works on a throwaway copy that gets one Highlight
- * per mark: pdf.js fills each Highlight's overlaidText with the text whose glyph midpoints lie under it, glyph by
- * glyph, so the check doesn't depend on the code that removed the text.
+ * Reads marked pages (from 0) with pdf.js, independently of the code that removes text. A throwaway copy gets one
+ * Highlight per mark in place of the page's own annotations: pdf.js fills each Highlight's overlaidText with the
+ * text whose glyph midpoints lie under it, glyph by glyph.
  */
-export async function textUnderMarks(bytes: Uint8Array, pages: Map<number, Rect[]>): Promise<number[]> {
-  if (pages.size === 0) return []
+export async function readMarked(bytes: Uint8Array, pages: Map<number, Rect[]>): Promise<Map<number, MarkedRead>> {
+  const out = new Map<number, MarkedRead>()
+  if (pages.size === 0) return out
   const doc = await PDFDocument.load(bytes, { updateMetadata: false })
   const ctx = doc.context
   for (const [index, rects] of pages) {
     const page = doc.getPage(index)
+    page.node.delete(N('Annots'))
     for (const r of rects) {
       const [x0, y0, x1, y1] = [r.x, r.y, r.x + r.w, r.y + r.h]
       page.node.addAnnot(ctx.register(ctx.obj({ Type: 'Annot', Subtype: 'Highlight', Rect: [x0, y0, x1, y1], QuadPoints: [x0, y1, x1, y1, x0, y0, x1, y0] })))
@@ -219,14 +249,40 @@ export async function textUnderMarks(bytes: Uint8Array, pages: Map<number, Rect[
   }
   const probe = await doc.save()
   return withPdfJs(probe, {}, async (pdf) => {
-    const failed: number[] = []
-    for (const index of pages.keys()) {
-      const annots = (await (await pdf.getPage(index + 1)).getAnnotations()) as { subtype?: string; overlaidText?: string }[]
-      const highlights = annots.filter((a) => a.subtype === 'Highlight')
-      if (highlights.length !== pages.get(index)?.length || highlights.some((a) => /\S/.test(a.overlaidText ?? ''))) failed.push(index)
+    for (const [index, rects] of pages) {
+      const page = await pdf.getPage(index + 1)
+      const annots = (await page.getAnnotations()) as { subtype?: string; overlaidText?: string }[]
+      const under = annots.filter((a) => a.subtype === 'Highlight').map((a) => visible(a.overlaidText ?? ''))
+      // A Highlight pdf.js didn't return can't vouch for its mark: count it as text left under it.
+      while (under.length < rects.length) under.push('?')
+      const content = await page.getTextContent({ disableNormalization: true })
+      out.set(index, { text: visible(content.items.map((it) => ('str' in it ? it.str : '')).join('')), under })
     }
-    return failed
+    return out
   })
+}
+
+/** The pages (from 0) where pdf.js still finds text under a mark: the second check on a page that kept its text. */
+export async function textUnderMarks(bytes: Uint8Array, pages: Map<number, Rect[]>): Promise<number[]> {
+  const read = await readMarked(bytes, pages)
+  return [...read].filter(([, r]) => r.under.some((t) => t !== '')).map(([i]) => i)
+}
+
+/**
+ * The third check: true when the copy holds more of some character than the original page had outside its marks,
+ * as pdf.js reads both. That is text pdf.js saw under a mark that the rewrite kept but drew somewhere else, which
+ * happens when another reader would place the page's text differently.
+ */
+export function keptFromUnder(before: MarkedRead, after: MarkedRead): boolean {
+  const count = (s: string): Map<string, number> => {
+    const m = new Map<string, number>()
+    for (const c of s) m.set(c, (m.get(c) ?? 0) + 1)
+    return m
+  }
+  const had = count(before.text)
+  for (const [c, n] of count(before.under.join(''))) had.set(c, (had.get(c) ?? 0) - n)
+  for (const [c, n] of count(after.text)) if (n > (had.get(c) ?? 0)) return true
+  return false
 }
 
 /**
@@ -246,6 +302,7 @@ async function build(
   const pageIndexOf = new Map(srcPages.map((p, i) => [p.ref.tag, i] as const))
   const ways: PageWay[] = []
   const kept: number[] = []
+  for (const i of byPage.keys()) scrubAnnotations(srcPages[i])
   srcPages.forEach((page, i) => {
     const rects = byPage.get(i)
     if (rects) {
@@ -253,7 +310,10 @@ async function build(
       const done = forced === undefined ? redactPageText(page, rects) : { ok: false as const, why: forced }
       ways.push(done.ok ? { page: i + 1, way: 'text' } : { page: i + 1, way: 'picture', why: done.why })
       if (!done.ok) return
-    } else prepareKeptPage(page, pageIndexOf)
+    } else {
+      prepareKeptPage(page, pageIndexOf)
+      keepDrawnResources(page)
+    }
     kept.push(i)
   })
 
@@ -328,12 +388,19 @@ export async function applyRedactions(
     return r
   }
   const pictures = new Map<number, string>()
+  const before = await readMarked(bytes, byPage)
   // Each pass that finds text left under a mark makes those pages pictures, so this ends within one pass per page.
   for (;;) {
     const result = await build(bytes, byPage, pictures, picture, opts)
     const textPages = new Map(result.pages.filter((p) => p.way === 'text').map((p) => [p.page - 1, byPage.get(p.page - 1) as Rect[]] as const))
-    const failed = await textUnderMarks(result.bytes, textPages)
-    if (failed.length === 0) return result
-    for (const index of failed) pictures.set(index, 'the check after removing the text still found text under a mark')
+    const after = await readMarked(result.bytes, textPages)
+    let failed = false
+    for (const [index, read] of after) {
+      if (read.under.some((t) => t !== '')) pictures.set(index, 'the check after removing the text still found text under a mark')
+      else if (keptFromUnder(before.get(index) as MarkedRead, read)) pictures.set(index, 'the check found text from under a mark drawn elsewhere on the page')
+      else continue
+      failed = true
+    }
+    if (!failed) return result
   }
 }
