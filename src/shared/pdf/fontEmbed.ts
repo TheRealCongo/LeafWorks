@@ -228,10 +228,12 @@ export async function openEmbeddedProgram(fontDict: PDFDict): Promise<EmbeddedPr
 
 /** The text a glyph of a font program stands for, read back from the program's own character map; null when none maps to it. */
 export function unicodeOf(font: Font, gid: number): string | null {
+  // stringsForGlyph reads the character map backwards (a glyph's own codePoints only echo what it was looked up by).
+  // Character maps often send U+FFFF to .notdef; noncharacters, U+0000, U+FEFF and U+FFFD never count as text.
+  const ok = (c: number): boolean => c !== 0 && c !== 0xfeff && c !== 0xfffd && (c & 0xfffe) !== 0xfffe && !(c >= 0xfdd0 && c <= 0xfdef)
   try {
-    const points = font.getGlyph(gid)?.codePoints ?? []
-    const usable = points.filter((p) => p > 0 && p !== 0xfeff && p !== 0xfffe && p !== 0xfffd)
-    return usable.length ? String.fromCodePoint(usable[0]) : null
+    const usable = (s: string): boolean => s.length > 0 && [...s].every((ch) => ok(ch.codePointAt(0)!))
+    return font.stringsForGlyph(gid).find(usable) ?? null
   } catch {
     return null
   }

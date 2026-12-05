@@ -8,13 +8,14 @@ import { PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, PDFSt
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { contentUse } from '@shared/pdf/content'
 import { isUnsupported } from '@shared/pdf/content/stream'
-import { claimsPdfA, openEmbeddedProgram, widthsAgree } from '@shared/pdf/fontEmbed'
+import { claimsPdfA, openEmbeddedProgram, unicodeOf, widthsAgree } from '@shared/pdf/fontEmbed'
 import { setFontSource } from '@shared/pdf/fonts'
-import { checkPdfA, convertToPdfA, pagesText } from '@shared/pdf/pdfaConvert'
+import { addTextLayer } from '@shared/pdf/ocr'
+import { checkPdfA, convertToPdfA, keepPdfA, pagesText } from '@shared/pdf/pdfaConvert'
 import { readProperties } from '@shared/pdf/properties'
 import { protectPdf, unlockPdf } from '@shared/pdf/security'
 import { runSteps } from '@shared/pdf/batch'
-import { BUNDLED, memorySource } from './fontHelpers'
+import { BUNDLED, liberation, memorySource } from './fontHelpers'
 import { GUIDE_PDF, everything, makePdf, pageTexts, pdfFixture, png } from './helpers'
 
 const N = (k: string): PDFName => PDFName.of(k)
@@ -165,6 +166,19 @@ async function expectArchive(bytes: Uint8Array, level: 'B' | 'U'): Promise<PDFDo
   return doc
 }
 
+describe('unicodeOf and widthsAgree', () => {
+  it('reads a glyph back to its character, and compares widths within one unit', async () => {
+    const { default: fontkit } = await import('@cantoo/fontkit')
+    const font = fontkit.create(liberation('LiberationSans-Regular.ttf')) as import('@cantoo/fontkit').Font
+    const a = font.glyphForCodePoint(0x41)!
+    expect(unicodeOf(font, a.id)).toBe('A')
+    expect(unicodeOf(font, 0)).toBeNull()
+    const w = (a.advanceWidth * 1000) / font.unitsPerEm
+    expect(widthsAgree(font, [{ gid: a.id, width: Math.round(w) }])).toBe(true)
+    expect(widthsAgree(font, [{ gid: a.id, width: w + 5 }])).toBe(false)
+  })
+})
+
 describe('pagesText', () => {
   it('names pages in plain words', () => {
     expect(pagesText([2])).toBe('page 2')
@@ -284,6 +298,186 @@ describe('convertToPdfA on a file with everything PDF/A forbids', () => {
     const def = cs.lookup(N('DefaultCMYK')) as PDFArray
     expect(String(def.lookup(0))).toBe('/ICCBased')
     expect((def.lookup(1) as PDFStream).dict.lookup(N('N'))).toEqual(PDFNumber.of(4))
+  })
+})
+
+/** A one-page file whose page draws `content` with the fonts given (each a font dictionary literal, or a ref). */
+async function rawPage(content: Uint8Array | string, fonts: (doc: PDFDocument) => Promise<Record<string, unknown>> | Record<string, unknown> = () => ({})): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false })
+  const page = doc.addPage([400, 400])
+  const ctx = doc.context
+  const bytes = typeof content === 'string' ? new TextEncoder().encode(content) : content
+  page.node.set(N('Contents'), ctx.register(ctx.flateStream(bytes)))
+  page.node.set(N('Resources'), ctx.obj({ Font: (await fonts(doc)) as never }))
+  return doc.save()
+}
+
+/** Liberation Sans embedded by pdf-lib (a Type0 font), with its ToUnicode map removed; `whole` keeps the full program and its character map. */
+async function withoutToUnicode(whole: boolean): Promise<Uint8Array> {
+  const doc = await PDFDocument.create({ updateMetadata: false })
+  const { default: fontkit } = await import('@cantoo/fontkit')
+  doc.registerFontkit(fontkit as never)
+  const font = await doc.embedFont(liberation('LiberationSans-Regular.ttf'), { subset: !whole })
+  doc.addPage([400, 400]).drawText('Unicode test', { x: 40, y: 300, size: 14, font })
+  await font.embed()
+  ;(doc.context.lookup(font.ref) as PDFDict).delete(N('ToUnicode'))
+  return doc.save()
+}
+
+/** text.pdf with a recognized-text layer (invisible Helvetica, Tr 3) over page 1, as Recognize text writes it. */
+async function ocrText(): Promise<Uint8Array> {
+  const words = [
+    { text: 'Recognized', x0: 100, y0: 100, x1: 400, y1: 140, conf: 95 },
+    { text: 'words', x0: 420, y0: 100, x1: 600, y1: 140, conf: 95 }
+  ]
+  return addTextLayer(pdfFixture('text.pdf'), [{ page: 1, widthPx: 1224, heightPx: 1584, lines: [{ words }], confidence: 95 }])
+}
+
+describe('fonts drive the checks (contentUse)', () => {
+  it('offers 2u for text.pdf and writes it', async () => {
+    const { bytes, level } = await convertToPdfA(pdfFixture('text.pdf'), { level: '2u' })
+    expect(level).toBe('2u')
+    await expectArchive(bytes, 'U')
+    keep('text-2u.pdf', bytes)
+  })
+
+  it('refuses 2u when a font has no ToUnicode and its program maps nothing back (a subset), and still writes 2b', async () => {
+    const file = await withoutToUnicode(false)
+    const report = await checkPdfA(file)
+    expect(report.unicodeOk).toBe(false)
+    expect(report.blockers).toEqual([])
+    await expect(convertToPdfA(file, { level: '2u' })).rejects.toMatchObject({ code: 'pdfa', message: expect.stringContaining('PDF/A-2u') })
+    const { bytes } = await convertToPdfA(file)
+    await expectArchive(bytes, 'B')
+    keep('subset-no-unicode-2b.pdf', bytes)
+  })
+
+  it('offers 2u when a whole embedded font lacks ToUnicode but its own character map has every glyph, and writes the map', async () => {
+    const file = await withoutToUnicode(true)
+    expect((await checkPdfA(file)).unicodeOk).toBe(true)
+    const { bytes } = await convertToPdfA(file, { level: '2u' })
+    const doc = await expectArchive(bytes, 'U')
+    const font = contentUse(doc).fonts.find((f) => f.dict.has(N('DescendantFonts')))!
+    expect(font.unicodeComplete).toBe(true)
+    expect(await pageTexts(bytes)).toEqual(['Unicode test'])
+    keep('whole-cmap-2u.pdf', bytes)
+  })
+
+  it('leaves a font used only for invisible recognized text (Tr 3) unembedded, and embeds the visible one', async () => {
+    const { bytes, report } = await convertToPdfA(await ocrText(), { level: '2u' })
+    expect(report.fixes.map((f) => f.what)).toContain("Left 1 font used only for invisible text (recognized text over a scan) as they are; PDF/A doesn't require them.")
+    const doc = await expectArchive(bytes, 'U')
+    const fonts = contentUse(doc).fonts
+    const invisible = fonts.filter((f) => [...f.renderModes].every((m) => m === 3))
+    expect(invisible.length).toBe(1)
+    expect(invisible[0].embedded).toBe(false)
+    expect(fonts.filter((f) => !invisible.includes(f)).every((f) => f.embedded)).toBe(true)
+    expect((await pageTexts(bytes))[0]).toContain('Recognized words')
+    keep('text-ocr-2u.pdf', bytes)
+  })
+})
+
+describe('blockers', () => {
+  const cases: [string, () => Promise<Uint8Array>, RegExp][] = [
+    ['PostScript', () => rawPage('q Q (showpage) PS'), /PostScript code/],
+    ['an undefined operator', () => rawPage('q 1 0 0 1 0 0 cm zz Q'), /instruction PDF doesn't define/],
+    [
+      'an LZW inline picture',
+      () => {
+        const data = lzw(Uint8Array.of(0, 128, 255, 64))
+        const head = new TextEncoder().encode('q 10 0 0 10 50 50 cm BI /W 2 /H 2 /CS /G /BPC 8 /F /LZW ID ')
+        const tail = new TextEncoder().encode(' EI Q')
+        return rawPage(Uint8Array.from([...head, ...data, ...tail]))
+      },
+      /inside the page drawing is compressed with LZW/
+    ],
+    [
+      'a CID font that is not embedded',
+      () =>
+        rawPage('BT /F1 12 Tf 50 300 Td <00010002> Tj ET', () => ({
+          F1: {
+            Type: 'Font',
+            Subtype: 'Type0',
+            BaseFont: 'MSMincho',
+            Encoding: 'Identity-H',
+            DescendantFonts: [{ Type: 'Font', Subtype: 'CIDFontType2', BaseFont: 'MSMincho', CIDSystemInfo: { Registry: PDFString.of('Adobe'), Ordering: PDFString.of('Japan1'), Supplement: 4 }, FontDescriptor: { Type: 'FontDescriptor', FontName: 'MSMincho', Flags: 4, FontBBox: [0, -140, 1000, 860], ItalicAngle: 0, Ascent: 860, Descent: -140, CapHeight: 700, StemV: 80 } }]
+          }
+        })),
+      /MSMincho isn't in the file, and LeafWorks can't add a font of its kind/
+    ],
+    ['Symbol not embedded', () => rawPage('BT /F1 12 Tf 50 300 Td (abc) Tj ET', () => ({ F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Symbol' } })), /symbol font Symbol/],
+    ['ZapfDingbats not embedded', () => rawPage('BT /F1 12 Tf 50 300 Td (abc) Tj ET', () => ({ F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'ZapfDingbats' } })), /symbol font Zapf Dingbats/],
+    ['a font with no metric-compatible substitute', () => rawPage('BT /F1 12 Tf 50 300 Td (Hi) Tj ET', () => ({ F1: { Type: 'Font', Subtype: 'TrueType', BaseFont: 'Garamond', Encoding: 'WinAnsiEncoding' } })), /Garamond isn't in the file, and no font with the same letter widths/],
+    [
+      'widths a substitute would change',
+      () => rawPage('BT /F1 12 Tf 50 300 Td (Hi) Tj ET', () => ({ F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Helvetica', Encoding: 'WinAnsiEncoding', FirstChar: 32, LastChar: 126, Widths: Array(95).fill(900) } })),
+      /Liberation Sans \(standing in for Helvetica\) has different letter widths/
+    ],
+    [
+      '.notdef codes',
+      async () => {
+        const doc = await PDFDocument.load(await withoutToUnicode(true), { updateMetadata: false })
+        const page = doc.getPage(0)
+        page.node.set(N('Contents'), doc.context.register(doc.context.flateStream(`BT /${page.node.Resources()!.lookup(N('Font'), PDFDict).keys()[0].decodeText()} 12 Tf 50 300 Td <0000> Tj ET`)))
+        return doc.save()
+      },
+      /draws 1 character it has no glyph for \(\.notdef\)/
+    ]
+  ]
+  for (const [name, make, why] of cases) {
+    it(`reports ${name} as a blocker and won't convert`, async () => {
+      const file = await make()
+      const report = await checkPdfA(file)
+      expect(report.blockers.map((b) => b.what).join('\n')).toMatch(why)
+      expect(report.blockers[0].where).toBe('page 1')
+      await expect(convertToPdfA(file)).rejects.toMatchObject({ code: 'pdfa', message: expect.stringMatching(/^This PDF can't be made PDF\/A: /) })
+    })
+  }
+})
+
+describe('keepPdfA', () => {
+  async function claimed(bytes: Uint8Array, part: number, level: string): Promise<Uint8Array> {
+    const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+    const xmp = `<rdf:Description xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="${part}" pdfaid:conformance="${level}"/>`
+    doc.catalog.set(N('Metadata'), doc.context.register(doc.context.stream(xmp, { Type: 'Metadata', Subtype: 'XML' })))
+    return doc.save()
+  }
+
+  it('keeps a file that claimed 2b as 2b', async () => {
+    const r = await keepPdfA(await claimed(pdfFixture('text.pdf'), 2, 'B'), 'PDF/A-2b')
+    expect(r).toMatchObject({ kept: true, level: '2b' })
+    if (r.kept) {
+      await expectArchive(r.bytes, 'B')
+      keep('keep-2b.pdf', r.bytes)
+    }
+  })
+
+  it('saves a file that claimed 1a as 2u when every font maps to Unicode', async () => {
+    const r = await keepPdfA(await claimed(pdfFixture('text.pdf'), 1, 'A'), 'PDF/A-1a')
+    expect(r).toMatchObject({ kept: true, level: '2u' })
+    if (r.kept) {
+      await expectArchive(r.bytes, 'U')
+      keep('keep-1a-to-2u.pdf', r.bytes)
+    }
+  })
+
+  it('saves a u-level claim as 2b when a font no longer maps to Unicode', async () => {
+    const r = await keepPdfA(await claimed(await withoutToUnicode(false), 2, 'U'), 'PDF/A-2u')
+    expect(r).toMatchObject({ kept: true, level: '2b' })
+  })
+
+  it("takes the claim out and says why when the edited file can't stay PDF/A", async () => {
+    const file = await claimed(await rawPage('BT /F1 12 Tf 50 300 Td (abc) Tj ET', () => ({ F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'Symbol' } })), 2, 'B')
+    const r = await keepPdfA(file, 'PDF/A-2b')
+    expect(r.kept).toBe(false)
+    if (!r.kept) {
+      expect(r.why).toBe("The symbol font Symbol isn't in the file, and LeafWorks can't add it yet (page 1).")
+      expect(claimsPdfA(await PDFDocument.load(r.bytes, { updateMetadata: false }))).toBeNull()
+    }
+  })
+
+  it('throws only for an encrypted file', async () => {
+    await expect(keepPdfA(pdfFixture('encrypted.pdf'), 'PDF/A-2b')).rejects.toMatchObject({ code: 'pdfa' })
   })
 })
 
