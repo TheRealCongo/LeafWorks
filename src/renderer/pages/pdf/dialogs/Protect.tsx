@@ -139,10 +139,9 @@ export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
               const r = await drawPage(doc, index, { dpi: 300, annotations: false, black: boxes })
               return { png: r.png, widthPx: r.widthPx, heightPx: r.heightPx }
             }
-            let result = await applyRedactions(bytes, marks, render, { removeInfo: opts.info })
+            const redacted = await applyRedactions(bytes, marks, render, { removeInfo: opts.info })
             if (signal.aborted) throw new Cancelled()
-            result = await sanitize(result, opts)
-            return result
+            return await sanitize(redacted.bytes, opts)
           } finally {
             await doc.loadingTask.destroy().catch(() => undefined)
           }
