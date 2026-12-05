@@ -61,6 +61,6 @@ async function importFromCopies(d: PdfDoc): Promise<void> {
 
 export const REVIEW_TOOLS: PdfTool[] = [
   { id: 'summarize-notes', band: 'Mark up', label: 'Summarize notes', icon: ListTree, run: (d) => void (d && summarize(d)) },
-  { id: 'import-notes', band: 'Mark up', label: 'Import notes from copies', icon: MessageSquareReply, run: (d) => void (d && importFromCopies(d)) },
+  { id: 'import-notes', band: 'Mark up', label: 'Import notes from copies', icon: MessageSquareReply, edits: true, run: (d) => void (d && importFromCopies(d)) },
   { id: 'compare-pdfs', band: 'Convert', label: 'Compare PDFs', icon: GitCompareArrows, needsDoc: false, run: () => void openComparePdfs() }
 ]

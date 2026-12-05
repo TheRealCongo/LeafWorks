@@ -263,6 +263,9 @@ test('a signed PDF is flagged, and a change can only be saved as a copy; a PDF/A
   const id = (await page.evaluate((p) => (globalThis as any).__press.pdf.actions.openPdf(p), src)) as string
   await expect(page.locator('[data-pdf-flag="signed"]')).toContainText('Any change loses the signature')
   expect((await pdfState(page))!.signed).toBe(true)
+  // It claims PDF/A, so it opens view-only until Enable editing.
+  await page.locator('[data-pdfa-enable]').click()
+  await expect(page.locator('[data-pdf-flag="pdfa"]')).toHaveCount(0)
 
   // A change, then Ctrl+S: the dialog offers a copy, never the original.
   await page.evaluate((i) => (globalThis as any).__press.pdf.actions.addMark(i, { kind: 'note', page: 1, at: { x: 100, y: 200 }, text: 'Seen', color: 'yellow' }), id)

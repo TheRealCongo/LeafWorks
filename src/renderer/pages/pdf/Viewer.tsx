@@ -18,6 +18,7 @@ import {
   Stamp,
   StickyNote,
   Type,
+  TextCursor,
   X,
   ZoomIn,
   ZoomOut,
@@ -42,7 +43,7 @@ import { Chip } from '../../ui/Chip'
 import { promptText } from '../../ui/dialogs'
 import { notify } from '../../store/notices'
 import { useSettings } from '../../store/settings'
-import { addMark, closePdf, focusPdf, patchPdf, pdfDoc, setPdfPage, usePdfs, type PdfDoc } from '../../store/pdfs'
+import { addMark, archiveLocked, closePdf, enableEditing, focusPdf, patchPdf, pdfDoc, redoPdf, setPdfPage, undoPdf, usePdfs, type PdfDoc } from '../../store/pdfs'
 import { MARK_COLORS, setTool, setUi, usePdfUi, type Tool } from '../../store/pdfUi'
 import { CST_LEGEND, cstEntry } from '@shared/pdf/cst'
 import { mergeLineRects, pxRectToPdf, type PxRect } from './geometry'
@@ -55,13 +56,15 @@ import { openSignaturePad } from './SignaturePad'
 import { pickStamp } from './StampMenu'
 import { bumpLayout, setBridge, useBridge, type Bridge } from './viewerBridge'
 
-const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', D: 'ink', S: 'signature', R: 'redact' }
+const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', E: 'edittext', D: 'ink', S: 'signature', R: 'redact' }
 const ZOOMS = ['page-width', 'page-fit', '0.5', '0.75', '1', '1.25', '1.5', '2', '3', '4']
 const zoomLabel = (v: string): string => (v === 'page-width' ? 'Fit width' : v === 'page-fit' ? 'Fit page' : `${Math.round(parseFloat(v) * 100)}%`)
 
 /** The scale each PDF was last shown at, so switching tabs and reloading after a change keeps it. */
 const scales = new Map<string, string>()
 const scrolls = new Map<string, number>()
+
+const focusedPdfLocked = (): boolean => !!pdfDoc(usePdfs.getState().focused)?.locked
 
 function isTyping(t: EventTarget | null): boolean {
   return t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement)
@@ -115,7 +118,8 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
     if (sum) items.push({ key: 'signed', tone: sum.state === 'valid' ? 'info' : 'warn', text: sum.text + keep, sig: sum.state })
     else items.push({ key: 'signed', tone: 'warn', text: `This PDF is signed.${keep}`, sig: checks ? 'none' : 'checking' })
   }
-  if (d.locked) items.push({ key: 'locked', tone: 'warn', text: d.locked })
+  if (archiveLocked(d)) items.unshift({ key: 'pdfa', tone: 'info', text: d.locked ?? '' })
+  else if (d.locked) items.push({ key: 'locked', tone: 'warn', text: d.locked })
   if (d.noText.length > 0) {
     const list = d.noText.length > 8 ? `${d.noText.slice(0, 8).join(', ')} and ${d.noText.length - 8} more` : d.noText.join(', ')
     items.push({ key: 'notext', tone: 'info', text: `${d.noText.length} page${d.noText.length === 1 ? ' has' : 's have'} no text to select or search (page ${list}). Find can't see them.` })
@@ -126,6 +130,11 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
       {items.map((i) => (
         <div key={i.key} className={i.tone === 'warn' ? 'banner warn' : 'banner'} data-pdf-flag={i.key} {...(i.sig ? { 'data-sig-state': i.sig } : {})}>
           <span>{i.text}</span>
+          {i.key === 'pdfa' && (
+            <button type="button" className="btn sm" data-pdfa-enable onClick={() => enableEditing(d.id)}>
+              Enable editing
+            </button>
+          )}
           {i.key === 'signed' && (
             <button type="button" className="btn sm" data-open-signatures onClick={() => openDialog({ kind: 'signatures', docId: d.id })}>
               Signatures
@@ -182,6 +191,12 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
       if (cur) setPdfPage(cur, e.pageNumber)
     }
     const onScale = (): void => bumpLayout()
+    // A view-only file's form fields take no typing: their controls are inert (no click, no Tab focus). Links stay live.
+    const onAnnots = (e: { source?: { div?: HTMLElement } }): void => {
+      if (!pdfDoc(usePdfs.getState().focused)?.locked) return
+      for (const w of e.source?.div?.querySelectorAll<HTMLElement>('.annotationLayer section[class*="WidgetAnnotation"]') ?? []) w.inert = true
+    }
+    bus.on('annotationlayerrendered', onAnnots as never)
     bus.on('pagechanging', onPage as never)
     bus.on('scalechanging', onScale)
     bus.on('rotationchanging', onScale)
@@ -199,6 +214,7 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
     return () => {
       observer.disconnect()
       bus.off('pagechanging', onPage as never)
+      bus.off('annotationlayerrendered', onAnnots as never)
       void task.current?.destroy()
       setBridge(null)
       parts.current = null
@@ -249,9 +265,10 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
       p.viewer.currentScaleValue = scales.get(id) ?? 'page-width'
       p.viewer.currentPageNumber = Math.min(cur.page, doc.numPages)
       if (keepScroll !== undefined && cur.version > 0) el.scrollTop = keepScroll
-      // Typing in a form field on the page marks the PDF as changed; saving writes the values.
+      // Typing in a form field on the page marks the PDF as changed; saving writes the values. A view-only file ignores it.
       ;(doc.annotationStorage as unknown as { onSetModified: (() => void) | null }).onSetModified = () => {
-        if (pdfDoc(id)) patchPdf(id, { formEdits: true })
+        const now = pdfDoc(id)
+        if (now && !now.locked) patchPdf(id, { formEdits: true })
       }
       setBridge({ id, version: cur.version, doc, viewer: p.viewer, bus: p.bus, finder: p.finder, container: el })
       bumpLayout()
@@ -282,6 +299,13 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
   }, [layout, coverAlone, id, version])
 
   const onKey = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) take back and redo the last change to the PDF, as the Undo command does.
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !isTyping(e.target) && /^[zy]$/i.test(e.key)) {
+      e.preventDefault()
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) undoPdf()
+      else redoPdf()
+      return
+    }
     if (isTyping(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === 'Escape') {
       if (usePdfUi.getState().focusMode) setUi({ focusMode: false })
@@ -298,14 +322,14 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
     }
     if (e.shiftKey) return
     const t = TOOL_KEYS[key]
-    if (!t) return
+    if (!t || focusedPdfLocked()) return // the tool buttons are off on a file that can't be changed; so are their keys
     e.preventDefault()
     if (t === 'signature') void chooseSignature()
     else setTool(t)
   }, [])
 
   return (
-    <div className="viewer-wrap" ref={wrap} data-active-tool={tool} hidden={!d} onKeyDown={onKey}>
+    <div className="viewer-wrap" ref={wrap} data-active-tool={tool} data-locked={d?.locked ? '' : undefined} hidden={!d} onKeyDown={onKey}>
       {d && findOpen && <FindBar d={d} />}
       <div className="viewer-scroll" ref={container} tabIndex={0} data-viewer-scroll aria-label="PDF pages">
         <div className="pdfViewer" ref={viewerEl} />
@@ -333,6 +357,7 @@ const TOOLS: { tool: Tool; label: string; key?: string; icon: JSX.Element }[] = 
   { tool: 'highlight', label: 'Highlight', key: 'H', icon: <Highlighter /> },
   { tool: 'note', label: 'Note', key: 'N', icon: <StickyNote /> },
   { tool: 'text', label: 'Free text', key: 'T', icon: <Type /> },
+  { tool: 'edittext', label: 'Edit text', key: 'E', icon: <TextCursor /> },
   { tool: 'ink', label: 'Ink', key: 'D', icon: <Pencil /> },
   { tool: 'shape', label: 'Shapes', icon: <Shapes /> },
   { tool: 'stamp', label: 'Stamp', icon: <Stamp /> },
