@@ -1,12 +1,15 @@
 // PDF/A files open view-only, as Acrobat opens them: a banner says so and Enable editing turns the tools on. A file
 // LeafWorks may not change (PDF/A before Enable editing, or limited by its owner) takes no typing in its form fields,
-// and Save refuses values that got in anyway.
-import { existsSync } from 'fs'
+// and Save refuses values that got in anyway. Saving an edited PDF/A file makes it PDF/A again, or takes the claim
+// out and says why.
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { expect, test, type Page } from '@playwright/test'
 import { PDFDocument, PDFName } from 'pdf-lib'
 import { launch, type Launched } from './helpers'
-import { FORM_PDF, SCANNED_PDF, folder, pdfState, readBytes, showPdfPage, writeBytes } from './pdfs'
+import { FORM_PDF, SCANNED_PDF, TEXT_PDF, copyPdf, folder, pdfState, queuePick, readBytes, showPdfPage, writeBytes } from './pdfs'
+import { expectArchive, rareFont, xmpOf } from './pdfaFiles'
+import { writeScan } from './ocr'
 
 let launched: Launched | null = null
 test.afterEach(async () => {
@@ -89,7 +92,7 @@ test('a PDF/A file opens view-only; Enable editing turns the tools on and runs t
   await expect(page.locator('.viewer-bar [data-tool="highlight"]')).toBeEnabled()
   await expect(page.locator('[data-tool-id="rotate-right"]')).toBeEnabled()
   await expect(page.locator('[data-pdf-flag="notext"]')).toContainText('no text', { timeout: 15_000 })
-  // The claim is remembered, so saving still says the copy may no longer be PDF/A.
+  // The claim is remembered, so saving makes the file PDF/A again.
   expect(await page.evaluate((i) => (globalThis as any).__press.pdf.store.getState().docs.find((d: any) => d.id === i).archive, id)).toBe('PDF/A-2b')
   expect((await pdfState(page))!.dirty).toBe(false)
 })
@@ -139,4 +142,161 @@ test('a form limited by its owner takes no typing, and Save refuses values that 
   expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, out] as const)).toBe(false)
   await expect(page.locator('.notices .toast').last()).toContainText('owner limited')
   expect(existsSync(out)).toBe(false)
+})
+
+const lastToast = (page: Page) => page.locator('.notices .toast').last()
+
+const addNote = (page: Page, id: string, text: string): Promise<unknown> =>
+  page.evaluate(([i, t]) => (globalThis as any).__press.pdf.actions.addMark(i, { kind: 'note', page: 1, at: { x: 100, y: 200 }, text: t, color: 'yellow' }), [id, text] as const)
+
+test('an edited PDF/A-2b file is saved as PDF/A-2b again, on Save as and on Save over the original', async () => {
+  test.setTimeout(150_000)
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  // text.pdf made PDF/A-2b with Save as PDF/A, as a person would.
+  const src = copyPdf(TEXT_PDF, 'Archive.pdf')
+  await openShown(page, src)
+  await page.locator('[data-tool-id="pdfa"]').click()
+  await expect(page.locator('[data-pdfa-report]')).toBeVisible({ timeout: 30_000 })
+  const archive = join(src.replace(/[^\\/]+$/, ''), 'Archive (PDF-A).pdf')
+  await queuePick(page, 'save', archive)
+  await page.locator('[data-pdfa-convert]').click()
+  await expect(lastToast(page)).toContainText('as PDF/A-2b.', { timeout: 30_000 })
+
+  const id = await openShown(page, archive)
+  await page.locator('[data-pdfa-enable]').click()
+  await waitShown(page, id, 1)
+  await addNote(page, id, 'Checked')
+  const edited = join(folder(), 'Archive edited.pdf')
+  expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, edited] as const)).toBe(true)
+  await expect(lastToast(page)).toContainText('Saved Archive edited.pdf as PDF/A-2b.')
+  await expectArchive(edited, 'B')
+  const doc = await PDFDocument.load(readFileSync(edited))
+  expect(doc.getPage(0).node.Annots()?.size() ?? 0).toBeGreaterThan(0)
+
+  // Save over the original keeps it PDF/A too (no warning needed: it stays an archive).
+  await addNote(page, id, 'Checked again')
+  await page.evaluate(() => (globalThis as any).__press.runCommand('file.save'))
+  const dialog = page.locator('.popup[role="dialog"]')
+  await dialog.getByRole('button', { name: 'Save over the original' }).click()
+  await expect(lastToast(page)).toContainText('Saved Archive edited.pdf as PDF/A-2b. The version it replaced is in history.', { timeout: 30_000 })
+  await expectArchive(edited, 'B', 'Archive edited (saved over).pdf')
+  expect((await pdfState(page))!.dirty).toBe(false)
+})
+
+test('an unedited PDF/A file is saved as an exact copy and signed without being rewritten', async () => {
+  test.setTimeout(120_000)
+  const forge = (await import('node-forge')).default
+  const keys = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 })
+  const cert = forge.pki.createCertificate()
+  cert.publicKey = keys.publicKey
+  cert.serialNumber = '01'
+  cert.validity.notBefore = new Date(Date.now() - 86_400_000)
+  cert.validity.notAfter = new Date(Date.now() + 86_400_000 * 30)
+  cert.setSubject([{ name: 'commonName', value: 'Archivist' }])
+  cert.setIssuer([{ name: 'commonName', value: 'Archivist' }])
+  cert.sign(keys.privateKey, forge.md.sha256.create())
+  const pfx = writeBytes('Archivist.pfx', Uint8Array.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], 'pw', { algorithm: '3des' })).getBytes(), (c) => c.charCodeAt(0)))
+
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  const src = copyPdf(TEXT_PDF, 'Kept.pdf')
+  await openShown(page, src)
+  await page.locator('[data-tool-id="pdfa"]').click()
+  await expect(page.locator('[data-pdfa-report]')).toBeVisible({ timeout: 30_000 })
+  const archive = join(src.replace(/[^\\/]+$/, ''), 'Kept (PDF-A).pdf')
+  await queuePick(page, 'save', archive)
+  await page.locator('[data-pdfa-convert]').click()
+  await expect(lastToast(page)).toContainText('as PDF/A-2b.', { timeout: 30_000 })
+  const original = readBytes(archive)
+
+  const id = await openShown(page, archive)
+  await page.locator('[data-pdfa-enable]').click()
+  await waitShown(page, id, 1)
+  // Nothing changed, so Save as writes the same bytes: no conversion that could rewrite or re-claim the file.
+  const copy = join(folder(), 'Kept copy.pdf')
+  expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, copy] as const)).toBe(true)
+  await expect(lastToast(page)).toContainText('Saved Kept copy.pdf.')
+  expect(readBytes(copy)).toEqual(original)
+
+  // Signing it adds the signature after the unchanged bytes, as for any file.
+  const signed = join(folder(), 'Kept (signed).pdf')
+  await queuePick(page, 'open', [pfx])
+  await queuePick(page, 'save', signed)
+  await page.locator('[data-tools-tab="tools"]').click()
+  await page.locator('[data-tool-id="sign-certificate"]').click()
+  await page.locator('.popup input.field').fill('pw')
+  await page.locator('.popup .btn.primary').click()
+  await expect(page.locator('[data-notice="ok"]').filter({ hasText: 'Signed by Archivist' })).toBeVisible({ timeout: 30_000 })
+  const out = readBytes(signed)
+  expect(Buffer.from(out.subarray(0, original.length)).equals(Buffer.from(original))).toBe(true)
+  const keep = process.env.PRESS_PDFA_OUT
+  if (keep) writeFileSync(join(keep, 'Kept (signed).pdf'), out)
+})
+
+test('a scanned PDF/A-2b file: Enable editing, Recognize text and Save keep it PDF/A-2b, and the words are found after reopening', async () => {
+  test.setTimeout(300_000)
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  // A scanner's image-only file, made PDF/A-2b with Save as PDF/A.
+  const scan = await openShown(page, await writeScan('Scan.pdf'))
+  await page.locator('[data-tool-id="pdfa"]').click()
+  await expect(page.locator('[data-pdfa-report]')).toBeVisible({ timeout: 30_000 })
+  const archive = join(folder(), 'Scan archive.pdf')
+  await queuePick(page, 'save', archive)
+  await page.locator('[data-pdfa-convert]').click()
+  await expect(lastToast(page)).toContainText('as PDF/A-2b.', { timeout: 30_000 })
+  await page.evaluate((i) => (globalThis as any).__press.pdf.actions.closePdf(i), scan)
+
+  const id = await openShown(page, archive)
+  await expect(page.locator('[data-pdf-flag="pdfa"]')).toBeVisible()
+  await page.locator('[data-pdfa-enable]').click()
+  await waitShown(page, id, 1)
+  const notext = page.locator('[data-pdf-flag="notext"]')
+  await expect(notext.locator('[data-ocr-open]')).toHaveText('Recognize text', { timeout: 15_000 })
+  await notext.locator('[data-ocr-open]').click()
+  await page.locator('.popup[role="dialog"] [data-ocr-run]').click()
+  await expect(page.locator('[data-notice="ok"]').filter({ hasText: /Recognized \d+ words on 3 pages/ })).toBeVisible({ timeout: 120_000 })
+  await expect.poll(async () => (await pdfState(page))?.noText, { timeout: 15_000 }).toEqual([])
+
+  await page.evaluate(() => (globalThis as any).__press.runCommand('file.save'))
+  await page.locator('.popup[role="dialog"]').getByRole('button', { name: 'Save over the original' }).click()
+  await expect(lastToast(page)).toContainText('Saved Scan archive.pdf as PDF/A-2b.', { timeout: 60_000 })
+  await expectArchive(archive, 'B', 'Scan archive (recognized).pdf', true)
+
+  await page.evaluate((i) => (globalThis as any).__press.pdf.actions.closePdf(i), id)
+  await openShown(page, archive)
+  await expect(page.locator('[data-pdf-flag="pdfa"]')).toBeVisible()
+  await page.evaluate(() => (globalThis as any).__press.runCommand('edit.find'))
+  await page.locator('[data-findbar] input').first().fill('quick brown fox')
+  await expect(page.locator('[data-find-count]')).toHaveText('1 of 1', { timeout: 15_000 })
+})
+
+test("an edited PDF/A file that can't stay PDF/A loses its claim and says why; a password takes the claim out too", async () => {
+  test.setTimeout(120_000)
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  const id = await openShown(page, await rareFont(true))
+  await expect(page.locator('[data-pdf-flag="pdfa"]')).toBeVisible()
+  await page.locator('[data-pdfa-enable]').click()
+  await waitShown(page, id, 1)
+  await addNote(page, id, 'Seen')
+
+  const out = join(folder(), 'Rare (edited).pdf')
+  expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, out] as const)).toBe(true)
+  await expect(lastToast(page)).toContainText("Saved Rare (edited).pdf, but it is no longer PDF/A: the font Zz Rare Display isn't in the file")
+  const saved = await PDFDocument.load(readFileSync(out))
+  expect(xmpOf(saved)).not.toMatch(/pdfaid:/)
+  expect(saved.getPage(0).node.Annots()?.size() ?? 0).toBeGreaterThan(0)
+
+  // With a password set, the claim goes and the notice says why.
+  await page.evaluate((i) => (globalThis as any).__press.pdf.actions.patchPdf(i, { protect: 'archive-pw' }), id)
+  const locked = join(folder(), 'Rare (password).pdf')
+  expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, locked] as const)).toBe(true)
+  await expect(lastToast(page)).toContainText("Saved Rare (password).pdf, but it is no longer PDF/A: a file with a password can't be PDF/A.")
+  expect(readFileSync(locked).toString('latin1')).toContain('/Encrypt')
 })

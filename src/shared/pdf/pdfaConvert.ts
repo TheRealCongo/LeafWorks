@@ -1290,3 +1290,78 @@ export async function keepPdfA(
   finish(r, level)
   return { kept: true, bytes: await doc.save({ updateFieldAppearances: false }), level }
 }
+
+/** What saving an edited PDF/A file did with its claim: kept at `level`, or taken out for the reason in `why` (one sentence). */
+export type ClaimOutcome = { kept: true; level: PdfALevel } | { kept: false; why: string }
+
+const PASSWORD_WHY = "A file with a password can't be PDF/A."
+const REMOVED_WHY = 'Its document information was removed.'
+
+/** The claim as keepPdfA takes it ("PDF/A-1b"), or the part alone ("PDF/A-2") when the XMP gives no level. */
+function claimOf(doc: PDFDocument): string | null {
+  const exact = claimText(doc)
+  if (exact) return exact
+  const meta = doc.catalog.lookup(N('Metadata'))
+  if (!(meta instanceof PDFStream)) return null
+  const raw = readStream(meta)
+  if (isUnsupported(raw)) return null
+  const part = /pdfaid:part(?:>\s*|\s*=\s*["'])([1-4])/.exec(new TextDecoder('utf-8').decode(raw))?.[1]
+  return part ? `PDF/A-${part}` : null
+}
+
+/**
+ * Saves an edited copy of a file that claimed PDF/A (`claimed`, or null when it made no claim) as PDF/A again with
+ * keepPdfA, or without its claim when something stops that. A claim already gone from `output` was taken out on purpose
+ * (Remove hidden information, a redaction that removed the document information, a password) and is never written back.
+ */
+export async function keepClaim(output: Uint8Array, claimed: string | null): Promise<{ bytes: Uint8Array; outcome: ClaimOutcome | null }> {
+  if (!claimed) return { bytes: output, outcome: null }
+  let now: string | null
+  try {
+    now = claimOf(await loadPdf(output))
+  } catch (e) {
+    if (e instanceof PdfError && e.code === 'encrypted') return { bytes: output, outcome: { kept: false, why: PASSWORD_WHY } }
+    throw e
+  }
+  if (!now) return { bytes: output, outcome: { kept: false, why: REMOVED_WHY } }
+  const r = await keepPdfA(output, claimed)
+  return { bytes: r.bytes, outcome: r.kept ? { kept: true, level: r.level } : { kept: false, why: r.why } }
+}
+
+/** keepClaim with the claim read from the input file, for writers that have only the bytes (batch steps, the agent tools, the command line). */
+export async function keepInputClaim(input: Uint8Array, output: Uint8Array): Promise<{ bytes: Uint8Array; outcome: ClaimOutcome | null }> {
+  return keepClaim(output, await inputClaim(input))
+}
+
+/** The PDF/A claim of a writer's input file, or null. */
+async function inputClaim(input: Uint8Array): Promise<string | null> {
+  try {
+    return claimOf(await loadPdf(input))
+  } catch {
+    // An input that can't be read without its password makes no claim anyone could keep.
+    return null
+  }
+}
+
+/**
+ * A redacted copy comes without a PDF/A claim (redact.ts). It is made PDF/A again when the input still claimed PDF/A
+ * and the document information was kept (`infoKept`); with it removed on purpose, the outcome says so. An input whose
+ * claim was already taken out (Remove hidden information) gives no outcome and no claim.
+ */
+export async function keepRedactedClaim(input: Uint8Array, output: Uint8Array, infoKept: boolean): Promise<{ bytes: Uint8Array; outcome: ClaimOutcome | null }> {
+  const claimed = await inputClaim(input)
+  if (!claimed) return { bytes: output, outcome: null }
+  if (!infoKept) return { bytes: output, outcome: REMOVED_OUTCOME }
+  const r = await keepPdfA(output, claimed)
+  return { bytes: r.bytes, outcome: r.kept ? { kept: true, level: r.level } : { kept: false, why: r.why } }
+}
+
+/** The outcome as one sentence about `subject` ("Report.pdf is PDF/A-2b.", "It is no longer PDF/A: ..."). */
+export function claimNote(o: ClaimOutcome, subject = 'It'): string {
+  return o.kept ? `${subject} is PDF/A-${o.level}.` : `${subject} is no longer PDF/A: ${o.why.replace(/^./, (c) => c.toLowerCase())}`
+}
+
+/** The outcome when the claim was taken out because the file gets a password. */
+export const PASSWORD_OUTCOME: ClaimOutcome = { kept: false, why: PASSWORD_WHY }
+/** The outcome when the claim went with the document information, taken out on purpose. */
+export const REMOVED_OUTCOME: ClaimOutcome = { kept: false, why: REMOVED_WHY }
