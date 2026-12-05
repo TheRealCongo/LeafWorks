@@ -14,6 +14,7 @@ import { commentQuote, commentRanges, commentThreads } from './comments'
 import { keepXml, withParaMarkChange, wordDate } from './docx'
 import { blockId, blockIndex, docMarkdown, headingLevel, MarkdownError, parseInline, parseMarkdown, tableJson, type MdContext } from './markdown'
 import { addCommentTo, keepPicture, listFor, pictureUrl, replyTo, setDone, type WordSession } from '../store/words'
+import { wordHeadings } from './toc'
 
 export class WordToolError extends Error {}
 
@@ -268,12 +269,12 @@ function indexAt(doc: PmNode, pos: number): number {
 
 function outline(s: WordSession): unknown {
   const doc = s.editor.state.doc
-  const headings: { id: string; level: number; text: string }[] = []
+  // The Outline pane's rule (word/toc.ts): outline levels too, and headings inside tables and content controls, which
+  // are named by the top-level block that holds them.
+  const headings = wordHeadings(doc, s.styles).map((h) => ({ id: blockId(doc.resolve(h.pos).index(0)), level: h.level, text: h.text }))
   let tables = 0
   let pictures = 0
-  doc.forEach((b, _o, i) => {
-    const lvl = b.type.name === 'wParagraph' ? headingLevel(b.attrs.style as string | null, s.styles) : null
-    if (lvl) headings.push({ id: blockId(i), level: lvl, text: b.textContent.trim() })
+  doc.forEach((b) => {
     if (b.type.name === 'wTable') tables++
   })
   doc.descendants((n) => {
