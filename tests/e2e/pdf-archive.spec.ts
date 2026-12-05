@@ -2,7 +2,7 @@
 // LeafWorks may not change (PDF/A before Enable editing, or limited by its owner) takes no typing in its form fields,
 // and Save refuses values that got in anyway. Saving an edited PDF/A file makes it PDF/A again, or takes the claim
 // out and says why.
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
 import { expect, test, type Page } from '@playwright/test'
 import { PDFDocument, PDFName } from 'pdf-lib'
@@ -183,6 +183,57 @@ test('an edited PDF/A-2b file is saved as PDF/A-2b again, on Save as and on Save
   await expect(lastToast(page)).toContainText('Saved Archive edited.pdf as PDF/A-2b. The version it replaced is in history.', { timeout: 30_000 })
   await expectArchive(edited, 'B', 'Archive edited (saved over).pdf')
   expect((await pdfState(page))!.dirty).toBe(false)
+})
+
+test('an unedited PDF/A file is saved as an exact copy and signed without being rewritten', async () => {
+  test.setTimeout(120_000)
+  const forge = (await import('node-forge')).default
+  const keys = forge.pki.rsa.generateKeyPair({ bits: 1024, e: 0x10001 })
+  const cert = forge.pki.createCertificate()
+  cert.publicKey = keys.publicKey
+  cert.serialNumber = '01'
+  cert.validity.notBefore = new Date(Date.now() - 86_400_000)
+  cert.validity.notAfter = new Date(Date.now() + 86_400_000 * 30)
+  cert.setSubject([{ name: 'commonName', value: 'Archivist' }])
+  cert.setIssuer([{ name: 'commonName', value: 'Archivist' }])
+  cert.sign(keys.privateKey, forge.md.sha256.create())
+  const pfx = writeBytes('Archivist.pfx', Uint8Array.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], 'pw', { algorithm: '3des' })).getBytes(), (c) => c.charCodeAt(0)))
+
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  const src = copyPdf(TEXT_PDF, 'Kept.pdf')
+  await openShown(page, src)
+  await page.locator('[data-tool-id="pdfa"]').click()
+  await expect(page.locator('[data-pdfa-report]')).toBeVisible({ timeout: 30_000 })
+  const archive = join(src.replace(/[^\\/]+$/, ''), 'Kept (PDF-A).pdf')
+  await queuePick(page, 'save', archive)
+  await page.locator('[data-pdfa-convert]').click()
+  await expect(lastToast(page)).toContainText('as PDF/A-2b.', { timeout: 30_000 })
+  const original = readBytes(archive)
+
+  const id = await openShown(page, archive)
+  await page.locator('[data-pdfa-enable]').click()
+  await waitShown(page, id, 1)
+  // Nothing changed, so Save as writes the same bytes: no conversion that could rewrite or re-claim the file.
+  const copy = join(folder(), 'Kept copy.pdf')
+  expect(await page.evaluate(([i, p]) => (globalThis as any).__press.pdf.actions.savePdf(i, { as: true, path: p }), [id, copy] as const)).toBe(true)
+  await expect(lastToast(page)).toContainText('Saved Kept copy.pdf.')
+  expect(readBytes(copy)).toEqual(original)
+
+  // Signing it adds the signature after the unchanged bytes, as for any file.
+  const signed = join(folder(), 'Kept (signed).pdf')
+  await queuePick(page, 'open', [pfx])
+  await queuePick(page, 'save', signed)
+  await page.locator('[data-tools-tab="tools"]').click()
+  await page.locator('[data-tool-id="sign-certificate"]').click()
+  await page.locator('.popup input.field').fill('pw')
+  await page.locator('.popup .btn.primary').click()
+  await expect(page.locator('[data-notice="ok"]').filter({ hasText: 'Signed by Archivist' })).toBeVisible({ timeout: 30_000 })
+  const out = readBytes(signed)
+  expect(Buffer.from(out.subarray(0, original.length)).equals(Buffer.from(original))).toBe(true)
+  const keep = process.env.PRESS_PDFA_OUT
+  if (keep) writeFileSync(join(keep, 'Kept (signed).pdf'), out)
 })
 
 test('a scanned PDF/A-2b file: Enable editing, Recognize text and Save keep it PDF/A-2b, and the words are found after reopening', async () => {

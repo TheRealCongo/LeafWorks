@@ -1330,13 +1330,30 @@ export async function keepClaim(output: Uint8Array, claimed: string | null): Pro
 
 /** keepClaim with the claim read from the input file, for writers that have only the bytes (batch steps, the agent tools, the command line). */
 export async function keepInputClaim(input: Uint8Array, output: Uint8Array): Promise<{ bytes: Uint8Array; outcome: ClaimOutcome | null }> {
-  let claimed: string | null = null
+  return keepClaim(output, await inputClaim(input))
+}
+
+/** The PDF/A claim of a writer's input file, or null. */
+async function inputClaim(input: Uint8Array): Promise<string | null> {
   try {
-    claimed = claimOf(await loadPdf(input))
+    return claimOf(await loadPdf(input))
   } catch {
     // An input that can't be read without its password makes no claim anyone could keep.
+    return null
   }
-  return keepClaim(output, claimed)
+}
+
+/**
+ * A redacted copy comes without a PDF/A claim (redact.ts). It is made PDF/A again when the input still claimed PDF/A
+ * and the document information was kept (`infoKept`); with it removed on purpose, the outcome says so. An input whose
+ * claim was already taken out (Remove hidden information) gives no outcome and no claim.
+ */
+export async function keepRedactedClaim(input: Uint8Array, output: Uint8Array, infoKept: boolean): Promise<{ bytes: Uint8Array; outcome: ClaimOutcome | null }> {
+  const claimed = await inputClaim(input)
+  if (!claimed) return { bytes: output, outcome: null }
+  if (!infoKept) return { bytes: output, outcome: REMOVED_OUTCOME }
+  const r = await keepPdfA(output, claimed)
+  return { bytes: r.bytes, outcome: r.kept ? { kept: true, level: r.level } : { kept: false, why: r.why } }
 }
 
 /** The outcome as one sentence about `subject` ("Report.pdf is PDF/A-2b.", "It is no longer PDF/A: ..."). */

@@ -659,14 +659,17 @@ export async function savePdf(id: string | null = usePdfs.getState().focused, op
     const r = await runWithProgress(
       `Saving ${nameOf(target)}`,
       async () => {
-        let plain = d.flatten && d.fields > 0 ? await flattenForm(d.bytes) : d.bytes
-        // A file that claimed PDF/A when it was opened is made PDF/A again, or loses its claim when something stops
-        // that. A password wins over the claim: protectPdf takes it out, as PDF/A files can't be encrypted.
-        const archive = d.archive && !d.protect ? await keepClaim(plain, d.archive) : null
+        const flatten = d.flatten && d.fields > 0
+        let plain = flatten ? await flattenForm(d.bytes) : d.bytes
+        // An edited file that claimed PDF/A when it was opened is made PDF/A again, or loses its claim when something
+        // stops that. An unchanged one is written as it is: converting would rewrite it (and break a signature). A
+        // password wins over the claim: protectPdf takes it out, as PDF/A files can't be encrypted.
+        const changed = flatten || d.bytes !== d.saved
+        const archive = d.archive && !d.protect && changed ? await keepClaim(plain, d.archive) : null
         if (archive) plain = archive.bytes
         // A protected file is encrypted again with its password (AES-256) on the way to the disk.
         const saved = await window.press.pdf.save(target as string, d.protect ? await protectPdf(plain, d.protect) : plain)
-        return { ...saved, outcome: archive?.outcome ?? (d.archive ? PASSWORD_OUTCOME : null) }
+        return { ...saved, outcome: archive ? archive.outcome : d.archive && d.protect ? PASSWORD_OUTCOME : null }
       },
       { cancellable: false }
     )

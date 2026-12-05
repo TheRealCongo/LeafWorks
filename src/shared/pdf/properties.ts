@@ -138,7 +138,8 @@ export async function readProperties(bytes: Uint8Array): Promise<PdfProperties> 
 
 /**
  * Changes the description (title, author, subject, keywords) and the initial view. A field left out stays. The XMP
- * packet is dropped when the description changes, because it would still show the old words in some readers.
+ * packet is dropped when the description changes, because it would still show the old words in some readers; only
+ * a PDF/A claim in it is kept.
  */
 export async function writeProperties(bytes: Uint8Array, patch: PropertiesPatch, now: Date = new Date()): Promise<Uint8Array> {
   const doc = await loadPdf(bytes)
@@ -149,7 +150,16 @@ export async function writeProperties(bytes: Uint8Array, patch: PropertiesPatch,
   if (patch.keywords !== undefined) doc.setKeywords(patch.keywords.trim() ? [patch.keywords.trim()] : [])
   if (describing) {
     doc.setModificationDate(now)
+    // A PDF/A claim stays, in a packet of its own, so saving can make the file PDF/A again (pdfaConvert's keepClaim).
+    const xmp = xmpText(doc)
+    const part = /pdfaid:part(?:>|=["'])\s*(\d)/i.exec(xmp)?.[1]
+    const level = /pdfaid:conformance(?:>|=["'])\s*([ABU])/i.exec(xmp)?.[1]
     doc.catalog.delete(N('Metadata'))
+    if (part) {
+      const claim = `<rdf:Description rdf:about="" xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="${part}"${level ? ` pdfaid:conformance="${level.toUpperCase()}"` : ''}/>`
+      const packet = `<?xpacket begin="﻿" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta xmlns:x="adobe:ns:meta/"><rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">${claim}</rdf:RDF></x:xmpmeta><?xpacket end="w"?>`
+      doc.catalog.set(N('Metadata'), doc.context.register(doc.context.stream(new TextEncoder().encode(packet), { Type: 'Metadata', Subtype: 'XML' })))
+    }
   }
   if (patch.layout !== undefined) {
     if (patch.layout === null) doc.catalog.delete(N('PageLayout'))

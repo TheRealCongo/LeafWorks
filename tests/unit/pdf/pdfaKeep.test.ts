@@ -8,7 +8,8 @@ import { addAnnotations, markRedactions, readRedactionMarks } from '@shared/pdf/
 import { runActionFile, type BatchStep } from '@shared/pdf/batch'
 import { signPdf } from '@shared/pdf/certSign'
 import { setFontSource } from '@shared/pdf/fonts'
-import { claimNote, keepClaim, keepInputClaim, keepPdfA } from '@shared/pdf/pdfaConvert'
+import { claimNote, keepClaim, keepInputClaim, keepRedactedClaim } from '@shared/pdf/pdfaConvert'
+import { writeProperties } from '@shared/pdf/properties'
 import { applyRedactions } from '@shared/pdf/redact'
 import { sanitize, SANITIZE_DEFAULTS } from '@shared/pdf/sanitize'
 import { protectPdf } from '@shared/pdf/security'
@@ -107,17 +108,40 @@ describe('Import notes from copies', () => {
   })
 })
 
+describe('Properties', () => {
+  it('a new title keeps the PDF/A claim (without the old words), so saving makes the file PDF/A again', async () => {
+    const doc = await PDFDocument.load(pdfFixture('text.pdf'), { updateMetadata: false })
+    const xmp = doc.context.stream('<rdf:Description xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" xmlns:dc="http://purl.org/dc/elements/1.1/" pdfaid:part="2" pdfaid:conformance="B"><dc:title>Old words</dc:title></rdf:Description>', { Type: 'Metadata', Subtype: 'XML' })
+    doc.catalog.set(PDFName.of('Metadata'), doc.context.register(xmp))
+    const titled = await writeProperties(await doc.save(), { title: 'New title' })
+    expect(await xmpText(titled)).not.toContain('Old words')
+    const r = await keepClaim(titled, 'PDF/A-2b')
+    expect(r.outcome).toEqual({ kept: true, level: '2b' })
+    await expectPdfA(r.bytes, 'properties.pdf')
+  })
+})
+
 describe('a redacted copy (Apply redactions)', () => {
   it('is made PDF/A again when the document information is kept', async () => {
     const marked = await markRedactions(await withClaim(pdfFixture('text.pdf')), [{ page: 1, rect: { x: 72, y: 700, w: 200, h: 30 }, reason: 'Test' }], { author: 'Test' })
     const marks = await readRedactionMarks(marked)
     const redacted = await applyRedactions(marked, marks, async (_i, boxes) => renderWithMarks(612, 792, 2, boxes), { removeInfo: false })
     const clean = await sanitize(redacted.bytes, { ...SANITIZE_DEFAULTS, info: false })
-    // The redacted copy comes without the claim; the dialog runs keepPdfA with the claim the file was opened with.
+    // The redacted copy comes without the claim; keepRedactedClaim takes it from the input and converts again.
     await expectNoClaim(clean)
-    const r = await keepPdfA(clean, 'PDF/A-2b')
-    expect(r.kept).toBe(true)
+    const r = await keepRedactedClaim(marked, clean, true)
+    expect(r.outcome).toEqual({ kept: true, level: '2b' })
     await expectPdfA(r.bytes, 'redacted.pdf')
+    expect(await keepRedactedClaim(marked, clean, false)).toEqual({ bytes: clean, outcome: { kept: false, why: 'Its document information was removed.' } })
+  })
+
+  it('never puts back a claim that Remove hidden information took out before the redaction', async () => {
+    const cleaned = await sanitize(await withClaim(pdfFixture('text.pdf')))
+    const marked = await markRedactions(cleaned, [{ page: 1, rect: { x: 72, y: 700, w: 200, h: 30 }, reason: 'Test' }], { author: 'Test' })
+    const redacted = await applyRedactions(marked, await readRedactionMarks(marked), async (_i, boxes) => renderWithMarks(612, 792, 2, boxes), { removeInfo: false })
+    const r = await keepRedactedClaim(marked, redacted.bytes, true)
+    expect(r.outcome).toBeNull()
+    await expectNoClaim(r.bytes)
   })
 })
 

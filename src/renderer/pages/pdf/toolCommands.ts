@@ -300,8 +300,9 @@ async function signWithCertificate(d: PdfDoc): Promise<void> {
     const done = await runWithProgress(
       'Signing',
       async () => {
-        // A PDF/A file is made PDF/A again before it is signed: any change after signing breaks the signature.
-        const archive = await keepClaim(bytes, d.archive)
+        // An edited PDF/A file is made PDF/A again before it is signed: any change after signing breaks the signature.
+        // An unchanged one is signed as it is, so it isn't rewritten (which would also break an earlier signature).
+        const archive = bytes !== d.saved ? await keepClaim(bytes, d.archive) : { bytes, outcome: null }
         return { signed: await signPdf(archive.bytes, { p12, password, reason: `Signed by ${who}` }), pdfa: archive.outcome }
       },
       { cancellable: false }

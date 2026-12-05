@@ -8,7 +8,7 @@ import { sanitizeLine, stampLine } from '@shared/pdf/cliLine'
 import { inspectHidden, sanitize, SANITIZE_DEFAULTS, type HiddenInfo, type SanitizeOptions } from '@shared/pdf/sanitize'
 import { stampFiles, stampPdf, type PageMarks } from '@shared/pdf/stamp'
 import { extract } from '@shared/pdf/pageOps'
-import { claimNote, keepPdfA, REMOVED_OUTCOME, type ClaimOutcome } from '@shared/pdf/pdfaConvert'
+import { claimNote, keepRedactedClaim } from '@shared/pdf/pdfaConvert'
 import { readProperties, writeProperties, type Layout, type PdfProperties } from '@shared/pdf/properties'
 import { Modal } from '../../../ui/dialogs'
 import { Toggle } from '../../../ui/Toggle'
@@ -153,17 +153,10 @@ export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
             }
             const redacted = await applyRedactions(bytes, marks, render, { removeInfo: opts.info })
             if (signal.aborted) throw new Cancelled()
-            let clean = await sanitize(redacted.bytes, opts)
             // The redacted copy of a PDF/A file comes without its claim. It is made PDF/A again, unless the document
-            // information (and the claim with it) was removed on purpose.
-            let pdfa: ClaimOutcome | null = null
-            if (d.archive && opts.info) pdfa = REMOVED_OUTCOME
-            else if (d.archive) {
-              const k = await keepPdfA(clean, d.archive)
-              clean = k.bytes
-              pdfa = k.kept ? { kept: true, level: k.level } : { kept: false, why: k.why }
-            }
-            return { bytes: clean, pages: redacted.pages, pdfa }
+            // information (and the claim with it) was removed on purpose, now or before.
+            const kept = await keepRedactedClaim(bytes, await sanitize(redacted.bytes, opts), !opts.info)
+            return { bytes: kept.bytes, pages: redacted.pages, pdfa: kept.outcome }
           } finally {
             await doc.loadingTask.destroy().catch(() => undefined)
           }
@@ -177,7 +170,7 @@ export function RedactDialog({ d }: { d: PdfDoc }): JSX.Element {
         usePdfUi.setState((s) => ({ redactReport: { ...s.redactReport, [id]: out.pages } }))
         setPage('pdf')
       }
-      notify('ok', `Saved ${path.split(/[\\/]/).pop()} with the marked content removed. ${redactSummary(out.pages)} The original is unchanged.${out.pdfa ? ` ${claimNote(out.pdfa)}` : ''}`)
+      notify('ok', `Saved ${path.split(/[\\/]/).pop()} with the marked content removed. ${redactSummary(out.pages)} The original is unchanged.${out.pdfa ? ` ${claimNote(out.pdfa, 'The redacted copy')}` : ''}`)
     } catch (e) {
       if (e instanceof Cancelled) notify('info', 'Redaction cancelled. No file was written.')
       else reportError('LeafWorks could not apply the redactions', e)

@@ -35,7 +35,10 @@ export function ArchiveDialog({ d }: { d: PdfDoc }): JSX.Element {
     void (async () => {
       try {
         const baked = await bakedBytes(d.id)
-        if (!baked) return closeDialog()
+        if (!baked) {
+          if (live) closeDialog()
+          return
+        }
         // The copy is what Save would write: fields drawn in when the file is set to flatten them.
         const result = await runWithProgress('Checking the file for PDF/A', async () => {
           const bytes = d.flatten && d.fields > 0 ? await flattenForm(baked) : baked
