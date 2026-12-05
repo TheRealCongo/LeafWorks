@@ -26,10 +26,15 @@ export const RES_MIME: Readonly<Record<string, string>> = {
   '.pfb': 'application/octet-stream',
   '.wasm': 'application/wasm',
   '.icc': 'application/octet-stream',
-  '.js': 'text/javascript'
+  '.js': 'text/javascript',
+  // Text recognition (resources/tesseract): the English model.
+  '.gz': 'application/gzip'
 }
 
-const ROOTS = new Set(['styles', 'fonts', 'pdfjs'])
+const ROOTS = new Set(['styles', 'fonts', 'pdfjs', 'tesseract'])
+
+/** The only folders whose scripts are served: what ships with LeafWorks, never a style folder a user can write to. */
+const SCRIPT_ROOTS = new Set(['pdfjs', 'tesseract'])
 
 /**
  * The file a press-res URL asks for, under `resources` (or, for a user style, under `userStyles`, the user's styles
@@ -50,8 +55,9 @@ export function resolveResRequest(url: string, resources: string, p: typeof path
     return { status: 404 }
   }
   if (!segs.length || segs.some((s) => s === '..' || s === '.' || /[\\:\0]/.test(s))) return { status: 403 }
-  const mime = RES_MIME[p.extname(segs[segs.length - 1]).toLowerCase()]
-  if (!mime) return { status: 403 }
+  const ext = p.extname(segs[segs.length - 1]).toLowerCase()
+  const mime = RES_MIME[ext]
+  if (!mime || (ext === '.js' && !SCRIPT_ROOTS.has(u.hostname))) return { status: 403 }
   const user = !!userStyles && u.hostname === 'styles' && segs.length > 1 && !isBuiltinStyle(segs[0])
   const root = user ? (userStyles as string) : p.join(resources, u.hostname)
   const file = p.join(root, ...segs)

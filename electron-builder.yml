@@ -33,6 +33,10 @@ extraResources:
   # icons. electron.vite.config.ts copies them from the package into resources/pdfjs at every build.
   - from: resources/pdfjs
     to: resources/pdfjs
+  # Text recognition, which the PDF page loads as press-res://tesseract/...: the engine, the English model and the
+  # notices for what they contain. electron.vite.config.ts copies them into resources/tesseract at every build.
+  - from: resources/tesseract
+    to: resources/tesseract
   # The MCP bridge AI apps run on LeafWorks' own program (scripts/build-shim.mjs builds it).
   - from: resources/mcp
     to: resources/mcp

@@ -1,5 +1,5 @@
 // Ported from RoadWorks electron.vite.config.ts (2.1.0).
-import { cpSync, existsSync } from 'fs'
+import { cpSync, existsSync, mkdirSync, writeFileSync } from 'fs'
 import { resolve } from 'path'
 import { defineConfig } from 'electron-vite'
 import type { Plugin } from 'vite'
@@ -29,6 +29,35 @@ function pdfjsData(): Plugin {
   }
 }
 
+/**
+ * Text recognition (src/renderer/pages/pdf/ocr.ts) runs tesseract.js in a worker that reads its engine and the
+ * English model from `press-res://tesseract/...`, never from the network. This copies the one engine build the worker
+ * loads (the wasm is embedded in the .js), the model, and the notices for what those files contain into
+ * `resources/tesseract/` at every build, and records the packages they come from for the third-party notices. The
+ * worker script itself (tesseract.js/dist/worker.min.js) is a `?url` asset, so its bundled packages are recorded too.
+ */
+function ocrData(): Plugin {
+  const nm = resolve(__dirname, 'node_modules')
+  const files: [string, string][] = [
+    ['tesseract.js-core/tesseract-core-simd-lstm.wasm.js', 'tesseract-core-simd-lstm.wasm.js'],
+    ['@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz', 'eng.traineddata.gz']
+  ]
+  const packages = ['tesseract.js-core', '@tesseract.js-data/eng', 'bmp-js', 'is-url', 'idb-keyval', 'wasm-feature-detect', 'zlibjs', 'regenerator-runtime']
+  return {
+    name: 'press-ocr-data',
+    buildStart() {
+      const to = resolve(__dirname, 'resources/tesseract')
+      mkdirSync(to, { recursive: true })
+      for (const [from, name] of files) cpSync(resolve(nm, from), resolve(to, name))
+      cpSync(resolve(__dirname, 'licenses/tesseract-third-party.txt'), resolve(to, 'THIRD-PARTY.txt'))
+      const notices = resolve(__dirname, 'out/notices')
+      mkdirSync(notices, { recursive: true })
+      const dirs = packages.map((p) => resolve(nm, p).replace(/\\/g, '/')).filter((d) => existsSync(d))
+      writeFileSync(resolve(notices, 'ocr.json'), JSON.stringify(dirs, null, 1))
+    }
+  }
+}
+
 export default defineConfig({
   main: {
     resolve: { alias: { '@shared': shared } },
@@ -48,7 +77,7 @@ export default defineConfig({
         '@renderer': resolve(__dirname, 'src/renderer')
       }
     },
-    plugins: [react(), pdfjsData(), noticesPlugin('renderer')],
+    plugins: [react(), pdfjsData(), ocrData(), noticesPlugin('renderer')],
     // Two pages: the app, and the hidden window that lays out pages for printing (src/main/render/renderWindow.ts).
     build: {
       rollupOptions: {
