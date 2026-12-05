@@ -21,7 +21,14 @@ describe('readProperties', () => {
     const xmp = doc.context.stream('<rdf:Description xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/" pdfaid:part="1" pdfaid:conformance="B"/>', { Type: 'Metadata', Subtype: 'XML' })
     doc.catalog.set(N('Metadata'), doc.context.register(xmp))
     const p = await readProperties(await doc.save())
-    expect(p).toMatchObject({ tagged: true, lang: 'en-US', signed: true, standard: 'PDF/A-1' })
+    expect(p).toMatchObject({ tagged: true, lang: 'en-US', signed: true, standard: 'PDF/A-1b' })
+  })
+
+  it('reads a PDF/A claim without a level as the part alone', async () => {
+    const doc = await PDFDocument.load(await makePdf([{ lines: ['x'] }]), { updateMetadata: false })
+    const xmp = doc.context.stream('<rdf:Description xmlns:pdfaid="http://www.aiim.org/pdfa/ns/id/"><pdfaid:part>2</pdfaid:part></rdf:Description>', { Type: 'Metadata', Subtype: 'XML' })
+    doc.catalog.set(N('Metadata'), doc.context.register(xmp))
+    expect((await readProperties(await doc.save())).standard).toBe('PDF/A-2')
   })
 
   it('does not call an empty signature field signed', async () => {

@@ -225,3 +225,32 @@ export async function openEmbeddedProgram(fontDict: PDFDict): Promise<EmbeddedPr
   }
   return { font, rights: embedRights(fsType as number | FsTypeBits | undefined).rights, kind, whole: !tagged && mapped }
 }
+
+/** The text a glyph of a font program stands for, read back from the program's own character map; null when none maps to it. */
+export function unicodeOf(font: Font, gid: number): string | null {
+  // stringsForGlyph reads the character map backwards (a glyph's own codePoints only echo what it was looked up by).
+  // Character maps often send U+FFFF to .notdef; noncharacters, U+0000, U+FEFF and U+FFFD never count as text.
+  const ok = (c: number): boolean => c !== 0 && c !== 0xfeff && c !== 0xfffd && (c & 0xfffe) !== 0xfffe && !(c >= 0xfdd0 && c <= 0xfdef)
+  try {
+    const usable = (s: string): boolean => s.length > 0 && [...s].every((ch) => ok(ch.codePointAt(0)!))
+    return font.stringsForGlyph(gid).find(usable) ?? null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Whether the widths a font dictionary gives (thousandths of the font size) agree with the program's own advance
+ * widths for the same glyphs, within `tol` units: PDF/A requires them to match, and allows one unit.
+ */
+export function widthsAgree(font: Font, glyphs: { gid: number; width: number }[], tol = 1): boolean {
+  const scale = 1000 / font.unitsPerEm
+  return glyphs.every((g) => {
+    try {
+      const glyph = font.getGlyph(g.gid)
+      return !!glyph && Math.abs(glyph.advanceWidth * scale - g.width) <= tol
+    } catch {
+      return false
+    }
+  })
+}
