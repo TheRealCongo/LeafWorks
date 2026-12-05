@@ -8,6 +8,7 @@ import { withPdfJs } from '@shared/pdf/pdfjs'
 import { applyRedactions, type RenderPage } from '@shared/pdf/redact'
 import { extractItems, findQuote } from '@shared/pdf/text'
 import { pageTexts, pdfFixture } from './helpers'
+import { pdfWith } from './content/fixtures'
 
 const canvasModule = await import('@napi-rs/canvas').catch(() => null)
 const DPI = 300 / 72
@@ -92,6 +93,19 @@ describe.skipIf(!canvasModule)('redaction with pdf.js rendering', () => {
     expect(Math.abs(seen - (await darkness(input, 2, address)))).toBeLessThan(0.01)
     // And the original page 2 had the name there as ordinary text, not as a black box.
     expect(await darkness(input, 2, name)).toBeLessThan(0.5)
+  }, 60000)
+
+  it('draws the kept words of a trimmed subset font exactly as before', async () => {
+    const { bytes: input } = await pdfWith({ F1: 'Type0' }, (enc) => `BT /F1 14 Tf 72 700 Td ${enc('F1', 'Zulu Whiskey reporting for duty')} Tj ET`)
+    const items = await extractItems(input)
+    const secret = findQuote(items, 'Zulu Whiskey')[0].rects[0]
+    const kept = findQuote(items, 'reporting for duty')[0].rects[0]
+    const { bytes: out, pages } = await applyRedactions(input, [{ page: 1, rect: secret }], realRenderer(input), { removeInfo: true })
+    expect(pages).toEqual([{ page: 1, way: 'text' }])
+    const was = await darkness(input, 1, kept)
+    expect(was).toBeGreaterThan(0.05)
+    expect(Math.abs((await darkness(out, 1, kept)) - was)).toBeLessThan(0.005)
+    expect(await darkness(out, 1, secret)).toBeGreaterThan(0.95)
   }, 60000)
 
   it('redacts what an agent marked with a quote', async () => {

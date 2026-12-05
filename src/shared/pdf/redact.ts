@@ -25,6 +25,7 @@ import { readStream } from './content'
 import { isUnsupported } from './content/stream'
 import { keepDrawnResources, redactPageText, type PageWay } from './contentRedact'
 import { PdfError } from './errors'
+import { trimFonts } from './fontTrim'
 import { annotationDicts, displaySize, loadPdf, subtypeOf } from './load'
 import { noSuchPage } from './pageRanges'
 import { withPdfJs } from './pdfjs'
@@ -336,6 +337,8 @@ async function build(
   }
   repointLinks(out)
   if (!opts.removeInfo) copyInfo(src, out)
+  // Fonts kept for the rest of the text would still list, and draw, the removed characters.
+  if (byPage.size > 0) trimFonts(out)
   pruneUnreachable(out)
 
   // Safety net: a stray copy of a page would carry the marked text into the file.

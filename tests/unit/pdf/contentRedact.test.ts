@@ -2,7 +2,8 @@
 // else stays where it was, and every case the rewrite can't make safe turns the page into a picture with a reason.
 
 import { readFileSync } from 'node:fs'
-import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFStream, StandardFonts } from 'pdf-lib'
+import fontkit from '@cantoo/fontkit'
+import { PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFStream, StandardFonts } from 'pdf-lib'
 import { describe, expect, it, vi } from 'vitest'
 import { markRedactions, readRedactionMarks } from '@shared/pdf/annotate'
 
@@ -17,11 +18,13 @@ vi.mock('@shared/pdf/contentRedact', async (original) => {
   }
 })
 import { interpret, parseOps, readPageContent, readStream } from '@shared/pdf/content'
+import { parseToUnicode } from '@shared/pdf/content/fontInfo'
 import type { Glyph, PageModel } from '@shared/pdf/content'
 import { applyRedactions, keptFromUnder, readMarked, textUnderMarks, type RenderPage } from '@shared/pdf/redact'
-import { extractText } from '@shared/pdf/text'
+import { addTextLayer } from '@shared/pdf/ocr'
+import { extractItems, extractText, findQuote } from '@shared/pdf/text'
 import type { Rect } from '@shared/pdf/types'
-import { fileHolds, png, renderWithMarks } from './helpers'
+import { fileHolds, pdfFixture, png, renderWithMarks } from './helpers'
 import { LIBERATION_SANS, pdfWith, type PageOptions } from './content/fixtures'
 
 const render: RenderPage = async (_, marks) => renderWithMarks(612, 792, 1, marks)
@@ -175,6 +178,27 @@ describe('redaction that keeps the text', () => {
     const n = await redact(named.bytes, [around(modelOf(named.doc).glyphs, 'Jane')])
     expect(n.pages).toEqual([{ page: 1, way: 'picture', why: 'replacement text for what lies under a mark is stored where LeafWorks can’t remove it' }])
     for (const gone of ['Jane', 'Real Name']) expect(await fileHolds(n.bytes, gone), gone).toBe(false)
+  })
+
+  it('removes recognized (OCR) words under a mark with the scan they sit on: the page becomes a picture', async () => {
+    const px = 300 / 72
+    const words = ['Agent', 'Zulu', 'reporting']
+    let x = 72
+    const line = {
+      words: words.map((text) => {
+        const w = { text, x0: x * px, y0: 90 * px, x1: (x + text.length * 6) * px, y1: 100 * px, conf: 90 }
+        x += text.length * 6 + 4
+        return w
+      }),
+      baseline: { x0: 72 * px, y0: 100 * px, x1: x * px, y1: 100 * px }
+    }
+    const scanned = await addTextLayer(pdfFixture('scanned.pdf'), [{ page: 1, widthPx: Math.round(612 * px), heightPx: Math.round(792 * px), lines: [line], confidence: 90 }])
+    expect((await extractText(scanned))[0].text).toBe('Agent Zulu reporting')
+    const rect = findQuote(await extractItems(scanned), 'Zulu')[0].rects[0]
+    const r = await redact(scanned, [rect])
+    expect(r.pages).toEqual([{ page: 1, way: 'picture', why: 'a picture lies under a mark' }])
+    expect(await fileHolds(r.bytes, 'Zulu')).toBe(false)
+    expect((await extractText(r.bytes))[0].text).toBe('')
   })
 
   it('makes the page a picture when its text uses a Type3 font or another character map', async () => {
@@ -362,6 +386,69 @@ async function changed(doc: PDFDocument, change: (doc: PDFDocument) => void): Pr
   change(doc)
   return doc.save({ useObjectStreams: false })
 }
+
+/** The Type0 font left in a saved file: what its ToUnicode maps, the CIDs its /W lists, and its font program. */
+async function type0Of(bytes: Uint8Array): Promise<{ unicode: Map<number, string>; widths: number[]; program: Uint8Array }> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+  for (const [, o] of doc.context.enumerateIndirectObjects()) {
+    if (!(o instanceof PDFDict) || o.lookup(PDFName.of('Subtype'))?.toString() !== '/Type0') continue
+    const unicode = parseToUnicode(readStream(o.lookup(PDFName.of('ToUnicode'), PDFStream)) as Uint8Array)
+    const kid = o.lookup(PDFName.of('DescendantFonts'), PDFArray).lookup(0, PDFDict)
+    const w = kid.lookup(PDFName.of('W'), PDFArray).asArray()
+    const widths: number[] = []
+    for (let i = 0; i < w.length; i += 2) {
+      const first = (w[i] as PDFNumber).asNumber()
+      ;(doc.context.lookup(w[i + 1]) as PDFArray).asArray().forEach((_, k) => widths.push(first + k))
+    }
+    const program = readStream(kid.lookup(PDFName.of('FontDescriptor'), PDFDict).lookup(PDFName.of('FontFile2'), PDFStream)) as Uint8Array
+    return { unicode, widths, program }
+  }
+  throw new Error('no Type0 font in the file')
+}
+
+/** How many drawing commands each code's glyph has in a font program (CIDToGIDMap Identity: the code is the glyph id). */
+function outlines(program: Uint8Array, codes: number[]): number[] {
+  const font = fontkit.create(Buffer.from(program)) as unknown as { getGlyph(id: number): { path: { commands: unknown[] } } }
+  return codes.map((c) => font.getGlyph(c).path.commands.length)
+}
+
+describe('the fonts a redacted page keeps', () => {
+  it('keep no trace of the removed letters: not in ToUnicode, /W or the outlines', async () => {
+    const { bytes, doc } = await pdfWith({ F1: 'Type0' }, (enc) => `BT /F1 12 Tf 72 700 Td ${enc('F1', 'Zulu Whiskey reporting for duty')} Tj ET`)
+    const before = await type0Of(bytes)
+    const codeOf = (ch: string): number => [...before.unicode].find(([, t]) => t === ch)?.[0] as number
+    const r = await redact(bytes, [around(modelOf(doc).glyphs, 'Zulu Whiskey')])
+    expect(r.pages).toEqual([{ page: 1, way: 'text' }])
+    const after = await type0Of(r.bytes)
+    const kept = [...new Set(' reporting for duty')]
+    expect([...after.unicode.values()].sort()).toEqual(kept.sort())
+    expect(after.widths).toEqual(kept.map(codeOf).sort((a, b) => a - b))
+    const gone = ['Z', 'l', 'W', 'h', 's', 'k'].map(codeOf)
+    expect(outlines(before.program, gone).every((n) => n > 0)).toBe(true)
+    expect(outlines(after.program, gone)).toEqual(gone.map(() => 0))
+    expect(outlines(after.program, kept.filter((c) => c !== ' ').map(codeOf)).every((n) => n > 0)).toBe(true)
+    expect((await extractText(r.bytes))[0].text.trim()).toBe('reporting for duty')
+  })
+
+  it('keep no trace of a page that became a picture, when another page shares the font', async () => {
+    let second = ''
+    const built = await pdfWith({ F1: 'Type0' }, (enc) => {
+      second = enc('F1', 'Xylophone')
+      return `BT /F1 12 Tf 72 700 Td ${enc('F1', 'Cover words')} Tj ET`
+    })
+    const doc = built.doc
+    const page = doc.addPage([612, 792])
+    const image = await doc.embedPng(png(2, 2))
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ Font: doc.getPage(0).node.Resources()?.lookup(PDFName.of('Font')) as PDFDict, XObject: { Im0: image.ref } }))
+    page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream(`BT /F1 12 Tf 72 700 Td ${second} Tj ET q 100 0 0 40 72 690 cm /Im0 Do Q`)))
+    const bytes = await doc.save()
+    const r = await page2(bytes, { x: 70, y: 690, w: 120, h: 25 })
+    expect(r.pages[0].way).toBe('picture')
+    const left = new Set((await type0Of(r.bytes)).unicode.values())
+    for (const only of ['X', 'y', 'l', 'p', 'h', 'n']) expect(left.has(only), only).toBe(false)
+    expect((await extractText(r.bytes))[0].text).toBe('Cover words')
+  })
+})
 
 describe('what the review tried, kept out of the file', () => {
   it('a Tc with an extra operand that readers take differently', async () => {
