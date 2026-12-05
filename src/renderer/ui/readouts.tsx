@@ -1,7 +1,8 @@
 /** The panels behind the top-bar readouts: WORDS shows counts, DOC lists the open documents. */
 import { FilePlus, FolderOpen } from 'lucide-react'
 import { docCounts } from '@shared/counts'
-import { currentDoc, focusDocument, newDocument, useDocs } from '../store/documents'
+import { currentDoc, focusDocument, useDocs } from '../store/documents'
+import { openNewTgDocument } from '../features/styleList'
 import { setPage } from '../store/pages'
 import { useSelection } from '../store/selection'
 import { pickAndOpen } from '../pages/write/fileCommands'
@@ -51,7 +52,7 @@ export function DocsPopover({ close }: { close: () => void }): JSX.Element {
             <FolderOpen />
             Open
           </button>
-          <button type="button" className="btn sm" onClick={() => (close(), newDocument(), setPage('write'))}>
+          <button type="button" className="btn sm" onClick={() => (close(), openNewTgDocument())}>
             <FilePlus />
             New
           </button>

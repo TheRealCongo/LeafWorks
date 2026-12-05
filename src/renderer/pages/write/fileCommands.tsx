@@ -5,7 +5,8 @@
 import { FilePlus, FolderOpen } from 'lucide-react'
 import { openPath, openRequests } from '../../features/open/openPath'
 import { importPackage } from '../../features/packages'
-import { closeAll, closeDocument, focusedSession, newDocument, onDiskChange, redo, saveDocument, saveDocumentAs, undo, useDocs } from '../../store/documents'
+import { openNewTgDocument } from '../../features/styleList'
+import { closeAll, closeDocument, focusedSession, onDiskChange, redo, saveDocument, saveDocumentAs, undo, useDocs } from '../../store/documents'
 import { cycleDocument } from '../../store/nav'
 import { closeAllWords, closeWord, focusedWord, onWordDiskChange, saveWord, saveWordAs } from '../../store/words'
 import { closeAllPdfs, closePdf, focusedPdf, redoPdf, savePdf, undoPdf, usePdfs } from '../../store/pdfs'
@@ -34,9 +35,9 @@ export async function pickAndOpen(): Promise<void> {
   if (paths?.length) await openPaths(paths)
 }
 
+/** New TG document: asks for the style, then opens the document on the Write page. */
 function newDoc(): void {
-  newDocument()
-  setPage('write')
+  openNewTgDocument()
 }
 
 /** A Word document is in front on the Write page: file commands act on it. */

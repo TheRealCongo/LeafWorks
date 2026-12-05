@@ -12,7 +12,8 @@ import { AppearanceTab } from './features/theme/AppearanceTab'
 import { useDocs } from './store/documents'
 import { useWords } from './store/words'
 import { goToNextIssue } from './store/nav'
-import { installPageCommands, usePages } from './store/pages'
+import { installPageCommands, setPage, usePages } from './store/pages'
+import { StylePopover } from './features/styleList'
 import { usePdfs } from './store/pdfs'
 import { setUi, usePdfUi } from './store/pdfUi'
 import { useSelection } from './store/selection'
@@ -160,14 +161,29 @@ export function installShell(): void {
       return { text, title: all.length > 1 ? all.join('\n') : undefined }
     }
   })
+  // The style the document in front prints in; a click opens the style list to change it.
   registerReadout({
     id: 'style',
     label: 'Style',
     order: 20,
+    action: 'Change the style',
+    Popover: StylePopover,
     useValue: () => {
-      const tg = useFocused()?.style
+      const tg = useFocused()
       const word = useFocusedWord()
-      return tg ?? (word ? 'Word document' : '—')
+      if (tg?.unknownStyle) return { text: tg.style, tone: 'warn', title: `${tg.unknownStyle} isn't a LeafWorks style, so this document prints as ${tg.style}. Click to choose a style.` }
+      return tg?.style ?? (word ? 'Word document' : '—')
+    }
+  })
+  registerCommand({
+    id: 'style.change',
+    label: 'Change the style',
+    group: 'Write',
+    when: hasDoc,
+    why: 'Open a TG document first.',
+    run: () => {
+      if (usePages.getState().page === 'pdf') setPage('write')
+      requestAnimationFrame(() => document.querySelector<HTMLElement>('.topbar [data-readout="style"]')?.click())
     }
   })
   registerReadout({

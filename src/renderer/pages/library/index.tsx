@@ -48,4 +48,4 @@ registerPage({ id: 'library', label: 'Library', order: 10, key: 'Shift+1', icon:
 registerPane({ page: 'library', id: 'recent', label: 'Recent', order: 10, width: 320, defaultVisible: true, Component: RecentPane })
 registerPane({ page: 'library', id: 'templates', label: 'Templates', order: 20, defaultVisible: true, Component: TemplatesPane })
 registerPane({ page: 'library', id: 'styles', label: 'Styles', order: 30, width: 300, defaultVisible: true, Component: StylesPane })
-registerPane(placeholderPane({ page: 'library', id: 'details', label: 'Details', order: 40, width: 280, icon: FileText, text: 'Select a document, template or style to see its details: open it, show it in its folder or export a package.' }))
+registerPane(placeholderPane({ page: 'library', id: 'details', label: 'Details', order: 40, width: 280, icon: FileText, text: 'Select a document, template or style to see its details: open it, show it in its folder, or use it.' }))

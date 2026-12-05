@@ -51,7 +51,7 @@ export async function duplicateStyle(style: StyleManifest): Promise<void> {
   try {
     const copy = await window.press.styles.duplicate(style.id)
     await refreshStyles()
-    notify('ok', `${copy.name} (${copy.id}) is a copy of ${style.name}. Edit its files in your styles folder; a document uses it with "style: ${copy.id}".`)
+    notify('ok', `${copy.name} is a copy of ${style.name}, under Yours. Change its files in your styles folder, and give a document its look with Use for this document.`)
   } catch (e) {
     notify('error', `Couldn't duplicate ${style.name}: ${e instanceof Error ? e.message : String(e)}`)
   }

@@ -179,6 +179,8 @@ test('a document that was never saved is offered too, and opens as a new documen
   launched = await launch(userData, { env: FAST })
   const { page } = launched
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.new'))
+  // New TG document asks for a style first; Create takes the one picked (Paper).
+  await page.locator('[data-new-create]').click()
   await page.locator('.doc-surface').first().waitFor()
   await page.locator('.doc-surface').first().click()
   await page.keyboard.type('A note that was never saved.')

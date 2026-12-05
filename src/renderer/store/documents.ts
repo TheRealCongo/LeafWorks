@@ -9,14 +9,14 @@
 import { Editor, getSchema } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { create } from 'zustand'
-import type { PressDoc } from '@shared/tg/model'
+import type { MetaEntry, PressDoc } from '@shared/tg/model'
 import { parseTg } from '@shared/tg/parse'
 import { serializeTg } from '@shared/tg/serialize'
 import { plainText } from '@shared/tg/inline'
 import { carryIds } from '@shared/tg/carryIds'
 import { OpError, type OpResult } from '@shared/ops/docOps'
 import { preflightSource, type PreflightResult } from '@shared/preflight/source'
-import { styleForDoc } from '@shared/styles/manifest'
+import { styleForDoc, unknownStyleOf } from '@shared/styles/manifest'
 import { mergeTg, mergedText, resolveMerge, type MergeResult } from '@shared/merge'
 import { newId } from '@shared/ids'
 import type { HistoryEntry } from '@shared/api'
@@ -37,7 +37,11 @@ export interface DocInfo {
   path: string | null
   name: string
   dirty: boolean
+  /** The name of the style the document prints in, and its id. */
   style: string
+  styleId: string
+  /** The style the document names when LeafWorks doesn't have it (it then prints as Paper); null otherwise. */
+  unknownStyle: string | null
   words: number
   issues: PreflightResult | null
   banner: Banner
@@ -155,6 +159,12 @@ function markStyle(editor: Editor, doc: PressDoc): void {
   if (dom && dom.getAttribute('data-style') !== id) dom.setAttribute('data-style', id)
 }
 
+/** What the top bar and the style list show about a document's style. */
+function styleInfo(doc: PressDoc): Pick<DocInfo, 'style' | 'styleId' | 'unknownStyle'> {
+  const st = styleForDoc(doc)
+  return { style: st.name, styleId: st.id, unknownStyle: unknownStyleOf(doc) }
+}
+
 /** Reads every open document's style again, after the user's styles changed (Library › Styles). */
 export function restyleOpenDocs(): void {
   for (const s of sessions.values()) scheduleCheck(s)
@@ -172,7 +182,7 @@ function scheduleCheck(s: Session): void {
     } catch {
       issues = null
     }
-    patchInfo(s.id, { words: countWords(doc), issues, style: styleForDoc(doc).name })
+    patchInfo(s.id, { words: countWords(doc), issues, ...styleInfo(doc) })
     markStyle(s.editor, doc)
   }, CHECK_DELAY)
 }
@@ -253,7 +263,7 @@ function createSession(doc: PressDoc, text: string, path: string | null): Sessio
 }
 
 function addDoc(s: Session, doc: PressDoc): void {
-  const d: DocInfo = { id: s.id, path: s.path, name: nameOf(s.path), dirty: false, style: styleForDoc(doc).name, words: countWords(doc), issues: null, banner: null }
+  const d: DocInfo = { id: s.id, path: s.path, name: nameOf(s.path), dirty: false, ...styleInfo(doc), words: countWords(doc), issues: null, banner: null }
   useDocs.setState((st) => ({ docs: [...st.docs, d], focused: s.id, selected: null }))
   scheduleCheck(s)
   updateTitle()
@@ -282,11 +292,16 @@ export async function openDocument(path: string): Promise<string | null> {
   return s.id
 }
 
-/** A new, unsaved document. With `text` it starts with that Markdown (a PDF converted to a draft, brief 07). */
-export function newDocument(text = ''): string {
+/**
+ * A new, unsaved document. With `text` it starts with that Markdown (a PDF converted to a draft, brief 07); with
+ * `meta` it starts with that front matter (New TG document: the style picked and the fields it needs, empty). It counts
+ * as unchanged: closing it right away asks nothing.
+ */
+export function newDocument(text = '', meta: MetaEntry[] = []): string {
   const eol = navigator.userAgent.includes('Windows') ? '\r\n' : '\n'
-  const doc = parseTg(text, null)
-  const s = createSession({ ...doc, eol }, '', null)
+  const parsed: PressDoc = { ...parseTg(text, null), eol }
+  const doc: PressDoc = meta.length ? { ...parsed, meta, metaSrc: null } : parsed
+  const s = createSession(doc, '', null)
   addDoc(s, doc)
   return s.id
 }

@@ -1,34 +1,45 @@
 /**
  * Library › Styles: the built-in styles and the user's own (`%APPDATA%\LeafWorks\styles\<id>\`, docs/spec/files.md,
- * Styles). Built-in styles can't be edited; Duplicate copies one into the user's folder, where its files can be.
- * A document uses a style through its `style:` key.
+ * Styles). "Use for this document" gives the TG document in front that style (the Style readout does the same); the
+ * style it prints in says "In use". Built-in styles can't be edited; Duplicate copies one into the user's folder, where
+ * its files can be.
  */
-import { Copy, FolderOpen, Palette, RefreshCw } from 'lucide-react'
+import { Check, Copy, FolderOpen, Palette, RefreshCw } from 'lucide-react'
 import { useEffect } from 'react'
 import { BUILTIN_STYLES, type StyleManifest } from '@shared/styles/manifest'
 import { duplicateStyle, refreshStyles, useStyles } from '../../features/styles'
+import { pageLine, switchStyle } from '../../features/styleList'
+import { useDocs } from '../../store/documents'
 import { usePages } from '../../store/pages'
 import { Pane } from '../../ui/Pane'
 
-const pt = (n: number): string => `${Math.round(n * 100) / 100}`
-
-/** The page in one line: size and margins in inches. */
-function pageLine(s: StyleManifest): string {
-  const m = s.page.margin
-  const all = [m.top, m.right, m.bottom, m.left]
-  const inches = all.every((v) => v === m.top) ? `${pt(m.top / 72)} in margins` : `margins ${all.map((v) => pt(v / 72)).join(' / ')} in`
-  return `${s.page.size === 'a4' ? 'A4' : 'Letter'}, ${inches}${s.structure.cover ? ', cover' : ''}`
-}
-
 function StyleRow({ style, dir }: { style: StyleManifest; dir: string | null }): JSX.Element {
+  const doc = useDocs((s) => s.docs.find((d) => d.id === s.focused))
+  const using = !!doc && !doc.unknownStyle && doc.styleId === style.id
   return (
-    <li className="style-row" data-style-id={style.id} data-style-kind={dir ? 'user' : 'builtin'}>
+    <li className={using ? 'style-row lw-in-use' : 'style-row'} data-style-id={style.id} data-style-kind={dir ? 'user' : 'builtin'}>
       <div className="style-text">
-        <span className="style-name">{style.name}</span> <code className="style-id">{style.id}</code>
+        <span className="style-name">{style.name}</span>
         <span className="style-what">{style.description}</span>
         <span className="style-page">{pageLine(style)}</span>
       </div>
       <div className="style-actions">
+        {using ? (
+          <button type="button" className="btn" disabled title={`${doc.name} prints in ${style.name}`} data-style-in-use={style.id}>
+            <Check /> In use
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn"
+            disabled={!doc}
+            title={doc ? `Print ${doc.name} in the ${style.name} style` : 'Open a TG document first'}
+            data-style-use={style.id}
+            onClick={() => doc && switchStyle(doc.id, style.id, 'library')}
+          >
+            <Check /> Use for this document
+          </button>
+        )}
         <button type="button" className="btn" title={`Copy ${style.name} into your styles folder, to change it`} data-style-duplicate={style.id} onClick={() => void duplicateStyle(style)}>
           <Copy /> Duplicate
         </button>
@@ -45,6 +56,7 @@ function StyleRow({ style, dir }: { style: StyleManifest; dir: string | null }):
 export function StylesPane(): JSX.Element {
   const { listing, error } = useStyles()
   const page = usePages((s) => s.page)
+  const docName = useDocs((s) => s.docs.find((d) => d.id === s.focused)?.name)
   // The folder is read again when the Library is shown, so a style added a moment ago is there.
   useEffect(() => {
     if (page === 'library') void refreshStyles()
@@ -62,6 +74,10 @@ export function StylesPane(): JSX.Element {
       }
     >
       <div className="styles" data-styles>
+        <p className="templates-hint lw-styles-intro" data-styles-intro>
+          <Palette /> A style decides how a document looks when it prints: the cover, the title bands, the fonts and the page. Use for this document gives{' '}
+          {docName ? `the document in front, ${docName},` : 'the document in front'} that look; Style in the top bar does the same.
+        </p>
         {error && (
           <p className="guided-problem" role="alert">
             {error}
@@ -89,11 +105,9 @@ export function StylesPane(): JSX.Element {
               {p.folder}: {p.message}
             </p>
           ))}
-          {!user.length && (
-            <p className="templates-hint">
-              <Palette /> Duplicate a style to make one of your own. It goes in {listing?.folder ?? 'your styles folder'}, and a document uses it with its id in the <code>style:</code> key.
-            </p>
-          )}
+          <p className="templates-hint">
+            <Copy /> Duplicate a style to make one of your own; it goes in {listing?.folder ?? 'your styles folder'}, where its files can be changed.
+          </p>
         </section>
       </div>
     </Pane>

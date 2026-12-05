@@ -78,6 +78,8 @@ test('a figure that arrives with no saved document is not lost: it says what to 
   const { app, page } = await launch(ud)
   try {
     await page.evaluate(() => (globalThis as any).__press.runCommand('file.new'))
+    // New TG document asks for a style first; Create takes the one picked (Paper).
+    await page.locator('[data-new-create]').click()
     await page.locator('.doc-surface').first().waitFor()
     const before = await docText(page)
     sendFigure(inbox, 'early', 'Too early', 'f9')

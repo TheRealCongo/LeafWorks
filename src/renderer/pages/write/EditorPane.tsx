@@ -1,13 +1,15 @@
 /**
  * The Write page's Editor pane: tabs for the open documents (TG and Word), the formatting bar for the kind of file in
- * front (the TG bar for .md, the Word bar for .docx), the changed-on-disk banner, the find bar, and the focused
+ * front (the TG bar for .md, the Word bar for .docx), the changed-on-disk banner, the bar for a style LeafWorks doesn't
+ * have, the find bar, and the focused
  * document's editor (Draft view, drawn in the house style's own colors; a Word document on its page).
  */
-import { useLayoutEffect, useRef } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { FilePlus, FileText, FolderOpen, History, MessageSquarePlus, Search, X } from 'lucide-react'
 import { DocTabs } from '../../ui/DocTabs'
 import { Pane } from '../../ui/Pane'
-import { closeDocument, focusDocument, keepMine, mergeFromDisk, reloadDocument, session, useDocs, newDocument } from '../../store/documents'
+import { closeDocument, focusDocument, keepMine, mergeFromDisk, reloadDocument, session, useDocs } from '../../store/documents'
+import { openNewTgDocument, switchStyle } from '../../features/styleList'
 import { closeWord, dismissWordBanner, focusWord, newWordDocument, reloadWordFromDisk, useWords, wordSession } from '../../store/words'
 import { openHistory } from './HistoryDialog'
 import { pickAndOpen } from './fileCommands'
@@ -106,6 +108,42 @@ function Banner({ id }: { id: string }): JSX.Element | null {
   )
 }
 
+/** Documents whose style bar was dismissed, while they are open. */
+const styleBarDismissed = new Set<string>()
+
+/**
+ * The document names a style LeafWorks doesn't have (a Bifrost Press file names tfh-guide or tfh-memo), so it prints as
+ * Paper: the bar offers the two styles those files were made for. Style in the top bar offers every style.
+ */
+function StyleBanner({ id }: { id: string }): JSX.Element | null {
+  const unknown = useDocs((s) => s.docs.find((d) => d.id === id)?.unknownStyle ?? null)
+  const [, redraw] = useState(0)
+  if (!unknown || styleBarDismissed.has(id)) return null
+  const memoFirst = /memo/i.test(unknown)
+  return (
+    <div className="banner warn" role="alert" data-banner="style">
+      <span>LeafWorks doesn't have the {unknown} style this document names, so it prints as Paper; choose the style to print it in.</span>
+      <button type="button" className={memoFirst ? 'btn sm' : 'btn sm primary'} data-banner-use="training-guide" onClick={() => switchStyle(id, 'training-guide', 'bar')}>
+        Use Training Guide
+      </button>
+      <button type="button" className={memoFirst ? 'btn sm primary' : 'btn sm'} data-banner-use="memo" onClick={() => switchStyle(id, 'memo', 'bar')}>
+        Use Memorandum
+      </button>
+      <button
+        type="button"
+        className="btn sm"
+        data-banner-dismiss
+        onClick={() => {
+          styleBarDismissed.add(id)
+          redraw((n) => n + 1)
+        }}
+      >
+        Dismiss
+      </button>
+    </div>
+  )
+}
+
 /** A Word document's file changed or went away on disk. There is no merge for Word: reload or keep yours. */
 function WordBanner({ id }: { id: string }): JSX.Element | null {
   const banner = useWords((s) => s.docs.find((d) => d.id === id)?.banner ?? null)
@@ -169,7 +207,7 @@ function Empty(): JSX.Element {
           <FolderOpen />
           Open
         </button>
-        <button type="button" className="btn" onClick={() => newDocument()}>
+        <button type="button" className="btn" data-empty-new onClick={() => openNewTgDocument()}>
           <FilePlus />
           New TG document
         </button>
@@ -228,6 +266,7 @@ export function EditorPane(): JSX.Element {
       {!focused && word && <WordBanner id={word} />}
       {!focused && word && <FindBar id={word} />}
       {focused && <Banner id={focused} />}
+      {focused && <StyleBanner id={focused} />}
       {focused && <FindBar id={focused} />}
       {focused ? (
         <div className="editor-row">
