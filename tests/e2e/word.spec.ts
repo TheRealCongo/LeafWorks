@@ -478,3 +478,91 @@ test('a picture resized by its handles and by Picture size is saved at that size
     expect(lo.h).toBeCloseTo(7 * 2.54, 1)
   }
 })
+
+test('merge cells across and down, split a cell, save and open again: the table is kept, and LibreOffice opens it', async () => {
+  launched = await launch()
+  const { page } = launched
+  await page.evaluate(() => (globalThis as any).__press.runCommand('file.newWord'))
+  await bar(page).waitFor()
+  await page.locator('.lw-word-page').click()
+  await btn(page, 'word.insertTable').click()
+  await page.locator('.table-dialog [data-table-size="rows"]').fill('3')
+  await page.locator('.table-dialog [data-table-size="columns"]').fill('3')
+  await page.locator('.table-dialog [data-dialog-ok]').click()
+  const table = page.locator('.lw-word-page table').first()
+  await expect(table.locator('td')).toHaveCount(9)
+  await table.locator('td').first().click()
+  const names = ['a1', 'b1', 'c1', 'a2', 'b2', 'c2', 'a3', 'b3', 'c3']
+  for (const [k, t] of names.entries()) {
+    if (k) await page.keyboard.press('Tab')
+    await page.keyboard.insertText(t)
+  }
+  /** Each row's shown cells as text[colspan x rowspan]. */
+  const shape = (): Promise<string[]> =>
+    table.evaluate((t: any) =>
+      Array.from(t.querySelectorAll('tr'), (tr: any) =>
+        Array.from(tr.querySelectorAll('td'))
+          .filter((td: any) => (globalThis as any).getComputedStyle(td).display !== 'none')
+          .map((td: any) => `${td.textContent}${td.colSpan > 1 || td.rowSpan > 1 ? `[${td.colSpan}x${td.rowSpan}]` : ''}`)
+          .join(' ')
+      )
+    )
+  await expect.poll(shape).toEqual(['a1 b1 c1', 'a2 b2 c2', 'a3 b3 c3'])
+
+  // Merge cells is greyed until a selection runs over two cells; then the selected cells are tinted.
+  await hook(page, 'caretAfter', 'a1')
+  await expect(btn(page, 'word.mergeCells')).toHaveAttribute('aria-disabled', 'true')
+  await hook(page, 'selectBetween', ['a1', 'b2'])
+  await expect(table.locator('td.lw-wcell-sel')).toHaveCount(4)
+  await btn(page, 'word.mergeCells').click()
+  await expect.poll(shape).toEqual(['a1b1a2b2[2x2] c1', 'c2', 'a3 b3 c3'])
+  expect(await table.locator('tr').first().locator('td').first().locator('.lw-wp').count()).toBe(4)
+
+  // Split it back through the dialog, then Undo brings the merge back.
+  await btn(page, 'word.splitCell').click()
+  await page.locator('.lw-split-dialog [data-split="columns"]').fill('2')
+  await page.locator('.lw-split-dialog [data-split="rows"]').fill('2')
+  await page.locator('.lw-split-dialog [data-dialog-ok]').click()
+  // The dialog runs the split once it has closed and given the focus back.
+  await expect.poll(shape).toEqual(['a1b1a2b2  c1', '  c2', 'a3 b3 c3'])
+  await page.keyboard.press('Control+z')
+  await expect.poll(shape).toEqual(['a1b1a2b2[2x2] c1', 'c2', 'a3 b3 c3'])
+
+  // A number of rows that doesn't divide the merged rows: the dialog says why and stays.
+  await hook(page, 'caretAfter', 'b2')
+  await btn(page, 'word.splitCell').click()
+  await page.locator('.lw-split-dialog [data-split="columns"]').fill('1')
+  await page.locator('.lw-split-dialog [data-split="rows"]').fill('3')
+  await page.locator('.lw-split-dialog [data-dialog-ok]').click()
+  await expect(page.locator('.lw-split-dialog [role="alert"]')).toContainText('merged over 2 rows')
+  await page.locator('.lw-split-dialog .btn:not(.primary)').click()
+
+  // Split c3 into two columns: c1 and c2 widen over the new grid column.
+  await hook(page, 'caretAfter', 'c3')
+  await btn(page, 'word.splitCell').click()
+  await page.locator('.lw-split-dialog [data-split="columns"]').fill('2')
+  await page.locator('.lw-split-dialog [data-split="rows"]').fill('1')
+  await page.locator('.lw-split-dialog [data-dialog-ok]').click()
+  const final = ['a1b1a2b2[2x2] c1[2x1]', 'c2[2x1]', 'a3 b3 c3 ']
+  await expect.poll(shape).toEqual(final)
+
+  const out = join(tmpDir('press-e2e-word-merge-'), 'Merged.docx')
+  await hook(page, 'saveTo', out)
+  await expect.poll(() => existsSync(out)).toBe(true)
+  await expect.poll(() => dirty(page)).toBe(false)
+  const xml = documentXml(out)
+  expect((xml.match(/<w:gridCol /g) ?? []).length).toBe(4)
+  // Saved as Word writes merges: tcW, gridSpan and vMerge in that order.
+  expect(xml).toMatch(/<w:tcPr><w:tcW w:w="\d+" w:type="dxa"\/><w:gridSpan w:val="2"\/><w:vMerge w:val="restart"\/><\/w:tcPr>/)
+  expect(xml).toMatch(/<w:tcPr><w:tcW w:w="\d+" w:type="dxa"\/><w:gridSpan w:val="2"\/><w:vMerge\/><\/w:tcPr>/)
+  expect((xml.match(/<w:gridSpan w:val="2"\/>/g) ?? []).length).toBe(4)
+
+  await page.keyboard.press('Control+w')
+  await expect(bar(page)).toHaveCount(0)
+  await openWord(page, out)
+  await expect.poll(shape).toEqual(final)
+
+  const lo = libreOfficeText(out)
+  if (lo === null) test.info().annotations.push({ type: 'LibreOffice', description: 'not installed: the file was not opened in it' })
+  else for (const t of ['a1', 'b2', 'c1', 'c2', 'a3', 'c3']) expect(lo).toContain(t)
+})

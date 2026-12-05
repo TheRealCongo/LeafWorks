@@ -6,7 +6,7 @@
  */
 import {
   AlignCenter, AlignJustify, AlignLeft, AlignRight, BetweenHorizontalEnd, BetweenHorizontalStart, BetweenVerticalEnd, BetweenVerticalStart, Bold, ImagePlus, IndentDecrease, IndentIncrease, Italic, Link, List, ListOrdered, Omega, Redo2, RemoveFormatting, SeparatorHorizontal, Strikethrough, Subscript,
-  Superscript, Table, TableOfContents, Trash2, Underline, Undo2, Check, CheckCheck, FilePenLine, ListX, Scaling, X, type LucideIcon
+  Superscript, Table, TableOfContents, Trash2, Underline, Undo2, Check, CheckCheck, FilePenLine, ListX, Merge, Scaling, SplitSquareHorizontal, X, type LucideIcon
 } from 'lucide-react'
 import { selectedPicture } from '../../word/pictureSize'
 import { decideChanges, hasTrackedChanges } from '../../word/changes'
@@ -14,7 +14,7 @@ import { isTracking } from '../../word/track'
 import { redoDepth, undoDepth } from '@tiptap/pm/history'
 import { IMAGE_CT } from '../../word/docx'
 import {
-  addColumn, addRow, clearWordFormatting, deleteColumn, deleteRow, firstParagraph, inTable, indent, insertWordImage, insertWordPageBreak, setAlign, toggleList, toggleWordMark
+  addColumn, addRow, canMergeCells, clearWordFormatting, deleteColumn, deleteRow, firstParagraph, inTable, indent, insertWordImage, insertWordPageBreak, mergeWordCells, setAlign, toggleList, toggleWordMark
 } from '../../word/commands'
 import { focusedWord, isListKind, keepPicture, listFor, newWordDocument, pictureProblem, pictureUrl, tableOfContents, toggleTracking, type WordSession } from '../../store/words'
 import { notify } from '../../store/notices'
@@ -149,6 +149,15 @@ export const WORD_COMMANDS: WordCommand[] = [
   { id: 'word.colRight', label: 'Insert column right', icon: BetweenVerticalEnd, what: 'A new column right of the one with the cursor.', why: tableOnly, run: (s) => void addColumn(s.editor, true) },
   { id: 'word.deleteRow', label: 'Delete row', icon: Trash2, what: 'Deletes the row with the cursor (the table, when it is the last row).', why: tableOnly, run: (s) => void deleteRow(s.editor) },
   { id: 'word.deleteColumn', label: 'Delete column', icon: Trash2, what: 'Deletes the column with the cursor (the table, when it is the last column).', why: tableOnly, run: (s) => void deleteColumn(s.editor) },
+  {
+    id: 'word.mergeCells',
+    label: 'Merge cells',
+    icon: Merge,
+    what: 'Makes the selected cells one cell, across and down, keeping the text of each.',
+    why: (s) => tableOnly(s) ?? (canMergeCells(s.editor.state) ? null : 'Select two or more cells first: drag across them, or hold Shift and use the arrow keys.'),
+    run: (s) => void mergeWordCells(s.editor)
+  },
+  { id: 'word.splitCell', label: 'Split cell', icon: SplitSquareHorizontal, what: 'Splits the cell with the cursor into the columns and rows you give.', why: tableOnly, run: () => useBlockUi.setState({ dialog: 'splitCell', context: null }) },
   { id: 'word.trackChanges', label: 'Track changes', icon: FilePenLine, what: 'While on, what you type is marked inserted and what you delete is marked deleted, for Accept or Reject. Saved in the file, as in Word.', on: (s) => isTracking(s.editor.state), run: (s) => toggleTracking(s.id) },
   change('word.acceptChange', 'Accept change', Check, true, false, 'Keeps the inserted words at the cursor, or removes the deleted ones (every change in the selection).'),
   change('word.rejectChange', 'Reject change', X, false, false, 'Removes the inserted words at the cursor, or brings the deleted ones back (every change in the selection).'),

@@ -259,6 +259,73 @@ test('a table split across sheets starts its next row at the next sheet top marg
   }
 })
 
+test('a table merged down across sheets keeps its rows on the right sheets, the merge carried on, and prints its text once', async () => {
+  launched = await launch()
+  const { page } = launched
+  await newWord(page)
+  // Column two is one cell merged down over all 60 rows.
+  const label = (i: number): string => `Row ${String(i + 1).padStart(2, '0')}`
+  const rows = Array.from({ length: 60 }, (_, i) => ({
+    type: 'wRow',
+    attrs: { lead: [] },
+    content: [
+      { type: 'wCell', attrs: { tcPr: null, span: 1, merge: null }, content: [para(label(i))] },
+      { type: 'wCell', attrs: { tcPr: null, span: 1, merge: i === 0 ? 'restart' : 'continue' }, content: [i === 0 ? para('Merged note') : { type: 'wParagraph' }] }
+    ]
+  }))
+  await hook(page, 'load', { type: 'doc', content: [...lines(30), { type: 'wTable', attrs: { lead: [], borders: true }, content: rows }, para('After the table.')] })
+  const l = await settled(page)
+  expect(l.sheets.length).toBeGreaterThanOrEqual(2)
+  const drawn = await page.evaluate(() => {
+    const g = globalThis as any
+    const box = g.document.querySelector('.lw-wsheets').getBoundingClientRect()
+    const trs: any[] = Array.from(g.document.querySelectorAll('.lw-word-page table tr'))
+    return {
+      firstSpan: trs[0].children[1].rowSpan,
+      rows: trs.map((tr) => {
+        const r = tr.getBoundingClientRect()
+        const cont = tr.querySelector('td.lw-wcont-sheet')
+        return {
+          label: tr.children[0].textContent,
+          top: r.top - box.top,
+          bottom: r.bottom - box.top,
+          textTop: tr.querySelector('.lw-wp').getBoundingClientRect().top - box.top,
+          sheet: tr.dataset.sheet ? Number(tr.dataset.sheet) : null,
+          cont: cont ? { shown: g.getComputedStyle(cont).display !== 'none', rowSpan: cont.rowSpan } : null
+        }
+      })
+    }
+  })
+  const sheetOf = (y: number): number => l.sheets.findIndex((s) => y >= s.top && y < s.top + s.height) + 1
+  const starts = drawn.rows.map((r, i) => (r.sheet ? i : -1)).filter((i) => i >= 0)
+  expect(starts.length).toBeGreaterThanOrEqual(1)
+  // As in Word, the table starts on the first sheet: a page break may fall inside the merge. The merged cell's
+  // drawing ends above the first row of the next sheet.
+  expect(starts[0]).toBeGreaterThan(0)
+  expect(drawn.firstSpan).toBe(starts[0])
+  let last = 1
+  for (const [i, r] of drawn.rows.entries()) {
+    // Each row is whole on one sheet, the sheets in order (a row that starts a sheet from its text: the spacer above
+    // its text sits over the sheet before).
+    const top = r.sheet ? r.textTop : r.top
+    expect(sheetOf(top + 1), `${r.label} is whole on one sheet`).toBe(sheetOf(r.bottom - 1))
+    expect(sheetOf(top + 1)).toBeGreaterThanOrEqual(last)
+    last = sheetOf(top + 1)
+    if (!r.sheet) continue
+    // A row that starts a sheet: at its top margin, the merge carried on there by its continuing cell.
+    const sheet = l.sheets[r.sheet - 1]
+    expect(Math.abs(r.textTop - (sheet.top + l.margin.top)), `${r.label} starts at its top margin`).toBeLessThanOrEqual(3)
+    expect(r.cont).toEqual({ shown: true, rowSpan: (starts.find((s) => s > i) ?? drawn.rows.length) - i })
+  }
+
+  // Export PDF: each row on the same page as its sheet, and the merged cell's text printed once.
+  const out = join(tmpDir('press-e2e-wprint-'), 'Merged.pdf')
+  await page.evaluate((p) => (globalThis as any).__press.word.exportTo(p), out)
+  const pages = await pagesText(out)
+  expect(pages.join(' ').match(/Merged note/g)).toHaveLength(1)
+  for (const r of drawn.rows) expect(pages.findIndex((p) => p.includes(r.label!)) + 1, `${r.label} printed on its sheet's page`).toBe(sheetOf((r.sheet ? r.textTop : r.top) + 1))
+})
+
 test('selecting across two sheets and pressing Backspace joins the text', async () => {
   launched = await launch()
   const { page } = launched

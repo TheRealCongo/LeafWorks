@@ -5,6 +5,7 @@
  */
 import { Extension, type Editor } from '@tiptap/core'
 import { TextSelection, type EditorState } from '@tiptap/pm/state'
+import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PmNode, MarkType } from '@tiptap/pm/model'
 import {
   cellOf, cellRange, deleteColumns, deleteRows, gridOfModel, insertColumn, insertRow, mergeCells, normalizeMerges, splitCell, tableGrid, tableModel, tableNode, whyNoSplit,
@@ -217,6 +218,8 @@ function editTable(editor: Editor, edit: (m: TableModel, s: Slot) => CellTarget 
     tr.replaceWith(at.tablePos, end, table)
     tr.setSelection(TextSelection.near(tr.doc.resolve(cellStart(table, at.tablePos, done) + 1)))
   }
+  // Its own undo step, as in Word, however soon it follows the last table edit.
+  closeHistory(tr)
   editor.view.dispatch(tr.scrollIntoView())
   editor.view.focus()
   return true

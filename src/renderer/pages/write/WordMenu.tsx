@@ -16,7 +16,7 @@ import { spellingItems } from './CommandStrip'
 import { PopMenu, type MenuItem } from './PopMenu'
 import { findWordCommand, runWordCommand } from './wordCommands'
 
-const IN_TABLE = ['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn']
+const IN_TABLE = ['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn', 'word.mergeCells', 'word.splitCell']
 const ELSEWHERE = ['word.insertTable', 'word.insertPicture']
 const PICTURE = ['word.pictureSize']
 const NOTHING_SELECTED = 'Select some words first.'

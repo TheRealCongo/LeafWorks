@@ -70,6 +70,14 @@
 .lw-word-page table.lw-wt td { vertical-align: top; padding: 0 5.4pt; border: 1px dashed #cfd6dd; }
 .lw-word-page table.lw-wt[data-borders] td { border: 0.75pt solid #000; }
 .lw-word-page table.lw-wt td[data-merged] { border-top-color: transparent; }
+/* Merged cells (word/tableGrid.ts): the first cell of a merge down spans its rows and the cells that continue it are
+   hidden; where a Print Layout sheet starts inside the merge, the continuing cell there is drawn, with its top line.
+   Cells a selection runs over are tinted, as Word shows a cell selection. */
+.lw-word-page table.lw-wt td.lw-wcont:not(.lw-wcont-sheet) { display: none; }
+.lw-word-page table.lw-wt td.lw-wcont-sheet { border-top-color: #cfd6dd; }
+.lw-word-page table.lw-wt[data-borders] td.lw-wcont-sheet { border-top-color: #000; }
+.lw-word-page table.lw-wt td.lw-wcell-sel { background: rgba(35, 120, 210, 0.18); }
+.lw-word-page table.lw-wt td.lw-wcell-sel ::selection { background: transparent; }
 .lw-word-page table.lw-wt .lw-wp { padding-top: 0; }
 /* Table of contents entries (styles TOC1 to TOC9): the page number at the right edge after a dotted leader, as Word's
    right tab with a dot leader draws it. */

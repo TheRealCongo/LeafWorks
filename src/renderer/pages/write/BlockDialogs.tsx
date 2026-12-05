@@ -1,7 +1,7 @@
 /**
  * The Write page's dialogs for the insert commands: Insert table (rows and columns), Insert reference (a picker),
  * Insert symbol (a short list to search), Link (the words and the web address), Insert chapter or appendix (its
- * title and header words) and a Word picture's size. They are built with Modal from ui/dialogs.tsx; the commands that
+ * title and header words), a Word picture's size and Split cell in a Word table. They are built with Modal from ui/dialogs.tsx; the commands that
  * open them are in blockCommands.ts and wordCommands.ts.
  */
 import { useEffect, useMemo, useRef, useState } from 'react'
@@ -10,7 +10,7 @@ import { referenceTargets } from '../../editor/refs'
 import { editorDoc } from '../../editor/docState'
 import type { Editor } from '@tiptap/core'
 import { checkLinkAddress, checkPart, insertPart, linkAt, setLink, type PartKind } from '../../editor/format'
-import { insertWordTable } from '../../word/commands'
+import { insertWordTable, splitProblem, splitWordCell } from '../../word/commands'
 import { naturalSize, resizePicture, selectedPicture } from '../../word/pictureSize'
 import { useWords, wordSession } from '../../store/words'
 import { codeOf, recentSymbols, rememberSymbol, searchSymbols } from '../../editor/symbols'
@@ -235,6 +235,84 @@ function PictureDialog({ docId }: { docId: string }): JSX.Element | null {
         Keep proportions
       </label>
       <p className="fine">The size is saved in the file, so Word opens the picture at it. Original size is the picture's own size.</p>
+      {error && (
+        <p className="fine err" role="alert">
+          {error}
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+// ---------------------------------------------------------------- Split cell (Word)
+
+/** Word's limits for Split Cells: 63 columns, and as many rows as Insert table gives. */
+const SPLIT_MAX_COLUMNS = 63
+
+function SplitCellDialog({ docId }: { docId: string }): JSX.Element {
+  const [cols, setCols] = useState('2')
+  const [rows, setRows] = useState('1')
+  const [error, setError] = useState('')
+  const submit = (): void => {
+    const c = Number(cols)
+    const r = Number(rows)
+    if (!Number.isInteger(c) || c < 1 || c > SPLIT_MAX_COLUMNS) return setError(`Give a number of columns from 1 to ${SPLIT_MAX_COLUMNS}.`)
+    if (!Number.isInteger(r) || r < 1 || r > MAX_ROWS) return setError(`Give a number of rows from 1 to ${MAX_ROWS}.`)
+    if (c === 1 && r === 1) return setError('Give more than one column or more than one row, so there is something to split.')
+    const editor = editorOf(docId)
+    const problem = editor ? splitProblem(editor.state, r) : null
+    if (problem) return setError(problem)
+    close()
+    later(() => {
+      const ed = editorOf(docId)
+      if (ed) splitWordCell(ed, c, r)
+    })
+  }
+  const field = (label: string, value: string, set: (v: string) => void, hook: string, first = false): JSX.Element => (
+    <label className="size-field">
+      <span className="cap">{label}</span>
+      <input
+        className="field num"
+        type="number"
+        min={1}
+        value={value}
+        autoFocus={first}
+        data-split={hook}
+        onChange={(e) => {
+          set(e.target.value)
+          setError('')
+        }}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            e.preventDefault()
+            submit()
+          }
+        }}
+      />
+    </label>
+  )
+  return (
+    <Modal
+      title="Split cell"
+      onClose={close}
+      className="table-dialog lw-split-dialog"
+      actions={
+        <>
+          <button type="button" className="btn" onClick={close}>
+            Cancel
+          </button>
+          <button type="button" className="btn primary" data-dialog-ok onClick={submit}>
+            Split
+          </button>
+        </>
+      }
+    >
+      <div className="size-fields">
+        {field('Columns', cols, setCols, 'columns', true)}
+        {field('Rows', rows, setRows, 'rows')}
+      </div>
+      <p className="fine">The cell's width is shared equally between the new columns. Its text stays in the first new cell.</p>
       {error && (
         <p className="fine err" role="alert">
           {error}
@@ -525,6 +603,7 @@ export function BlockDialogs(): JSX.Element | null {
   if (dialog === 'link') return <LinkDialog key="link" docId={target} />
   if (dialog === 'symbol') return <SymbolDialog key="symbol" docId={target} />
   if (dialog === 'picture') return word ? <PictureDialog key="picture" docId={word} /> : null
+  if (dialog === 'splitCell') return word ? <SplitCellDialog key="splitCell" docId={word} /> : null
   if (!focused) return null
   if (dialog === 'reference') return <ReferenceDialog key="reference" docId={focused} />
   if (dialog === 'chapter' || dialog === 'appendix') return <PartDialog key={dialog} docId={focused} kind={dialog} />

@@ -489,11 +489,12 @@ function lineOf(m: TableModel, t: Slot): number {
 // ---------------------------------------------------------------- drawing in the editor
 
 /**
- * How the editor draws a table's merges (the page clone for print and the page map takes the same DOM): the first
- * cell of a merge down spans its rows (rowspan, and data-wrows for all the rows it covers); the cells that continue it
- * are hidden (lw-wcont). Where a Print Layout sheet starts inside the merge, the drawing ends above that row and the
- * continuing cell in it is shown, empty and not editable, down to the merge's end or the next sheet, as Word draws a
- * merged cell split by a page break. Cells a selection runs over are marked (lw-wcell-sel).
+ * How the editor draws a table's merges: the first cell of a merge down spans its rows (rowspan, and data-wrows for
+ * all the rows it covers); the cells that continue it are hidden (lw-wcont; lw-wcont-end on the last). Where a Print
+ * Layout sheet starts inside the merge, the drawing ends above that row and the continuing cell in it is shown, empty
+ * and not editable, down to the merge's end or the next sheet, as Word draws a merged cell split by a page break.
+ * Print and the page map lay the same rows out as plain rows (store/words.ts pagedWord). Cells a selection runs over
+ * are marked (lw-wcell-sel).
  */
 function tableDecorations(state: EditorState): DecorationSet {
   const decos: Decoration[] = []
@@ -528,10 +529,14 @@ function tableDecorations(state: EditorState): DecorationSet {
       if (!g.joinsAbove(s)) {
         const n = g.down(s)
         if (n > 1) decos.push(Decoration.node(from, to, { rowspan: String(shown(s.row, s.row + n)), 'data-wrows': String(n) }))
-      } else if (sheets.has(rowAt[s.row])) {
-        const t = g.top(s)
-        decos.push(Decoration.node(from, to, { class: 'lw-wcont lw-wcont-sheet', rowspan: String(shown(s.row, t.row + g.down(t))), contenteditable: 'false' }))
-      } else decos.push(Decoration.node(from, to, { class: 'lw-wcont' }))
+      } else {
+        // The last cell of the merge is marked for print, which draws the merge's bottom line under it.
+        const end = g.down(s) === 1 ? ' lw-wcont-end' : ''
+        if (sheets.has(rowAt[s.row])) {
+          const t = g.top(s)
+          decos.push(Decoration.node(from, to, { class: `lw-wcont lw-wcont-sheet${end}`, rowspan: String(shown(s.row, t.row + g.down(t))), contenteditable: 'false' }))
+        } else decos.push(Decoration.node(from, to, { class: `lw-wcont${end}` }))
+      }
     }
     return true
   })

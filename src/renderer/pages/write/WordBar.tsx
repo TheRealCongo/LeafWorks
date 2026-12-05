@@ -326,7 +326,7 @@ export function WordBar(): JSX.Element | null {
       {tableTools && (
         <span className="lw-fmt-group lw-word-table-tools" aria-label="Table">
           <span className="cap">Table</span>
-          {['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn'].map(button)}
+          {['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn', 'word.mergeCells', 'word.splitCell'].map(button)}
         </span>
       )}
       {pictureTools && (

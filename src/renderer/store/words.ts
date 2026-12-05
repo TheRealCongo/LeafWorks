@@ -730,6 +730,10 @@ html, body { margin: 0; background: #fff; }
 .lw-word-page table.lw-wt td { vertical-align: top; padding: 0 5.4pt; border: 0; }
 .lw-word-page table.lw-wt[data-borders] td { border: 0.75pt solid #000; }
 .lw-word-page table.lw-wt tr { break-inside: avoid; }
+.lw-word-page table.lw-wt td[data-wrows] { border-bottom-style: hidden; }
+.lw-word-page table.lw-wt td.lw-wcont { border-top-style: hidden; border-bottom-style: hidden; }
+.lw-word-page table.lw-wt td.lw-wcont.lw-wcont-end { border-bottom-style: solid; }
+.lw-word-page .lw-wmerge-text { height: 0; overflow: visible; }
 .lw-word-page .lw-wraw { margin: 4pt 0; }
 .lw-word-page .lw-wrawi[data-wrawi="deleted"] { display: none; }
 .lw-word-page .lw-wrawi[data-wrawi="footnote"], .lw-word-page .lw-wrawi[data-wrawi="endnote"], .lw-word-page .lw-wrawi[data-wrawi="comment"] { display: none; }
@@ -789,6 +793,33 @@ export function pagedWord(s: WordSession, opts: { map?: boolean } = {}): { html:
     el.classList.remove('lw-wsheet-start')
     if (!el.classList.length) el.removeAttribute('class')
   })
+  // A merge down as plain rows (word/tableGrid.ts draws it with a rowspan): Paged.js won't break a page inside a
+  // rowspan (it moves the merge's first row to the next page) and copies its text onto the next page. So each row of
+  // the merge keeps the height it has in the editor, less a sheet's spacer; the first cell's text runs down over the
+  // rows below it, and print hides the lines between them (PRINT_CSS). A page break then falls between its rows.
+  const liveRows = Array.from(s.editor.view.dom.querySelectorAll('tr'))
+  const rowsOut = Array.from(page.querySelectorAll('tr'))
+  for (const td of Array.from(s.editor.view.dom.querySelectorAll<HTMLTableCellElement>('td[data-wrows]'))) {
+    const at = liveRows.indexOf(td.parentElement as HTMLTableRowElement)
+    for (let r = at; r >= 0 && r < at + Number(td.dataset.wrows) && r < liveRows.length; r++) {
+      const live = liveRows[r]
+      const spacer = live.hasAttribute('data-sheet') && live.firstElementChild ? parseFloat(getComputedStyle(live.firstElementChild).paddingTop) || 0 : 0
+      rowsOut[r].style.height = `${live.offsetHeight - spacer}px`
+    }
+  }
+  page.querySelectorAll<HTMLTableCellElement>('td[data-wrows]').forEach((td) => {
+    td.removeAttribute('rowspan')
+    const text = document.createElement('div')
+    text.className = 'lw-wmerge-text'
+    text.append(...Array.from(td.childNodes))
+    td.appendChild(text)
+  })
+  page.querySelectorAll<HTMLTableCellElement>('td.lw-wcont').forEach((td) => {
+    td.removeAttribute('rowspan')
+    td.removeAttribute('contenteditable')
+    td.classList.remove('lw-wcont-sheet')
+  })
+  page.querySelectorAll('td.lw-wcell-sel').forEach((td) => td.classList.remove('lw-wcell-sel'))
   inline(page)
   // The page map names paragraphs by their index and counts characters in them (render.ts wordMap).
   if (opts.map) {
@@ -1086,6 +1117,25 @@ export const wordForTests = {
       })
       if (at < 0) return false
       s.editor.chain().focus().setTextSelection(at).run()
+      return true
+    },
+    /** Selects from the end of the paragraph holding `from` to the end of the one holding `to`, as a drag across table cells does. */
+    selectBetween: ([from, to]: [string, string]): boolean => {
+      const s = focusedWord()
+      if (!s) return false
+      const endOf = (words: string): number => {
+        let at = -1
+        s.editor.state.doc.descendants((n, pos) => {
+          if (at >= 0) return false
+          if (n.type.name === 'wParagraph' && n.textContent.includes(words)) at = pos + n.nodeSize - 1
+          return at < 0
+        })
+        return at
+      }
+      const a = endOf(from)
+      const b = endOf(to)
+      if (a < 0 || b < 0) return false
+      s.editor.chain().focus().setTextSelection({ from: a, to: b }).run()
       return true
     },
     /**

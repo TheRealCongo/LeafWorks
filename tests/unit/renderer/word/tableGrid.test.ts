@@ -210,7 +210,7 @@ describe('drawing merges in the editor', () => {
     expect(tds()[3].className).toBe('lw-wcont lw-wcont-sheet')
     expect(tds()[3].rowSpan).toBe(2)
     expect(tds()[3].getAttribute('contenteditable')).toBe('false')
-    expect(tds()[5].className).toBe('lw-wcont')
+    expect(tds()[5].className).toBe('lw-wcont lw-wcont-end')
     selectCells(ed, 'a', 'b')
     expect(tds().filter((td) => td.classList.contains('lw-wcell-sel'))).toHaveLength(2)
   })

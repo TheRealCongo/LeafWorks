@@ -29,7 +29,7 @@ const snapshot = (page: Page): Promise<string> =>
   })
 
 /** The main action of a dialog is a verb that says what it does, never OK, Yes or Submit. */
-const VERBS = /^(Save|Discard|Delete|Merge|Restore|Reload|Open|Replace|Insert|Remove|Rename|Apply|Confirm|Use theirs|Use mine|Use both)$/
+const VERBS = /^(Save|Discard|Delete|Merge|Restore|Reload|Open|Replace|Insert|Remove|Rename|Apply|Confirm|Split|Use theirs|Use mine|Use both)$/
 
 const dialog = (page: Page) => page.locator('.popup[role="dialog"]')
 /** The dialog with exactly this title. */

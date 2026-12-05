@@ -138,7 +138,7 @@ export interface SpellHit {
 
 export interface BlockUi {
   /** The dialog the Write page shows, if any. */
-  dialog: null | 'reference' | 'symbol' | 'table' | 'link' | 'chapter' | 'appendix' | 'picture'
+  dialog: null | 'reference' | 'symbol' | 'table' | 'link' | 'chapter' | 'appendix' | 'picture' | 'splitCell'
   /** Whether the formatting bar's paragraph style menu (Turn into) is open. */
   turnInto: boolean
   /** Whether the formatting bar's Chapter menu is open. */
