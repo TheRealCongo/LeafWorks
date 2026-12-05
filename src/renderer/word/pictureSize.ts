@@ -128,6 +128,12 @@ export function pictureView({ node, editor, getPos }: { node: PmNode; editor: Ed
     end()
     paint()
   }
+  // A right-click selects the picture first, as in Word, so the right-click menu offers Picture size.
+  dom.addEventListener('mousedown', (e) => {
+    const pos = getPos()
+    if (e.button !== 2 || typeof pos !== 'number' || selectedPicture(editor.state)?.pos === pos) return
+    editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, pos)))
+  })
   dom.addEventListener('pointerdown', (e) => {
     const handle = (e.target as HTMLElement).dataset?.handle
     if (!handle || e.button !== 0 || !editor.isEditable) return

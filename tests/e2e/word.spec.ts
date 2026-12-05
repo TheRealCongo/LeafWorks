@@ -403,8 +403,14 @@ test('a picture resized by its handles and by Picture size is saved at that size
   await page.keyboard.press('Control+z')
   await expect.poll(() => pictureAttrs(page)).toMatchObject({ width: 96, height: 96, cx: 914400, cy: 914400 })
 
-  // Picture size: 6 by 7 inches, proportions unlocked. Wider than the text (6.5 in) it would shrink; 6 in fits.
-  await btn(page, 'word.pictureSize').click()
+  // Picture size from the right-click menu (a right-click selects the picture, as in Word): 6 by 7 inches,
+  // proportions unlocked. Wider than the text (6.5 in) it would shrink; 6 in fits.
+  await hook(page, 'caretAfter', 'Range Day Briefing')
+  await expect(page.locator('.lw-wimg-box.ProseMirror-selectednode')).toHaveCount(0)
+  await img.click({ button: 'right' })
+  const menu = page.locator('[role="menu"][aria-label="Word document commands"]')
+  await expect(menu.locator('[data-command="word.insertPicture"]')).toHaveCount(0)
+  await menu.locator('[data-command="word.pictureSize"]').click()
   const dialog = page.locator('.lw-picture-dialog')
   await expect(dialog.locator('[data-picture-size="width"]')).toHaveValue('1')
   await dialog.locator('[data-picture-unit]').selectOption('cm')

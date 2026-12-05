@@ -1,7 +1,7 @@
 /**
  * The right-click menu of a Word document's page: the spelling suggestions and Add to dictionary for a misspelt word
- * under the pointer, then Cut, Copy and Paste, then the table commands with the cursor in a table (Insert table and
- * Insert picture elsewhere). A suggestion and Cut are recorded while Track changes is on (word/track.ts). It opens from
+ * under the pointer, then Cut, Copy and Paste, then Picture size for a selected picture, the table commands with the
+ * cursor in a table, or Insert table and Insert picture elsewhere. A suggestion and Cut are recorded while Track changes is on (word/track.ts). It opens from
  * WordHost through openEditorMenu, as the TG menu does from its own host.
  */
 import { ClipboardPaste, Copy, Scissors } from 'lucide-react'
@@ -9,6 +9,7 @@ import type { EditorView } from '@tiptap/pm/view'
 import { useDocs } from '../../store/documents'
 import { useWords, wordSession } from '../../store/words'
 import { inTable } from '../../word/commands'
+import { selectedPicture } from '../../word/pictureSize'
 import { isTracking, trackedDelete, trackedReplace } from '../../word/track'
 import { useBlockUi } from './blockCommands'
 import { spellingItems } from './CommandStrip'
@@ -17,6 +18,7 @@ import { findWordCommand, runWordCommand } from './wordCommands'
 
 const IN_TABLE = ['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn']
 const ELSEWHERE = ['word.insertTable', 'word.insertPicture']
+const PICTURE = ['word.pictureSize']
 const NOTHING_SELECTED = 'Select some words first.'
 
 /**
@@ -51,7 +53,7 @@ export function WordMenu(): JSX.Element | null {
     { id: 'word.menu.copy', label: 'Copy', hint: 'Ctrl+C', icon: Copy, blocked: empty ? NOTHING_SELECTED : null, run: () => clipboard(view, 'copy') },
     { id: 'word.menu.paste', label: 'Paste', hint: 'Ctrl+V', icon: ClipboardPaste, run: () => clipboard(view, 'paste') }
   ]
-  const here = (inTable(view.state) ? IN_TABLE : ELSEWHERE).map((cid, k): MenuItem => {
+  const here = (selectedPicture(view.state) ? PICTURE : inTable(view.state) ? IN_TABLE : ELSEWHERE).map((cid, k): MenuItem => {
     const c = findWordCommand(cid)!
     return { id: c.id, label: c.label, hint: c.hint, icon: c.icon, title: c.what ? `${c.label}: ${c.what}` : c.label, blocked: c.why?.(s) ?? null, rule: k === 0, run: () => void runWordCommand(c) }
   })
