@@ -128,15 +128,17 @@ test('review: highlight, note, form, signature, redaction, save as', async () =>
   await expect(page.locator('[data-pdf-tab]')).toHaveCount(2, { timeout: 60_000 })
   await expect(page.locator('.notices .toast').last()).toContainText('The original is unchanged')
 
-  // The redacted copy is the focused PDF now. The name is gone; the other pages keep their text.
+  // The redacted copy is the focused PDF now. The name is gone; page 2 keeps its other text, and so do the others.
   const red = (await pdfState(page))!
   expect(red.name).toBe('Review (redacted).pdf')
   await page.waitForFunction((want) => (globalThis as any).__press.pdf.bridge.getState().current?.id === want, red.id)
+  await expect(page.locator('[data-redact-outcome="2"][data-way="text"]')).toContainText('text kept')
   const texts = await pdfPagesText(page, red.id)
   expect(texts).toHaveLength(3)
   expect(texts.join(' ')).not.toMatch(/Jane|Public|Q\./)
   expect(texts[0]).toContain('quick brown fox')
-  expect(texts[1].trim()).toBe('')
+  expect(texts[1]).toContain('Contact Sheet')
+  expect(texts[1]).toContain('Address: 12 Elm Street')
   expect(texts[2]).toContain('Closing Page')
   const redBytes = readBytes(red.path!)
   expect(Buffer.from(redBytes).includes('Jane')).toBe(false)

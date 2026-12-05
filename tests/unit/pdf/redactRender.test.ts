@@ -62,25 +62,34 @@ function darkness(bytes: Uint8Array, pageNo: number, r: { x: number; y: number; 
 }
 
 describe.skipIf(!canvasModule)('redaction with pdf.js rendering', () => {
-  it('paints the marked words black at their place, and leaves the rest of the page as it was drawn', async () => {
+  it('paints the marked words black at their place, and keeps the rest of the page as text drawn as it was', async () => {
     const input = pdfFixture('text.pdf')
     const items = await extractItems(input)
     const name = findQuote(items, 'Jane Q. Public', 2)[0].rects[0]
     const code = findQuote(items, 'TANGO-4471', 2)[0].rects[0]
     const address = findQuote(items, 'Address: 12 Elm Street', 2)[0].rects[0]
-    const out = await applyRedactions(
+    const { bytes: out, pages } = await applyRedactions(
       input,
       [name, code].map((rect) => ({ page: 2, rect })),
       realRenderer(input),
       { removeInfo: true }
     )
-    expect(await pageTexts(out)).toEqual(['Field Notes\nThe quick brown fox jumps over the lazy dog.\nAlpha paragraph: this page is about foxes and dogs.', '', 'Closing Page\nThird page. Nothing secret here.\nThe end of the fixture.'])
+    expect(pages).toEqual([{ page: 2, way: 'text' }])
+    const texts = await pageTexts(out)
+    const before = await pageTexts(input)
+    expect([texts[0], texts[2]]).toEqual(['Field Notes\nThe quick brown fox jumps over the lazy dog.\nAlpha paragraph: this page is about foxes and dogs.', 'Closing Page\nThird page. Nothing secret here.\nThe end of the fixture.'])
+    // Page 2 keeps its heading and the address, and loses the name and the code.
+    expect(texts[1]).toContain('Contact Sheet')
+    expect(texts[1]).toContain('Address: 12 Elm Street')
+    expect(texts[1]).not.toMatch(/Jane|Public|TANGO|4471/)
+    expect(before[1]).toMatch(/Jane Q\. Public/)
     expect(await darkness(out, 2, name)).toBeGreaterThan(0.95)
     expect(await darkness(out, 2, code)).toBeGreaterThan(0.95)
-    // The unmarked address line is in the picture, drawn as text was: dark strokes on white, not a black box.
+    // The unmarked address line is drawn as text was: dark strokes on white, not a black box.
     const seen = await darkness(out, 2, address)
     expect(seen).toBeGreaterThan(0.02)
     expect(seen).toBeLessThan(0.5)
+    expect(Math.abs(seen - (await darkness(input, 2, address)))).toBeLessThan(0.01)
     // And the original page 2 had the name there as ordinary text, not as a black box.
     expect(await darkness(input, 2, name)).toBeLessThan(0.5)
   }, 60000)
@@ -89,8 +98,12 @@ describe.skipIf(!canvasModule)('redaction with pdf.js rendering', () => {
     const input = pdfFixture('text.pdf')
     const marked = await markRedactions(input, [{ quote: 'Secret code: TANGO-4471', reason: 'code' }], { author: 'Agent' })
     const marks = await readRedactionMarks(marked)
-    const out = await applyRedactions(marked, marks, realRenderer(marked), { removeInfo: true })
-    expect(await pageTexts(out)).toEqual([(await pageTexts(input))[0], '', (await pageTexts(input))[2]])
+    const { bytes: out } = await applyRedactions(marked, marks, realRenderer(marked), { removeInfo: true })
+    const texts = await pageTexts(out)
+    const before = await pageTexts(input)
+    expect([texts[0], texts[2]]).toEqual([before[0], before[2]])
+    expect(texts[1]).toContain('Contact Sheet')
+    expect(texts[1]).not.toMatch(/Secret code|TANGO/)
     for (const m of marks) expect(await darkness(out, m.page, m.rect)).toBeGreaterThan(0.95)
   }, 60000)
 })
