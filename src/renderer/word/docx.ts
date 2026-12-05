@@ -1113,6 +1113,13 @@ export function paraMarkChange(pPrRef: string | null | undefined): 'wIns' | 'wDe
   return null
 }
 
+/** Who made a paragraph mark's own tracked change, or null when it has none. */
+export function paraMarkAuthor(pPrRef: string | null | undefined): string | null {
+  const rPr = wChild(keptElement(pPrRef), 'rPr')
+  for (const c of rPr ? elementsOf(rPr) : []) if (isW(c, 'ins') || isW(c, 'moveTo') || isW(c, 'del') || isW(c, 'moveFrom')) return wAttr(c, 'author')
+  return null
+}
+
 /** The paragraph's properties without its paragraph mark's tracked change (kept anew), or null when nothing is left. */
 export function withoutParaMarkChange(pPrRef: string | null | undefined): string | null {
   const p = keptElement(pPrRef)

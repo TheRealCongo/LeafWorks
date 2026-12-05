@@ -282,6 +282,55 @@ test('Track changes records typing over a selection and Backspace; the file has 
   console.log(`tracked file for Word: ${path}`)
 })
 
+test('Track changes records Enter, Ctrl+Backspace, Backspace at a paragraph start and Ctrl+X; after reopening, Accept all leaves the edited text', async () => {
+  launched = await launch()
+  const { page } = launched
+  await page.evaluate(() => (globalThis as any).__press.runCommand('file.newWord'))
+  await page.locator('[data-word-bar]').waitFor()
+  await page.locator('.lw-word-page').click()
+  await page.keyboard.insertText('Report at dawn today.')
+  await page.keyboard.press('Enter')
+  await page.keyboard.insertText('Second line here')
+  await page.locator('[data-word-bar] [data-command="word.trackChanges"]').click()
+  await expect(page.locator('[data-word-bar] [data-command="word.trackChanges"]')).toHaveAttribute('aria-pressed', 'true')
+
+  // Enter after "dawn": a new paragraph mark, marked inserted.
+  expect(await hook<boolean>(page, 'select', 'dawn')).toBe(true)
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.lw-word-page .lw-wp[data-mark="ins"]')).toHaveCount(1)
+  // Ctrl+Backspace at the end of the last paragraph: its last word, marked deleted.
+  expect(await hook<boolean>(page, 'caretAfter', 'Second line')).toBe(true)
+  await page.waitForTimeout(100)
+  await page.keyboard.press('Control+Backspace')
+  await expect(page.locator('.lw-word-page del.lw-wdel')).toHaveText(['here'])
+  // Backspace at the start of that paragraph: the mark before it, marked deleted.
+  expect(await hook<boolean>(page, 'select', 'Second')).toBe(true)
+  await page.keyboard.press('Home')
+  await page.waitForTimeout(100)
+  await page.keyboard.press('Backspace')
+  await expect(page.locator('.lw-word-page .lw-wp[data-mark="del"]')).toHaveCount(1)
+  // Ctrl+X: the words stay on the page, marked deleted.
+  expect(await hook<boolean>(page, 'select', 'Second ')).toBe(true)
+  await page.keyboard.press('Control+x')
+  await expect(page.locator('.lw-word-page del.lw-wdel')).toHaveText(['Second ', 'here'])
+  expect(await wordText(page)).toBe('Report at dawn\n today.\nSecond line here')
+
+  const path = join(tmpDir('press-e2e-wtrack2-'), 'Tracked marks.docx')
+  await hook(page, 'saveTo', path)
+  await expect.poll(() => existsSync(path)).toBe(true)
+  const xml = documentXml(path)
+  expect(xml).toMatch(/<w:rPr><w:ins w:id="\d+" w:author="[^"]+" w:date="[^"]+Z"\/><\/w:rPr><\/w:pPr>/)
+  expect(xml).toMatch(/<w:rPr><w:del w:id="\d+" w:author="[^"]+" w:date="[^"]+Z"\/><\/w:rPr><\/w:pPr>/)
+
+  // Opened again, Accept all keeps the new paragraph, joins the two whose mark was deleted and removes the words.
+  await page.evaluate(() => (globalThis as any).__press.runCommand('file.close'))
+  await openWord(page, path)
+  await page.locator('[data-word-changes] [data-command="word.acceptAll"]').click()
+  expect(await wordText(page)).toBe('Report at dawn\n today.line ')
+  await expect(page.locator('.lw-word-page .lw-wp[data-mark]')).toHaveCount(0)
+})
+
 test('a change on disk reloads a clean Word document, and asks about one with unsaved changes', async () => {
   launched = await launch()
   const { page } = launched

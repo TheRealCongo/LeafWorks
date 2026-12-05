@@ -743,6 +743,9 @@ html, body { margin: 0; background: #fff; }
 .lw-word-page .lw-wp[data-style^="TOC"]:not([data-style="TOCHeading"]) > :has(> .lw-wtab) > .lw-wtab { min-width: 0; }
 .lw-word-page ins.lw-wins { color: #2b7a0b; text-decoration: underline; }
 .lw-word-page del.lw-wdel { color: #b3261e; text-decoration: line-through; }
+.lw-word-page .lw-wp[data-mark]::after { content: '\\00b6'; font-family: Arial, sans-serif; }
+.lw-word-page .lw-wp[data-mark="ins"]::after { color: #2b7a0b; text-decoration: underline; }
+.lw-word-page .lw-wp[data-mark="del"]::after { color: #b3261e; text-decoration: line-through; }
 .lw-wfootnote { float: footnote; width: auto !important; }
 .lw-wfootnote .lw-wp, .lw-wendnote .lw-wp { display: block; }
 a.lw-wfootnote[data-footnote-call]::after { content: attr(data-fn); font-variant-position: normal; vertical-align: super; font-size: 0.7em; line-height: 0; }

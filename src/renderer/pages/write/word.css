@@ -89,6 +89,10 @@
 /* Tracked changes from the file: inserted words underlined in green, deleted ones struck through in red, as Word marks them. */
 .lw-word-page ins.lw-wins { color: #2b7a0b; text-decoration: underline; text-decoration-color: #2b7a0b; }
 .lw-word-page del.lw-wdel { color: #b3261e; text-decoration: line-through; text-decoration-color: #b3261e; }
+/* A tracked paragraph mark (Enter, or a deleted one that Accept joins): a pilcrow in the same colours. */
+.lw-word-page .lw-wp[data-mark]::after { content: '\00b6'; font-family: Arial, sans-serif; }
+.lw-word-page .lw-wp[data-mark="ins"]::after { color: #2b7a0b; text-decoration: underline; }
+.lw-word-page .lw-wp[data-mark="del"]::after { color: #b3261e; text-decoration: line-through; }
 /* The words a comment is about (word/comments.ts), and the one picked in the Comments list. */
 .lw-word-page .lw-wcomment { background: rgba(255, 196, 0, 0.22); border-bottom: 1px solid rgba(214, 150, 0, 0.7); }
 .lw-word-page .lw-wcomment.lit { background: rgba(255, 196, 0, 0.5); }

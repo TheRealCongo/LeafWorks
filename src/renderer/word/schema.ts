@@ -9,7 +9,7 @@
  */
 import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { keptElement, readParaModel, type ParaModel } from './docx'
+import { keptElement, paraMarkChange, readParaModel, type ParaModel } from './docx'
 import { pictureStyle, pictureView } from './pictureSize'
 import { WordTableGrid } from './tableGrid'
 
@@ -92,6 +92,9 @@ export const WParagraph = Node.create({
     const attrs: Record<string, string> = { class: 'lw-wp' }
     if (a.style) attrs['data-style'] = String(a.style)
     if (a.pPr) attrs['data-ppr'] = String(a.pPr)
+    // A tracked paragraph mark shows as a pilcrow at the paragraph's end, coloured as inserted or deleted words are.
+    const mark = paraMarkChange(a.pPr as string | null)
+    if (mark) attrs['data-mark'] = mark === 'wIns' ? 'ins' : 'del'
     if (a.numId) {
       attrs['data-num'] = String(a.numId)
       attrs['data-ilvl'] = String(a.ilvl ?? 0)

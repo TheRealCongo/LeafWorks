@@ -2,11 +2,14 @@
  * Tracked changes in a Word document: Accept and Reject, for the change at the cursor (or every change in the
  * selection), or for all of them. Accepting keeps inserted words and removes deleted ones; rejecting does the opposite.
  * A move counts as a deletion where the words came from and an insertion where they went. A whole paragraph that was
- * inserted, deleted or moved goes or stays with its words; the move's range marks go once the move is decided.
+ * inserted, deleted or moved goes or stays with its words; the move's range marks go once the move is decided. A
+ * paragraph mark that goes from a paragraph with words left (Enter rejected, a deleted mark accepted) joins it with the
+ * next paragraph.
  * Tracked formatting changes are left in the file as they are.
  */
 import type { Editor } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
+import { canJoin } from '@tiptap/pm/transform'
 import { isMoveRangeMark, paraMarkChange, withoutParaMarkChange } from './docx'
 
 export interface ChangeRange {
@@ -71,9 +74,10 @@ export function decideChanges(editor: Editor, accept: boolean, all: boolean): nu
     if (goes) tr.delete(r.from, r.to)
     else tr.removeMark(r.from, r.to, state.schema.marks[r.kind])
   }
-  // Paragraph marks: a paragraph whose mark goes and that has nothing left goes with it; otherwise the mark's change is dropped.
+  // Paragraph marks: a paragraph whose mark goes and that has nothing left goes with it; one with words left joins the
+  // paragraph after it, as in Word (it keeps its own properties). Otherwise the mark's change is dropped.
   let paras = 0
-  const doomed: { pos: number; size: number }[] = []
+  const doomed: { pos: number; size: number; join: boolean }[] = []
   const lo = all ? 0 : tr.mapping.map(sel.from, -1)
   const hi = all ? tr.doc.content.size : tr.mapping.map(sel.to, 1)
   tr.doc.nodesBetween(lo, hi, (n, pos, parent) => {
@@ -82,11 +86,18 @@ export function decideChanges(editor: Editor, accept: boolean, all: boolean): nu
     if (!kind) return false
     paras++
     const goes = accept ? kind === 'wDel' : kind === 'wIns'
-    if (goes && emptyish(n) && parent && parent.childCount > 1) doomed.push({ pos, size: n.nodeSize })
-    else tr.setNodeMarkup(pos, undefined, { ...n.attrs, pPr: withoutParaMarkChange(n.attrs.pPr as string | null) })
+    if (goes && emptyish(n) && parent && parent.childCount > 1) doomed.push({ pos, size: n.nodeSize, join: false })
+    else {
+      tr.setNodeMarkup(pos, undefined, { ...n.attrs, pPr: withoutParaMarkChange(n.attrs.pPr as string | null) })
+      if (goes) doomed.push({ pos, size: n.nodeSize, join: true })
+    }
     return false
   })
-  for (const d of doomed.reverse()) tr.delete(d.pos, d.pos + d.size)
+  // From the end, so earlier positions hold.
+  for (const d of doomed.reverse()) {
+    if (!d.join) tr.delete(d.pos, d.pos + d.size)
+    else if (tr.doc.resolve(d.pos + d.size).nodeAfter?.type.name === 'wParagraph' && canJoin(tr.doc, d.pos + d.size)) tr.join(d.pos + d.size)
+  }
   // Once every change is decided, a move's range marks have nothing left to mark.
   if (all) {
     const marks: { pos: number; size: number }[] = []

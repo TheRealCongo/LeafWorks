@@ -5,17 +5,22 @@
  * and wDel the reader gives a file's own changes, so Accept and Reject (word/changes.ts) and the writer treat both
  * alike.
  *
- * The right-click menu's spelling suggestions and Cut go through `trackedReplace` and `trackedDelete`, so they are
- * recorded too.
+ * Paragraphs too: Enter marks the new paragraph mark inserted (on the first of the two paragraphs, as Word writes it),
+ * and Backspace at a paragraph's start, Delete at its end and a deletion across paragraphs mark the marks deleted, so
+ * Accept joins the paragraphs. Ctrl+Backspace and Ctrl+Delete mark a word deleted. Cut (Ctrl+X, and the right-click
+ * menu's Cut through `trackedDelete`) leaves the words marked deleted, and dragging words to another place marks them
+ * deleted where they were and inserted where they went. The menu's spelling suggestions go through `trackedReplace`.
  *
- * Not recorded (as in this first version): splitting or joining paragraphs, formatting, Ctrl+X and drag.
+ * Not recorded: formatting (as in Word's "track formatting" off), and objects the Word bar inserts (tables, pictures,
+ * page breaks, symbols).
  */
 import { Extension } from '@tiptap/core'
 import type { Mark, Node as PmNode, Slice } from '@tiptap/pm/model'
 import { closeHistory } from '@tiptap/pm/history'
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from '@tiptap/pm/state'
+import { canJoin, dropPoint } from '@tiptap/pm/transform'
 import type { EditorView } from '@tiptap/pm/view'
-import { keepXml } from './docx'
+import { keepXml, paraMarkAuthor, paraMarkChange, withParaMarkChange, withoutParaMarkChange } from './docx'
 
 export interface TrackOptions {
   /** Who is editing (the profile's name). */
@@ -34,10 +39,11 @@ export const setTracking = (view: EditorView, on: boolean): void => view.dispatc
 
 const xml = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
 
-/** The recorded edits the plugin builds, kept on its spec for `trackedReplace` and `trackedDelete`. */
+/** The recorded edits the plugin builds, kept on its spec for `trackedReplace`, `trackedDelete` and `trackedDrop`. */
 interface Recorder {
   replace(state: EditorState, from: number, to: number, text: string): Transaction
   remove(state: EditorState, from: number, to: number): Transaction
+  drop(state: EditorState, pos: number, slice: Slice, moved: boolean): Transaction
 }
 
 const recorder = (state: EditorState): Recorder | undefined => (isTracking(state) ? (key.get(state)?.spec as { recorder?: Recorder } | undefined)?.recorder : undefined)
@@ -60,26 +66,123 @@ export function trackedDelete(view: EditorView, from: number, to: number): void 
   view.dispatch(closeHistory(tr).scrollIntoView())
 }
 
+/**
+ * Words dragged to `pos` (the editor's drop, while Track changes is on), as one undo step: inserted there, and when
+ * they were moved, marked deleted where they came from. Returns false when not recording (the editor drops as usual).
+ */
+export function trackedDrop(view: EditorView, pos: number, slice: Slice, moved: boolean): boolean {
+  const r = recorder(view.state)
+  if (!r) return false
+  view.dispatch(closeHistory(r.drop(view.state, pos, slice, moved)).scrollIntoView())
+  return true
+}
+
+const pPrOf = (p: PmNode): string | null => p.attrs.pPr as string | null
+
+/** How many paragraphs the document has (tables' included). */
+function paragraphCount(doc: PmNode): number {
+  let n = 0
+  doc.descendants((x) => {
+    if (x.type.name === 'wParagraph') n++
+    return !x.isTextblock
+  })
+  return n
+}
+
+const isWordChar = (c: string): boolean => /[\p{L}\p{N}_'’]/u.test(c)
+const isSpace = (c: string): boolean => /\s/.test(c)
+
+/**
+ * Where Ctrl+Backspace (back) or Ctrl+Delete deletes to from the caret in its paragraph: back over spaces and then one
+ * word (or run of punctuation), or forward over one word and the spaces after it, as on Windows. Words already marked
+ * deleted are passed over.
+ */
+function wordEdge(state: EditorState, back: boolean): number {
+  const $at = state.selection.$from
+  const start = $at.start()
+  const cur = $at.pos
+  const chars: { pos: number; ch: string }[] = []
+  $at.parent.forEach((n, off) => {
+    if (n.marks.some((m) => m.type.name === 'wDel')) return
+    if (n.isText) for (let i = 0; i < n.text!.length; i++) chars.push({ pos: start + off + i, ch: n.text![i] })
+    else chars.push({ pos: start + off, ch: '￼' })
+  })
+  // After the first character, a step stops where deleted words lie between two characters.
+  if (back) {
+    let j = chars.findIndex((c) => c.pos >= cur)
+    if (j < 0) j = chars.length
+    const i = j
+    const step = (test: (c: string) => boolean): boolean => j > 0 && (j === i || chars[j - 1].pos + 1 === chars[j].pos) && test(chars[j - 1].ch)
+    while (step(isSpace)) j--
+    if (j > 0) {
+      const word = isWordChar(chars[j - 1].ch)
+      while (step((c) => !isSpace(c) && isWordChar(c) === word)) j--
+    }
+    return j < i ? chars[j].pos : cur
+  }
+  let j = chars.findIndex((c) => c.pos >= cur)
+  if (j < 0) return cur
+  const i = j
+  const step = (test: (c: string) => boolean): boolean => j < chars.length && (j === i || chars[j - 1].pos + 1 === chars[j].pos) && test(chars[j].ch)
+  if (!isSpace(chars[j].ch)) {
+    const word = isWordChar(chars[j].ch)
+    while (step((c) => !isSpace(c) && isWordChar(c) === word)) j++
+  }
+  while (step(isSpace)) j++
+  return j > i ? chars[j - 1].pos + 1 : cur
+}
+
 export const WordTrack = Extension.create<TrackOptions>({
   name: 'wordTrack',
   addOptions: () => ({ author: () => 'LeafWorks user', nextId: () => '0', now: () => '' }),
   addProseMirrorPlugins() {
     const o = this.options
-    const change = (state: EditorState, kind: 'wIns' | 'wDel'): Mark => {
+    /** A new w:ins or w:del element's XML, with who and when. */
+    const changeXml = (kind: 'wIns' | 'wDel'): { xml: string; author: string; date: string } => {
       const author = o.author()
       const date = o.now()
-      const ref = keepXml(`<w:${kind === 'wIns' ? 'ins' : 'del'} w:id="${o.nextId()}" w:author="${xml(author)}" w:date="${date}"/>`)
-      return state.schema.marks[kind].create({ ref, author, date })
+      return { xml: `<w:${kind === 'wIns' ? 'ins' : 'del'} w:id="${o.nextId()}" w:author="${xml(author)}" w:date="${date}"/>`, author, date }
+    }
+    const change = (state: EditorState, kind: 'wIns' | 'wDel'): Mark => {
+      const c = changeXml(kind)
+      return state.schema.marks[kind].create({ ref: keepXml(c.xml), author: c.author, date: c.date })
     }
     const insOf = (n: PmNode | null | undefined): Mark | undefined => n?.marks.find((m) => m.type.name === 'wIns')
     const mine = (m: Mark | undefined): boolean => !!m && m.attrs.author === o.author()
 
-    /** Marks from..to deleted; your own insertions in it are removed outright. */
+    /** Whether a paragraph's mark is one you inserted (Enter while recording). */
+    const ownParaMark = (p: PmNode): boolean => paraMarkChange(pPrOf(p)) === 'wIns' && paraMarkAuthor(pPrOf(p)) === o.author()
+    /** Whether a paragraph follows the paragraph that ends at `end`, so the two can join. */
+    const joinsNext = (doc: PmNode, end: number): boolean => doc.resolve(end).nodeAfter?.type.name === 'wParagraph'
+    const setParaMark = (tr: Transaction, pos: number, kind: 'wIns' | 'wDel'): void => {
+      const p = tr.doc.nodeAt(pos)!
+      tr.setNodeMarkup(pos, undefined, { ...p.attrs, pPr: withParaMarkChange(pPrOf(p), changeXml(kind).xml) })
+    }
+    /** Joins the paragraph at `pos` with the next one outright (its mark was your own); it keeps its properties without the change. */
+    const joinOwn = (tr: Transaction, pos: number): void => {
+      const p = tr.doc.nodeAt(pos)!
+      tr.setNodeMarkup(pos, undefined, { ...p.attrs, pPr: withoutParaMarkChange(pPrOf(p)) })
+      if (canJoin(tr.doc, pos + p.nodeSize)) tr.join(pos + p.nodeSize)
+    }
+
+    /**
+     * Marks from..to deleted; your own insertions in it are removed outright. A paragraph mark inside the range (the
+     * paragraph ends before `to`) is marked deleted too, or, when it is your own, the paragraphs join outright.
+     */
     const markDeleted = (tr: Transaction, state: EditorState, from: number, to: number): void => {
       if (to <= from) return
       const del = change(state, 'wDel')
       const own: { from: number; to: number }[] = []
+      const joins: number[] = []
       tr.doc.nodesBetween(from, to, (n, pos) => {
+        if (n.type.name === 'wParagraph') {
+          const end = pos + n.nodeSize - 1
+          if (end >= from && end < to && paraMarkChange(pPrOf(n)) !== 'wDel') {
+            if (ownParaMark(n) && joinsNext(tr.doc, end + 1)) joins.push(pos)
+            else setParaMark(tr, pos, 'wDel')
+          }
+          return true
+        }
         if (!n.isInline) return true
         const a = Math.max(from, pos)
         const b = Math.min(to, pos + n.nodeSize)
@@ -87,8 +190,52 @@ export const WordTrack = Extension.create<TrackOptions>({
         else if (!n.marks.some((m) => m.type.name === 'wDel')) tr.addMark(a, b, del)
         return false
       })
+      const before = tr.steps.length
       for (const r of own.reverse()) tr.delete(r.from, r.to)
+      for (const pos of joins.reverse()) joinOwn(tr, tr.mapping.slice(before).map(pos))
     }
+
+    /** The paragraph marks inside from..to (new words that span paragraphs) marked inserted. */
+    const markParasInserted = (tr: Transaction, from: number, to: number): void => {
+      tr.doc.nodesBetween(from, to, (n, pos) => {
+        if (n.type.name !== 'wParagraph') return !n.isInline
+        const end = pos + n.nodeSize - 1
+        if (end >= from && end < to) setParaMark(tr, pos, 'wIns')
+        return false
+      })
+    }
+
+    /**
+     * Backspace at a paragraph's start or Delete at its end: the paragraph mark between the two paragraphs is marked
+     * deleted and the caret steps over it; your own mark goes outright. Nothing happens without a paragraph on the
+     * other side (the document's start or end, a table).
+     */
+    const paragraphEdge = (view: EditorView, back: boolean): boolean => {
+      const { state } = view
+      const $at = state.selection.$from
+      if ($at.parent.type.name !== 'wParagraph') return false
+      const parent = $at.node($at.depth - 1)
+      const index = $at.index($at.depth - 1)
+      const here = $at.before()
+      if (back ? index === 0 : index + 1 >= parent.childCount) return true
+      const p = back ? parent.child(index - 1) : $at.parent
+      const pos = back ? here - p.nodeSize : here
+      const end = pos + p.nodeSize
+      if (p.type.name !== 'wParagraph' || !joinsNext(state.doc, end)) return true
+      const tr = state.tr
+      if (ownParaMark(p)) {
+        joinOwn(tr, pos)
+        tr.setSelection(TextSelection.create(tr.doc, end - 1))
+      } else {
+        if (paraMarkChange(pPrOf(p)) !== 'wDel') setParaMark(tr, pos, 'wDel')
+        tr.setSelection(TextSelection.create(tr.doc, back ? end - 1 : end + 1))
+      }
+      view.dispatch(tr.scrollIntoView())
+      return true
+    }
+
+    /** Set on a recorded Enter's keydown until its split is marked (or the key's handling is over). */
+    let enterPending = false
 
     /** The insertion mark for new text at `pos`: the one your typing just made there, or a new one. */
     const insAt = (state: EditorState, doc: PmNode, pos: number): Mark => {
@@ -107,7 +254,8 @@ export const WordTrack = Extension.create<TrackOptions>({
       const end = put(tr, at)
       tr.removeMark(at, end, state.schema.marks.wDel)
       tr.addMark(at, end, mark)
-      tr.setSelection(TextSelection.create(tr.doc, end))
+      markParasInserted(tr, at, end)
+      tr.setSelection(TextSelection.near(tr.doc.resolve(end), -1))
       return tr
     }
 
@@ -126,6 +274,22 @@ export const WordTrack = Extension.create<TrackOptions>({
         const tr = state.tr
         markDeleted(tr, state, from, to)
         return tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(from, -1)))
+      },
+      drop: (state, pos, slice, moved) => {
+        const tr = state.tr
+        const { from, to } = state.selection
+        // Dropped back inside the words being moved: nothing changes.
+        if (moved && from < pos && pos < to) return tr
+        if (moved) markDeleted(tr, state, from, to)
+        const mapped = tr.mapping.map(pos)
+        const at = dropPoint(tr.doc, mapped, slice) ?? mapped
+        const size = tr.doc.content.size
+        tr.replace(at, at, slice)
+        const end = at + (tr.doc.content.size - size)
+        tr.removeMark(at, end, state.schema.marks.wDel)
+        tr.addMark(at, end, change(state, 'wIns'))
+        markParasInserted(tr, at, end)
+        return tr.setSelection(TextSelection.between(tr.doc.resolve(at), tr.doc.resolve(end)))
       }
     }
 
@@ -155,7 +319,18 @@ export const WordTrack = Extension.create<TrackOptions>({
             })
           },
           handleKeyDown(view, event) {
-            if (!isTracking(view.state) || (event.key !== 'Backspace' && event.key !== 'Delete') || event.ctrlKey || event.metaKey || event.altKey) return false
+            if (enterPending && event.key === 'Enter') {
+              // A selection is marked deleted first, and the split comes after it (the keymap's Enter runs next).
+              const { state } = view
+              const { from, to, empty } = state.selection
+              if (!empty && state.selection instanceof TextSelection) {
+                const tr = state.tr
+                markDeleted(tr, state, from, to)
+                view.dispatch(tr.setSelection(TextSelection.create(tr.doc, tr.mapping.map(to))))
+              }
+              return false
+            }
+            if (!isTracking(view.state) || (event.key !== 'Backspace' && event.key !== 'Delete') || event.metaKey || event.altKey) return false
             const { state } = view
             const sel = state.selection
             let tr = state.tr
@@ -164,16 +339,57 @@ export const WordTrack = Extension.create<TrackOptions>({
             } else {
               const back = event.key === 'Backspace'
               const $at = sel.$from
-              // At a paragraph's edge the paragraphs join as usual (not recorded in this version).
-              if (back ? $at.parentOffset === 0 : $at.parentOffset === $at.parent.content.size) return false
-              const from = back ? sel.from - 1 : sel.from
-              markDeleted(tr, state, from, from + 1)
-              const gone = tr.doc.content.size < state.doc.content.size
-              tr.setSelection(TextSelection.create(tr.doc, back ? from : gone ? from : from + 1))
+              if (back ? $at.parentOffset === 0 : $at.parentOffset === $at.parent.content.size) return paragraphEdge(view, back)
+              // Ctrl: a word at a time.
+              const edge = event.ctrlKey ? wordEdge(state, back) : back ? sel.from - 1 : sel.from + 1
+              const from = back ? edge : sel.from
+              const to = back ? sel.from : edge
+              if (to <= from) return true
+              markDeleted(tr, state, from, to)
+              tr.setSelection(TextSelection.create(tr.doc, back ? tr.mapping.map(from, -1) : tr.mapping.map(to)))
             }
             view.dispatch(tr.scrollIntoView())
             return true
+          },
+          handleDOMEvents: {
+            keydown(view, event) {
+              // Enter splits the paragraph as usual (lists and headings included); appendTransaction then marks the
+              // new paragraph mark inserted. Only the flag is set here: the editor reads the page's selection after
+              // this handler, so a selection is dealt with in handleKeyDown.
+              enterPending = isTracking(view.state) && event.key === 'Enter' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey
+              if (enterPending) queueMicrotask(() => (enterPending = false))
+              return false
+            },
+            cut(view, event) {
+              const sel = view.state.selection
+              if (!isTracking(view.state) || sel.empty || !event.clipboardData) return false
+              const { dom, text } = view.serializeForClipboard(sel.content())
+              event.preventDefault()
+              event.clipboardData.clearData()
+              event.clipboardData.setData('text/html', dom.innerHTML)
+              event.clipboardData.setData('text/plain', text)
+              trackedDelete(view, sel.from, sel.to)
+              return true
+            }
+          },
+          handleDrop(view, event, slice, moved) {
+            if (!isTracking(view.state)) return false
+            const at = view.posAtCoords({ left: event.clientX, top: event.clientY })
+            return !!at && trackedDrop(view, at.pos, slice, moved)
           }
+        },
+        appendTransaction(trs, before, after) {
+          if (!enterPending || !trs.some((t) => t.docChanged) || !after.selection.empty) return null
+          // The split: the caret at the start of a new paragraph, right after the one Enter split.
+          const $at = after.selection.$from
+          const index = $at.depth > 0 ? $at.index($at.depth - 1) : 0
+          if ($at.parent.type.name !== 'wParagraph' || $at.parentOffset !== 0 || index === 0) return null
+          const prev = $at.node($at.depth - 1).child(index - 1)
+          if (prev.type.name !== 'wParagraph' || paragraphCount(after.doc) !== paragraphCount(before.doc) + 1) return null
+          enterPending = false
+          const tr = after.tr
+          setParaMark(tr, $at.before() - prev.nodeSize, 'wIns')
+          return tr
         }
       })
     ]

@@ -158,7 +158,7 @@ export const WORD_COMMANDS: WordCommand[] = [
     run: (s) => void mergeWordCells(s.editor)
   },
   { id: 'word.splitCell', label: 'Split cell', icon: SplitSquareHorizontal, what: 'Splits the cell with the cursor into the columns and rows you give.', why: tableOnly, run: () => useBlockUi.setState({ dialog: 'splitCell', context: null }) },
-  { id: 'word.trackChanges', label: 'Track changes', icon: FilePenLine, what: 'While on, what you type is marked inserted and what you delete is marked deleted, for Accept or Reject. Saved in the file, as in Word.', on: (s) => isTracking(s.editor.state), run: (s) => toggleTracking(s.id) },
+  { id: 'word.trackChanges', label: 'Track changes', icon: FilePenLine, what: 'While on, what you type, paste or drag in is marked inserted and what you delete or cut is marked deleted, new paragraphs too, for Accept or Reject. Saved in the file, as in Word. Formatting changes are not tracked.', on: (s) => isTracking(s.editor.state), run: (s) => toggleTracking(s.id) },
   change('word.acceptChange', 'Accept change', Check, true, false, 'Keeps the inserted words at the cursor, or removes the deleted ones (every change in the selection).'),
   change('word.rejectChange', 'Reject change', X, false, false, 'Removes the inserted words at the cursor, or brings the deleted ones back (every change in the selection).'),
   change('word.acceptAll', 'Accept all changes', CheckCheck, true, true, 'Accepts every tracked insertion, deletion and move in the document.'),
