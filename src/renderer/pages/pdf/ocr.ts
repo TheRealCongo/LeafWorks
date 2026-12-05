@@ -4,6 +4,13 @@
 // every run starts a fresh worker and ends it, because the engine holds about 100 MB of memory while it lives.
 import { createWorker, type Worker as Recognizer } from 'tesseract.js'
 import workerUrl from 'tesseract.js/dist/worker.min.js?url'
+import { linesFromBlocks, ocrPdf, OcrStopped, type OcrReport } from '@shared/pdf/ocr'
+import { openWithPdfJs } from '@shared/pdf/pdfjs'
+import { notify } from '../../store/notices'
+import { transform, type PdfDoc } from '../../store/pdfs'
+import { Cancelled } from '../../store/progress'
+import { testDelay } from './dialogs/common'
+import { drawPage } from './renderPage'
 
 const RES = 'press-res://tesseract'
 
@@ -62,4 +69,78 @@ export async function openRecognizer(): Promise<Recognizer> {
   } finally {
     clearTimeout(timer)
   }
+}
+
+/** The resolution pages are drawn at for recognizing: what scanners use, and what the English model reads best. */
+const DPI = 300
+
+/** A page read below this mean confidence is named in the done message: it may be sideways, faint or not text. */
+const LOW_CONFIDENCE = 60
+
+const pagesWord = (n: number): string => `${n} page${n === 1 ? '' : 's'}`
+
+/**
+ * Recognizes the text on `pages` (from 1) and adds it to the PDF as an invisible text layer, as one undo step. The
+ * chip says which page is being read; Cancel stops the engine at once and leaves the PDF as it was.
+ */
+export async function recognizeText(d: PdfDoc, pages: number[]): Promise<boolean> {
+  let report: OcrReport[] = []
+  const ok = await transform(
+    d.id,
+    'Recognizing text',
+    async (bytes, signal, relabel) => {
+      await testDelay(signal)
+      if (signal.aborted) throw new Cancelled()
+      // Terminating the worker leaves a recognize call pending for ever, so a cancel also rejects the step in flight.
+      let recognizer: Recognizer | null = null
+      let onAbort = (): void => undefined
+      const stopped = new Promise<never>((_, reject) => {
+        onAbort = () => {
+          void recognizer?.terminate().catch(() => undefined)
+          reject(new Cancelled())
+        }
+        signal.addEventListener('abort', onAbort)
+      })
+      stopped.catch(() => undefined)
+      const doc = await openWithPdfJs(bytes, { password: d.password })
+      const opening = openRecognizer()
+      // An engine that finishes loading after a cancel is ended as soon as it arrives.
+      opening.then((w) => (recognizer ? undefined : signal.aborted ? void w.terminate() : undefined), () => undefined)
+      try {
+        recognizer = await Promise.race([opening, stopped])
+        const engine = recognizer
+        await Promise.race([engine.setParameters({ user_defined_dpi: String(DPI) }), stopped])
+        const run = await ocrPdf(bytes, {
+          pages,
+          signal,
+          onPage: (n, of) => relabel(of > 1 ? `Recognizing text: page ${n} of ${of}` : 'Recognizing text'),
+          render: (i) => Promise.race([drawPage(doc, i, { dpi: DPI, annotations: false }), stopped]),
+          recognize: async (png) => {
+            const r = await Promise.race([engine.recognize(new Blob([png as BlobPart], { type: 'image/png' }), {}, { blocks: true, text: false }), stopped])
+            return { lines: linesFromBlocks(r.data.blocks), confidence: r.data.confidence }
+          }
+        })
+        report = run.report
+        return run.bytes
+      } catch (e) {
+        if (signal.aborted || e instanceof OcrStopped) throw new Cancelled()
+        throw e
+      } finally {
+        signal.removeEventListener('abort', onAbort)
+        await recognizer?.terminate().catch(() => undefined)
+        await doc.loadingTask.destroy().catch(() => undefined)
+      }
+    },
+    { cancellable: true }
+  )
+  if (!ok) return false
+  const words = report.reduce((n, r) => n + r.words, 0)
+  const found = report.filter((r) => r.words > 0)
+  const low = found.filter((r) => r.confidence < LOW_CONFIDENCE).map((r) => r.page)
+  if (words === 0) notify('warn', `LeafWorks found no words on ${pagesWord(report.length)}. A page may be a picture without text, or turned on its side.`)
+  else {
+    const lowText = low.length ? ` Page ${low.join(', ')} read with low confidence; check ${low.length === 1 ? 'it' : 'them'}, and turn a sideways page upright and recognize again.` : ''
+    notify(low.length ? 'warn' : 'ok', `Recognized ${words} word${words === 1 ? '' : 's'} on ${pagesWord(found.length)}. Find and copy now see them.${lowText}`)
+  }
+  return true
 }

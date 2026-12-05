@@ -6,6 +6,7 @@ export type DialogSpec =
   | { kind: 'field'; docId: string; name: string }
   | { kind: 'merge'; docId?: string }
   | { kind: 'searchfiles' }
+  | { kind: 'ocr'; docId: string }
   | { kind: 'actions' }
 
 export const useDialog = create<{ open: DialogSpec | null }>(() => ({ open: null }))

@@ -33,15 +33,18 @@ export class Cancelled extends Error {
   }
 }
 
-/** Runs `fn` as a job. With `cancellable`, Cancel aborts the signal it gets. */
-export async function runWithProgress<T>(label: string, fn: (signal: AbortSignal) => Promise<T>, opts: { cancellable?: boolean } = {}): Promise<T> {
+/**
+ * Runs `fn` as a job. With `cancellable`, Cancel aborts the signal it gets. `relabel` changes the chip's text while
+ * the job runs ("Recognizing text: page 2 of 5").
+ */
+export async function runWithProgress<T>(label: string, fn: (signal: AbortSignal, relabel: (text: string) => void) => Promise<T>, opts: { cancellable?: boolean } = {}): Promise<T> {
   const id = newId('j_')
   const ctl = new AbortController()
   useProgress.setState((s) => ({ jobs: [...s.jobs, { id, label, shown: false, offerCancel: false, cancel: opts.cancellable ? () => ctl.abort() : null }] }))
   const show = setTimeout(() => patch(id, { shown: true }), SHOW_AFTER_MS)
   const offer = opts.cancellable ? setTimeout(() => patch(id, { offerCancel: true }), CANCEL_AFTER_MS) : null
   try {
-    return await fn(ctl.signal)
+    return await fn(ctl.signal, (text) => patch(id, { label: text }))
   } finally {
     clearTimeout(show)
     if (offer) clearTimeout(offer)

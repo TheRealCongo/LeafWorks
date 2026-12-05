@@ -47,6 +47,7 @@ import {
   ListEnd,
   Square as StopIcon,
   FolderSearch,
+  ScanText,
   ListOrdered,
   Accessibility
 } from 'lucide-react'
@@ -253,6 +254,7 @@ export const TOOLS: PdfTool[] = [
   { id: 'export', band: 'Convert', label: 'Export pages as pictures or text', icon: FileDown, run: (d) => d && openDialog({ kind: 'export', docId: d.id }) },
   { id: 'print', band: 'Convert', label: 'Print', icon: Printer, run: (d) => d && openDialog({ kind: 'print', docId: d.id }) },
   { id: 'reduce-size', band: 'Convert', label: 'Reduce file size', icon: Shrink, edits: true, run: (d) => void (d && reduceSize(d)) },
+  { id: 'ocr', band: 'Convert', label: 'Recognize text (OCR)', icon: ScanText, edits: true, run: (d) => d && openDialog({ kind: 'ocr', docId: d.id }) },
   ...REVIEW_TOOLS
 ]
 

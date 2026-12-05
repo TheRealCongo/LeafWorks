@@ -351,7 +351,7 @@ export function scanText(id: string, delayMs?: number): void {
 export async function transform(
   id: string,
   label: string,
-  fn: (bytes: Uint8Array, signal: AbortSignal) => Promise<Uint8Array>,
+  fn: (bytes: Uint8Array, signal: AbortSignal, relabel: (text: string) => void) => Promise<Uint8Array>,
   opts: { cancellable?: boolean } = {}
 ): Promise<boolean> {
   const before = pdfDoc(id)
@@ -362,8 +362,8 @@ export async function transform(
   try {
     const out = await runWithProgress(
       label,
-      async (signal) => {
-        const result = await fn(d.bytes, signal)
+      async (signal, relabel) => {
+        const result = await fn(d.bytes, signal, relabel)
         if (signal.aborted) throw new Cancelled()
         return result
       },
