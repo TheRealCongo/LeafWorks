@@ -1,6 +1,13 @@
 // Settings › PDF.
 import { updateSettings, useSettings } from '../../store/settings'
+import type { Tool } from '../../store/pdfUi'
 import { Toggle } from '../../ui/Toggle'
+
+/** The PDF viewer's single-letter tool keys, in the order its tool bar shows them. The viewer and this tab both read it. */
+export const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', E: 'edittext', D: 'ink', S: 'signature', R: 'redact' }
+
+/** The label of the tool-keys switch, naming every key. */
+export const toolKeysLabel = (): string => `Single-letter tool keys in the PDF viewer (${Object.keys(TOOL_KEYS).join(', ')})`
 
 /** Turns PDF/A for Export PDF on or off (Settings › PDF and the Export pane share it). */
 export function setArchive(on: boolean): void {
@@ -15,7 +22,7 @@ export function PdfSettingsTab(): JSX.Element {
   return (
     <div className="stack">
       <Toggle
-        label="Single-letter tool keys in the PDF viewer (H, N, T, D, S, R)"
+        label={toolKeysLabel()}
         on={keysOn}
         onChange={(on) => {
           const { toolKeys: _old, ...rest } = pdf

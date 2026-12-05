@@ -46,7 +46,7 @@ const formEdits = (page: Page, id: string): Promise<boolean> => page.evaluate((i
 
 /**
  * Clicks the first text field on the page as a person would and types into it; returns what the field then holds.
- * The text has none of the viewer's tool keys (H, N, T, D, S, R), so typing that misses the field picks no tool.
+ * The text has none of the viewer's tool keys (H, N, T, E, D, S, R), so typing that misses the field picks no tool.
  */
 async function typeInField(page: Page, text: string): Promise<string> {
   const input = page.locator('.annotationLayer input[type="text"]').first()

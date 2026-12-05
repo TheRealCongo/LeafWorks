@@ -5,6 +5,8 @@ import { fontFolders, indexFaces, nodeFontSource, readFaces } from '../../../src
 import { FONTS, RESOURCES, WINDOWS_FONTS } from '../pdf/fontHelpers'
 
 const WIN_FONTS = join(process.env['WINDIR'] ?? 'C:\\Windows', 'Fonts')
+/** A full Windows desktop has a CJK collection; a build server's Windows image may have neither. */
+const HAS_CJK = ['msyh.ttc', 'YuGothR.ttc'].some((f) => statSync(join(WIN_FONTS, f), { throwIfNoEntry: false }))
 
 describe('fontFolders', () => {
   it('names the system and the user font folders from the environment, and none without them', () => {
@@ -56,11 +58,12 @@ describe('indexFaces and nodeFontSource', () => {
     await expect(src.read(undefined as unknown as string)).rejects.toThrow(/no font/)
   })
 
-  it.skipIf(!WINDOWS_FONTS)('indexes the Windows fonts with Arial and a CJK collection', async () => {
+  it.skipIf(!WINDOWS_FONTS)('indexes the Windows fonts with Arial and, on a full desktop, a CJK collection', async () => {
     const faces = await indexFaces(fontFolders(), FONTS)
     expect(faces.find((f) => f.id === 'system:arial.ttf#0')).toMatchObject({ family: 'Arial', source: 'system' })
-    expect(faces.some((f) => /^system:(msyh|YuGothR)\.ttc#\d+$/.test(f.id) && f.collection)).toBe(true)
     expect(faces.filter((f) => f.source === 'bundled')).toHaveLength(14)
+    if (!HAS_CJK) return
+    expect(faces.some((f) => /^system:(msyh|YuGothR)\.ttc#\d+$/.test(f.id) && f.collection)).toBe(true)
     expect(faces.filter((f) => f.source === 'system').length).toBeGreaterThan(100)
   }, 60_000)
 })

@@ -1,6 +1,7 @@
 // The Edit text tool's inline editor: a click on a line of the page opens a box over it holding the line's words, at
-// the line's size. Enter writes the new words into the PDF itself as one undo step (src/shared/pdf/editText.ts);
-// Esc, or clicking away, leaves the line as it was.
+// the line's size. Enter writes the new words into the PDF itself as one undo step (src/shared/pdf/editText.ts), with
+// a warning when they reach past the old line's end. Esc, or clicking away, leaves the line as it was; clicking away
+// from changed words says the change wasn't kept.
 import { useEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react'
 import type { TextLine } from '@shared/pdf/editText'
 import { pdfDoc, transform } from '../../store/pdfs'
@@ -42,8 +43,13 @@ export function TextEdit({ docId, line, vp, scale, onDone }: { docId: string; li
     if (done.current) return
     close()
     if (value === line.text) return
-    const ok = await transform(docId, 'Edit text', async (bytes) => (await import('@shared/pdf/editText')).editTextLine(bytes, line.page, line.id, value), { cancellable: false })
-    if (ok) notify('ok', 'Changed the line. Ctrl+Z puts the old words back.')
+    const { editTextLine, runsPast, textLines } = await import('@shared/pdf/editText')
+    const ok = await transform(docId, 'Edit text', (bytes) => editTextLine(bytes, line.page, line.id, value), { cancellable: false })
+    if (!ok) return
+    const now = pdfDoc(docId)
+    const wider = now ? runsPast(line, await textLines(now.bytes, line.page).catch((): TextLine[] => [])) : false
+    if (wider) notify('warn', 'Changed the line. The new words are longer than the old ones, so they may run into what follows on the page. Ctrl+Z puts the old words back.')
+    else notify('ok', 'Changed the line. Ctrl+Z puts the old words back.')
   }
   const onKey = (e: ReactKeyboardEvent<HTMLInputElement>): void => {
     if (e.key === 'Enter') {
@@ -69,7 +75,9 @@ export function TextEdit({ docId, line, vp, scale, onDone }: { docId: string; li
       onChange={(e) => setValue(e.target.value)}
       onKeyDown={onKey}
       onBlur={() => {
-        if (!done.current) close()
+        if (done.current) return
+        close()
+        if (value !== line.text) notify('warn', 'The change to the line wasn’t kept. Click the line again, type, and press Enter to keep a change.')
       }}
       onPointerDown={(e) => e.stopPropagation()}
     />

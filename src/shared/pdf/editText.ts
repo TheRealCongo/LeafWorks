@@ -133,6 +133,17 @@ export function textLines(bytes: Uint8Array, page: number): Promise<TextLine[]> 
   return got
 }
 
+/**
+ * Whether an edited line now reaches past where the old line ended, so its new words may cover what follows (the rest
+ * of the page doesn't move). `after` are the page's lines once the edit is made; the edited line starts where the old
+ * one did. A line edited away reaches nowhere.
+ */
+export function runsPast(old: TextLine, after: TextLine[]): boolean {
+  const slack = 0.05 * old.size
+  const now = after.find((l) => Math.abs(l.box.x - old.box.x) < slack && Math.abs(l.box.y - old.box.y) < 0.3 * old.size)
+  return now !== undefined && now.box.x + now.box.w > old.box.x + old.box.w + slack
+}
+
 function invert(m: Matrix): Matrix {
   const det = m[0] * m[3] - m[1] * m[2]
   return [m[3] / det, -m[1] / det, -m[2] / det, m[0] / det, (m[2] * m[5] - m[3] * m[4]) / det, (m[1] * m[4] - m[0] * m[5]) / det]

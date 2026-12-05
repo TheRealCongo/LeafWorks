@@ -89,6 +89,27 @@ test('the button and E pick Edit text; Enter changes the line, Ctrl+Z puts it ba
   await expect.poll(async () => (await pdfPagesText(page, id))[0]).toContain('The quick brown fox jumps over the lazy dog.')
 })
 
+test('longer words warn that they may run into what follows, and a changed line left by clicking away says it was not kept', async () => {
+  launched = await launch()
+  const { page } = launched
+  await showPdfPage(page)
+  const id = await openShown(page, copyPdf(TEXT_PDF, 'Notices.pdf'))
+  await page.locator('.viewer-bar [data-tool="edittext"]').click()
+
+  let edit = await openLine(page, 'quick brown fox')
+  await edit.fill('Changed words that are not kept')
+  await page.locator('.viewer-bar [data-tool="edittext"]').focus()
+  await expect(edit).toHaveCount(0)
+  await expect(page.locator('[data-notice="warn"]').last()).toContainText('wasn’t kept')
+  expect(await version(page, id)).toBe(0)
+
+  edit = await openLine(page, 'quick brown fox')
+  await edit.fill('The quick brown fox jumps over the lazy dog, then runs all the way home.')
+  await edit.press('Enter')
+  await viewerReady(page, id, 1)
+  await expect(page.locator('[data-notice="warn"]').last()).toContainText('may run into')
+})
+
 test('a Cyrillic edit on a Helvetica line is drawn with the Liberation Sans substitute', async () => {
   launched = await launch()
   const { page } = launched

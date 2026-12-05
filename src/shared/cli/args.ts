@@ -54,7 +54,7 @@ export function usageErrorText(e: UsageError): string {
 // Telling a command-line start from a normal start
 
 /** The first words that make a start a command-line run. A .md or .pdf path is never one: it is a file to open. */
-const COMMAND_WORDS = new Set(['export', 'check', 'renumber', 'package', 'pdf', 'mcp', 'help'])
+const COMMAND_WORDS = new Set(['export', 'check', 'renumber', 'package', 'pdf', 'mcp', 'help', 'version'])
 const HELP_FLAGS = new Set(['--version', '--help', '-h'])
 
 /** Switches for the app or for Electron itself. The command line ignores them. */
@@ -358,7 +358,7 @@ const GENERAL_HELP = [
   '  pdf <command>         Work with PDFs: merge, split, pages, text, fill, info, stamp, sanitize or export-images.',
   '  mcp                   Run the stdio bridge that AI apps use to reach LeafWorks.',
   '  help [command]        Show this list, or the help for one command.',
-  '  --version             Show the version.',
+  '  version, --version    Show the version.',
   '',
   'Add --json to export, check and pdf info to get one JSON object instead of text.',
   'Exit codes: 0 when all is well, 1 when problems are found, 2 when the command could not run.'
@@ -750,8 +750,8 @@ export function parseCommandLine(argv: string[]): ParseResult {
   const args = withoutAppSwitches(argv)
   const [first, ...rest] = args
   if (first === undefined) return fail('Give a command to run.')
-  if (first === '--version') {
-    return rest.length ? fail('--version takes no other arguments.') : { ok: true, command: { command: 'version' } }
+  if (first === '--version' || first === 'version') {
+    return rest.length ? fail(`${first} takes no other arguments.`) : { ok: true, command: { command: 'version' } }
   }
   if (first === '--help' || first === '-h' || first === 'help') return parseHelp(first === 'help' ? rest : [])
 

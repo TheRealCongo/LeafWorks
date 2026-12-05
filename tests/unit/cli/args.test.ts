@@ -366,6 +366,12 @@ describe('mcp, --version and help', () => {
     expect(wrong('--version', 'x')).toBe('--version takes no other arguments.')
   })
 
+  it('a bare version is the version command too, not a file to open', () => {
+    expect(ok('version')).toEqual({ command: 'version' })
+    expect(wrong('version', 'x')).toBe('version takes no other arguments.')
+    expect(isCliInvocation(['LeafWorks.exe', 'version'])).toBe(true)
+  })
+
   it('help shows the list, or the help for one command', () => {
     expect(ok('help')).toEqual({ command: 'help' })
     expect(ok('--help')).toEqual({ command: 'help' })

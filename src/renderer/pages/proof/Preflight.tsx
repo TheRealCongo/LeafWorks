@@ -1,6 +1,8 @@
 /**
  * Proof › Preflight and Export, and the export itself (Ctrl+E). Preflight lists every issue: the source checks, the
- * checks on the laid-out pages, and the checks on the last exported PDF. Click one, or press F8, to go to it.
+ * checks on the laid-out pages, and the checks on the last exported PDF. Click one, or press F8, to go to it. With a
+ * Word document in front, Preflight says its checks are for TG documents and Export offers the Word document's own
+ * Export PDF and the PDF/A choice.
  */
 import { useMemo } from 'react'
 import { FileOutput, FolderOpen, ListChecks } from 'lucide-react'
@@ -21,6 +23,7 @@ import { Cancelled, runWithProgress } from '../../store/progress'
 import { buildFor, exportBlocked, patchProof, printCss, proofOf, useProofOf } from '../../store/proof'
 import { runCommand } from '../../ui/registry'
 import { useSettings } from '../../store/settings'
+import { exportWordPdf, useWords } from '../../store/words'
 import { setArchive } from '../pdf/PdfSettings'
 
 export interface ListedIssue {
@@ -59,6 +62,7 @@ const SOURCE: Record<ListedIssue['source'], string> = { source: 'Source', pages:
 
 export function PreflightPane(): JSX.Element {
   const focused = useDocs((s) => s.focused)
+  const word = useWords((s) => !!s.focused)
   useDocs((s) => s.docs.find((d) => d.id === s.focused)?.issues)
   const proof = useProofOf(focused)
   const issues = useDocs((s) => s.docs.find((d) => d.id === s.focused)?.issues)
@@ -70,7 +74,12 @@ export function PreflightPane(): JSX.Element {
         <ListChecks />
       </button>
     }>
-      {!focused && <Placeholder icon={ListChecks} text="Open a document to check it. Every issue shows here; click one to go to it." />}
+      {!focused && word && (
+        <div data-preflight-word>
+          <Placeholder icon={ListChecks} text="Preflight's checks are for TG documents, so a Word document has none here. Pages shows how its pages print." />
+        </div>
+      )}
+      {!focused && !word && <Placeholder icon={ListChecks} text="Open a document to check it. Every issue shows here; click one to go to it." />}
       {focused && list.length === 0 && <Placeholder icon={ListChecks} text="No issues found." />}
       <ul className="issue-list" data-preflight>
         {list.map((i) => (
@@ -148,6 +157,12 @@ export function ExportPane(): JSX.Element {
   const style = doc ? styleForDoc(doc) : null
   const blocked = doc ? exportBlocked(doc) : null
   const archive = useSettings((s) => s.settings.pdf.archive === true)
+  const word = useWords((s) => s.focused)
+  const pdfaChip = (
+    <button type="button" className={archive ? 'chip lit' : 'chip'} aria-pressed={archive} data-export-opt="pdfa" title="PDF/A-2u: the archive standard. Applies to every Export PDF, Word documents too." onClick={() => setArchive(!archive)}>
+      PDF/A
+    </button>
+  )
   const facts: [string, string][] = doc
     ? [
         ['Title', getMeta(doc, 'title') ?? ''],
@@ -160,7 +175,19 @@ export function ExportPane(): JSX.Element {
     : []
   return (
     <Pane id="export" title="Export" badge={style?.name}>
-      {!doc && <Placeholder icon={FileOutput} text="Open a document to export it as a PDF." />}
+      {!doc && word && (
+        <div className="export-pane" data-export-word>
+          <div className="chip-group" role="group" aria-label="PDF options">
+            {pdfaChip}
+          </div>
+          <p className="hint">The PDF shows the Word document's pages as Pages does. You choose where to save it.</p>
+          <button type="button" className="btn primary" data-export title="Export PDF (Ctrl+E)" onClick={() => void exportWordPdf(word)}>
+            <FileOutput />
+            Export PDF
+          </button>
+        </div>
+      )}
+      {!doc && !word && <Placeholder icon={FileOutput} text="Open a document to export it as a PDF." />}
       {doc && (
         <div className="export-pane">
           <div className="chip-group" role="group" aria-label="PDF options">
@@ -170,9 +197,7 @@ export function ExportPane(): JSX.Element {
             <button type="button" className={proof.tagged ? 'chip lit' : 'chip'} aria-pressed={proof.tagged} data-export-opt="tagged" onClick={() => patchProof(focused!, { tagged: !proof.tagged })}>
               Tagged PDF
             </button>
-            <button type="button" className={archive ? 'chip lit' : 'chip'} aria-pressed={archive} data-export-opt="pdfa" title="PDF/A-2u: the archive standard. Applies to every Export PDF, Word documents too." onClick={() => setArchive(!archive)}>
-              PDF/A
-            </button>
+            {pdfaChip}
           </div>
           <div className="section-head">What leaves with this PDF</div>
           <dl className="kv" data-export-facts>
