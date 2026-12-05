@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, writeFileSync } fro
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDict, PDFDocument, PDFHexString, PDFName, PDFString } from 'pdf-lib'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { PdfError } from '@shared/pdf/errors'
 import { setOutline } from '@shared/pdf/finish'
 import { readOutline } from '@shared/pdf/outline'
@@ -13,6 +13,8 @@ import { runPdfTool, type PdfEnv } from '../../../src/main/agent/pdfRun'
 import { setFontSource } from '@shared/pdf/fonts'
 import { nodeFontSource } from '../../../src/main/systemFonts'
 import { makePdf, numbered, pageTexts, pdfFixture } from '../pdf/helpers'
+import { BUNDLED, memorySource } from '../pdf/fontHelpers'
+import { expectNoClaim, expectPdfA, withClaim } from '../pdf/pdfaClaim'
 
 const FONTS = join(__dirname, '../../../node_modules/pdfjs-dist/standard_fonts')
 const dir = (): string => mkdtempSync(join(tmpdir(), 'press-pdf-'))
@@ -337,5 +339,41 @@ describe('other tools', () => {
     expect(seen).toEqual([1, 2, 1.5])
     expect('image' in r && r.image.pages).toBe(2)
     await expect(runPdfTool('pdf_nothing', {}, env())).rejects.toThrow(/not a PDF tool/)
+  })
+})
+
+describe('an edited copy of a PDF/A file stays PDF/A, or the result says why not', () => {
+  beforeAll(() => setFontSource(memorySource(BUNDLED)))
+  afterAll(() => setFontSource(null))
+  const claimedFile = async (name: string, fixture = 'text.pdf'): Promise<string> => put(join(dir(), name), await withClaim(pdfFixture(fixture)))
+
+  it('pdf_pages, pdf_fill_form, pdf_annotate, pdf_mark_redactions and pdf_import_comments write PDF/A-2b and say so', async () => {
+    const d = dir()
+    const text = await claimedFile('text.pdf')
+    const pages = await json('pdf_pages', { path: text, out_path: join(d, 'pages.pdf'), ops: [{ op: 'rotate', pages: 'all', degrees: 90 }] })
+    const form = await json('pdf_fill_form', { path: await claimedFile('form.pdf', 'form.pdf'), values: { 'Full Name': 'A. Smith' }, out_path: join(d, 'form.pdf') })
+    const notes = await json('pdf_annotate', { path: text, out_path: join(d, 'notes.pdf'), items: [{ kind: 'note', page: 1, rect: [72, 600, 100, 620], text: 'Check this.' }] })
+    const marks = await json('pdf_mark_redactions', { path: text, out_path: join(d, 'marks.pdf'), items: [{ page: 1, rect: [72, 600, 200, 620], reason: 'Test' }] })
+    const xfdf = await json('pdf_export_comments', { path: notes.path, out_path: join(d, 'notes.xfdf') })
+    const imported = await json('pdf_import_comments', { path: text, from: xfdf.path, out_path: join(d, 'imported.pdf') })
+    expect(imported.added).toBe(1)
+    for (const [name, r] of Object.entries({ pages, form, notes, marks, imported })) {
+      expect(r.pdfa, name).toBe('It is PDF/A-2b.')
+      await expectPdfA(bytesOf(r.path), `agent-${name}.pdf`)
+    }
+  })
+
+  it('a file that can not stay PDF/A is written without its claim and the result says why; a file with no claim gets no pdfa', async () => {
+    const d = dir()
+    const doc = await PDFDocument.create({ updateMetadata: false })
+    const page = doc.addPage([400, 400])
+    page.node.set(PDFName.of('Contents'), doc.context.register(doc.context.flateStream('BT /F1 14 Tf 40 300 Td (Rare font) Tj ET')))
+    page.node.set(PDFName.of('Resources'), doc.context.obj({ Font: { F1: { Type: 'Font', Subtype: 'Type1', BaseFont: 'ZzRareDisplay' } } }))
+    const rare = put(join(d, 'rare.pdf'), await withClaim(await doc.save()))
+    const r = await json('pdf_annotate', { path: rare, out_path: join(d, 'rare-notes.pdf'), items: [{ kind: 'note', page: 1, rect: [72, 300, 100, 320], text: 'x' }] })
+    expect(r.pdfa).toMatch(/^It is no longer PDF\/A: the font Zz Rare Display isn't in the file/)
+    await expectNoClaim(bytesOf(r.path))
+    const plain = await json('pdf_pages', { path: fileOf('text.pdf'), out_path: join(d, 'plain.pdf'), ops: [{ op: 'rotate', pages: 'all', degrees: 90 }] })
+    expect(plain).not.toHaveProperty('pdfa')
   })
 })

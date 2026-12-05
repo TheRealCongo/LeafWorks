@@ -5,6 +5,7 @@ import { outputPath } from '@shared/pdf/outName'
 import { importNotes, readPdfNotes, summarizeNotes } from '@shared/review/pdfNotes'
 import { longDate } from '@shared/templates'
 import { PdfError } from '@shared/pdf/errors'
+import { claimNote, keepInputClaim } from '@shared/pdf/pdfaConvert'
 import { newDocumentFromText } from '../../store/documents'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
@@ -38,13 +39,23 @@ async function importFromCopies(d: PdfDoc): Promise<void> {
   if (!base) return
   try {
     const copies = await Promise.all(paths.map(async (p) => ({ name: p.split(/[\\/]/).pop() ?? p, bytes: (await window.press.pdf.read(p)).bytes })))
-    const r = await runWithProgress('Importing notes', () => importNotes(base, copies), { cancellable: false })
+    const r = await runWithProgress(
+      'Importing notes',
+      async () => {
+        const found = await importNotes(base, copies)
+        if (found.added === 0) return { ...found, pdfa: null }
+        // A PDF/A file's copy with notes is PDF/A again, or loses its claim and says why.
+        const k = await keepInputClaim(base, found.bytes)
+        return { ...found, bytes: k.bytes, pdfa: k.outcome }
+      },
+      { cancellable: false }
+    )
     if (r.added === 0) {
       notify('info', `No new notes: ${plural(copies.length, 'copy', 'copies')} ${copies.length === 1 ? 'has' : 'have'} only the ${plural(r.skipped, 'note')} this PDF already has. No file was made.`)
       return
     }
     const ignored = r.ignored ? ` ${plural(r.ignored, 'note')} on pages this PDF doesn't have ${r.ignored === 1 ? 'was' : 'were'} left out.` : ''
-    const said = `Added ${plural(r.added, 'note')} from ${plural(copies.length, 'copy', 'copies')}${r.skipped ? ` (${r.skipped} already here)` : ''}. The copies are unchanged.${ignored}`
+    const said = `Added ${plural(r.added, 'note')} from ${plural(copies.length, 'copy', 'copies')}${r.skipped ? ` (${r.skipped} already here)` : ''}. The copies are unchanged.${ignored}${r.pdfa ? ` ${claimNote(r.pdfa, 'The new file')}` : ''}`
     if (d.path) {
       const target = await outputPath(d.path, (p) => window.press.files.exists(p), 'with notes')
       await window.press.pdf.save(target, r.bytes)

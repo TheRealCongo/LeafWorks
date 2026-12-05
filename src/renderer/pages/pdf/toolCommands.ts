@@ -65,6 +65,7 @@ import { reduceSize } from './reduceSize'
 import { convertToWord } from './toWordDoc'
 import { bakedBytes, focusedPdf, openNewPdf, openPdf, patchPdf, suggestName, transform, usePdfs, type PdfDoc } from '../../store/pdfs'
 import { readDigitalId, signPdf } from '@shared/pdf/certSign'
+import { claimNote, keepClaim, type ClaimOutcome } from '@shared/pdf/pdfaConvert'
 import { promptText } from '../../ui/dialogs'
 import { currentDoc, newDocument, newDocumentFromText } from '../../store/documents'
 import { addComments } from '../../store/review'
@@ -294,14 +295,24 @@ async function signWithCertificate(d: PdfDoc): Promise<void> {
   }
   const target = await window.press.pdf.pickSave(await suggestName(d, 'signed'))
   if (!target) return
+  let pdfa: ClaimOutcome | null
   try {
-    const signed = await runWithProgress('Signing', () => signPdf(bytes, { p12, password, reason: `Signed by ${who}` }), { cancellable: false })
-    await window.press.pdf.save(target, signed)
+    const done = await runWithProgress(
+      'Signing',
+      async () => {
+        // A PDF/A file is made PDF/A again before it is signed: any change after signing breaks the signature.
+        const archive = await keepClaim(bytes, d.archive)
+        return { signed: await signPdf(archive.bytes, { p12, password, reason: `Signed by ${who}` }), pdfa: archive.outcome }
+      },
+      { cancellable: false }
+    )
+    await window.press.pdf.save(target, done.signed)
+    pdfa = done.pdfa
   } catch (e) {
     notify('error', `LeafWorks couldn't sign ${d.name}: ${e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)}`)
     return
   }
-  notify('ok', `Signed by ${who} and saved as ${target.split(/[\\/]/).pop()}. Any change to that copy would break the signature, so save changes as a new file.`)
+  notify('ok', `Signed by ${who} and saved as ${target.split(/[\\/]/).pop()}.${pdfa ? ` ${claimNote(pdfa)}` : ''} Any change to that copy would break the signature, so save changes as a new file.`)
   await openPdf(target)
 }
 

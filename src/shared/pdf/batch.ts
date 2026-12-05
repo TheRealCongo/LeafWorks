@@ -8,6 +8,7 @@ import { sanitize } from './sanitize'
 import { protectPdf } from './security'
 import { stampPdf } from './stamp'
 import { PdfError } from './errors'
+import { keepInputClaim, type ClaimOutcome } from './pdfaConvert'
 import type { BatchStep } from './batchSteps'
 
 export * from './batchSteps'
@@ -42,4 +43,14 @@ export async function runSteps(bytes: Uint8Array, steps: BatchStep[], ctx: RunCo
     }
   }
   return out
+}
+
+/**
+ * runSteps for one file of an action run. A file that claimed PDF/A comes out as PDF/A again when it still claims it
+ * after the steps, or without the claim; `pdfa` says which (null when the file made no claim). A claim a step took out
+ * (Remove hidden information, Protect) stays out.
+ */
+export async function runActionFile(bytes: Uint8Array, steps: BatchStep[], ctx: RunContext): Promise<{ bytes: Uint8Array; pdfa: ClaimOutcome | null }> {
+  const r = await keepInputClaim(bytes, await runSteps(bytes, steps, ctx))
+  return { bytes: r.bytes, pdfa: r.outcome }
 }

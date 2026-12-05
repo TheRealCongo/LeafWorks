@@ -4,12 +4,15 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { PDFDocument } from 'pdf-lib'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { setFontSource } from '@shared/pdf/fonts'
 import { readOutline } from '@shared/pdf/outline'
 import { setOutline } from '@shared/pdf/finish'
 import { pdfInfo } from '@shared/pdf/info'
 import { runCli, type CliEnv } from '../../../src/main/cli'
 import { fileHolds, makePdf, pageTexts, pdfFixture } from '../pdf/helpers'
+import { BUNDLED, memorySource } from '../pdf/fontHelpers'
+import { expectNoClaim, expectPdfA, withClaim } from '../pdf/pdfaClaim'
 
 const dir = (): string => mkdtempSync(join(tmpdir(), 'press-cli-'))
 const put = (path: string, bytes: Uint8Array): string => {
@@ -181,6 +184,30 @@ describe('pdf sanitize', () => {
     const same = await run(d, ['pdf', 'sanitize', 'a.pdf', '-o', 'a.pdf'])
     expect(same.code).toBe(2)
     expect((await pdfInfo(bytes(join(d, 'a.pdf')), { skipText: true })).title).toBe('Secret title')
+  })
+})
+
+describe('a PDF/A input to pdf stamp and pdf sanitize', () => {
+  beforeAll(() => setFontSource(memorySource(BUNDLED)))
+  afterAll(() => setFontSource(null))
+
+  it('pdf stamp writes PDF/A-2b and says so', async () => {
+    const d = dir()
+    put(join(d, 'a.pdf'), await withClaim(pdfFixture('text.pdf')))
+    const r = await run(d, ['pdf', 'stamp', 'a.pdf', '--watermark', 'DRAFT', '-o', 'out.pdf'])
+    expect(r).toMatchObject({ code: 0, err: '', out: `Wrote ${join(d, 'out.pdf')}. It is PDF/A-2b.\n` })
+    await expectPdfA(bytes(join(d, 'out.pdf')), 'cli-stamp.pdf')
+  })
+
+  it('pdf sanitize --keep info writes PDF/A-2b; without it the claim goes with the document information', async () => {
+    const d = dir()
+    put(join(d, 'a.pdf'), await withClaim(pdfFixture('text.pdf')))
+    const kept = await run(d, ['pdf', 'sanitize', 'a.pdf', '--keep', 'info', '-o', 'kept.pdf'])
+    expect(kept.out).toBe(`Wrote ${join(d, 'kept.pdf')}. It is PDF/A-2b.\n`)
+    await expectPdfA(bytes(join(d, 'kept.pdf')), 'cli-sanitize-keep.pdf')
+    const clean = await run(d, ['pdf', 'sanitize', 'a.pdf', '-o', 'clean.pdf'])
+    expect(clean.out).toBe(`Wrote ${join(d, 'clean.pdf')}. It is no longer PDF/A: its document information was removed.\n`)
+    await expectNoClaim(bytes(join(d, 'clean.pdf')))
   })
 })
 

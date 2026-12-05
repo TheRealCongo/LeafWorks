@@ -8,6 +8,7 @@ import { exportComments, importComments, summarizeComments } from '@shared/pdf/c
 import { PdfError } from '@shared/pdf/errors'
 import { fillForm, type FillValue } from '@shared/pdf/forms'
 import { pdfInfo } from '@shared/pdf/info'
+import { claimNote, keepInputClaim } from '@shared/pdf/pdfaConvert'
 import { outputPath, outputPaths } from '@shared/pdf/outName'
 import { applyPageOps, merge, split, type PageOp } from '@shared/pdf/pageOps'
 import { setPdfJs } from '@shared/pdf/pdfjs'
@@ -138,6 +139,15 @@ export async function mergeFiles(inputs: { path: string; pages?: string }[], out
 }
 
 /** [x0, y0, x1, y1] as the tools give an area, to the x, y, width, height the PDF layer takes. */
+/**
+ * The edited copy of a file that claimed PDF/A, saved as PDF/A again when it can be or without its claim; `pdfa` is the
+ * sentence the tool result adds to say which (nothing for a file that made no claim).
+ */
+export async function archived(input: Uint8Array, output: Uint8Array): Promise<{ bytes: Uint8Array; pdfa: { pdfa?: string } }> {
+  const r = await keepInputClaim(input, output)
+  return { bytes: r.bytes, pdfa: r.outcome ? { pdfa: claimNote(r.outcome) } : {} }
+}
+
 function toRect(r: number[]): Rect {
   const [x0, y0, x1, y1] = r
   return { x: Math.min(x0, x1), y: Math.min(y0, y1), w: Math.abs(x1 - x0), h: Math.abs(y1 - y0) }
@@ -192,9 +202,10 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
       }
       return inTurn(async () => {
         const out = await outFor(p, a.out_path, env)
-        const bytes = await applyPageOps(await readPdf(p), ops)
+        const input = await readPdf(p)
+        const { bytes, pdfa } = await archived(input, await applyPageOps(input, ops))
         await writeAtomic(out, bytes)
-        return { json: { path: out, pages: (await pdfInfo(bytes, { skipText: true })).pageCount } }
+        return { json: { path: out, pages: (await pdfInfo(bytes, { skipText: true })).pageCount, ...pdfa } }
       })
     }
     case 'pdf_fill_form': {
@@ -202,9 +213,10 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
       const values = a.values as Record<string, FillValue>
       return inTurn(async () => {
         const out = await outFor(p, a.out_path, env)
-        const bytes = await fillForm(await readPdf(p), values, { flatten: a.flatten === true })
+        const input = await readPdf(p)
+        const { bytes, pdfa } = await archived(input, await fillForm(input, values, { flatten: a.flatten === true }))
         await writeAtomic(out, bytes)
-        return { json: { path: out, filled: Object.keys(values).length, flattened: a.flatten === true } }
+        return { json: { path: out, filled: Object.keys(values).length, flattened: a.flatten === true, ...pdfa } }
       })
     }
     case 'pdf_annotate':
@@ -220,13 +232,15 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
       return inTurn(async () => {
         const out = await outFor(p, a.out_path, env)
         const input = await readPdf(p)
-        const bytes =
+        const { bytes, pdfa } = await archived(
+          input,
           tool === 'pdf_annotate'
             ? await addAnnotations(input, items as unknown as AnnotationItem[], { author: env.author })
             : await markRedactions(input, items as unknown as RedactionItem[], { author: env.author })
+        )
         await writeAtomic(out, bytes)
         return {
-          json: tool === 'pdf_annotate' ? { path: out, added: items.length } : { path: out, marked: items.length, note: 'These are marks only. A person applies them in the PDF page.' }
+          json: tool === 'pdf_annotate' ? { path: out, added: items.length, ...pdfa } : { path: out, marked: items.length, note: 'These are marks only. A person applies them in the PDF page.', ...pdfa }
         }
       })
     }
@@ -266,9 +280,11 @@ export async function runPdfTool(tool: string, a: Args, env: PdfEnv): Promise<{ 
         } catch {
           throw new PdfError('input', `There is no comments file at ${from}. Check the path.`)
         }
-        const r = await importComments(await readPdf(p), data)
-        await writeAtomic(out, r.bytes)
-        return { json: { path: out, added: r.added, skipped: r.skipped } }
+        const input = await readPdf(p)
+        const r = await importComments(input, data)
+        const { bytes, pdfa } = await archived(input, r.bytes)
+        await writeAtomic(out, bytes)
+        return { json: { path: out, added: r.added, skipped: r.skipped, ...pdfa } }
       })
     }
     default:

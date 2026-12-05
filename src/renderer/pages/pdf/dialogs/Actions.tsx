@@ -4,7 +4,8 @@
 import { useState } from 'react'
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react'
 import { newId } from '@shared/ids'
-import { runSteps, STEP_LABEL, newStep, type BatchAction, type BatchStep, type NumberPlace } from '@shared/pdf/batch'
+import { runActionFile, STEP_LABEL, newStep, type BatchAction, type BatchStep, type NumberPlace } from '@shared/pdf/batch'
+import { claimNote } from '@shared/pdf/pdfaConvert'
 import { Modal, confirmDialog, promptText } from '../../../ui/dialogs'
 import { notify } from '../../../store/notices'
 import { Cancelled, runWithProgress } from '../../../store/progress'
@@ -72,6 +73,8 @@ async function runAction(a: BatchAction): Promise<void> {
   }
   const done: { name: string; bytes: Uint8Array }[] = []
   const failed: string[] = []
+  // What happened to each PDF/A file's claim, one sentence each.
+  const archives: string[] = []
   try {
     await runWithProgress(
       `Running ${a.name}`,
@@ -80,8 +83,10 @@ async function runAction(a: BatchAction): Promise<void> {
           if (signal.aborted) throw new Cancelled()
           try {
             const file = await window.press.pdf.read(f)
-            const out = await runSteps(file.bytes, a.steps, { fileName: nameOf(f), reencode: reencodeImage, password })
-            done.push({ name: `${nameOf(f).replace(/\.pdf$/i, '')} (${a.name}).pdf`, bytes: out })
+            const out = await runActionFile(file.bytes, a.steps, { fileName: nameOf(f), reencode: reencodeImage, password })
+            const name = `${nameOf(f).replace(/\.pdf$/i, '')} (${a.name}).pdf`
+            done.push({ name, bytes: out.bytes })
+            if (out.pdfa) archives.push(claimNote(out.pdfa, name))
           } catch (e) {
             failed.push(`${nameOf(f)}: ${e instanceof Error ? e.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(e)}`)
           }
@@ -90,7 +95,7 @@ async function runAction(a: BatchAction): Promise<void> {
       { cancellable: true }
     )
     const written = done.length ? await window.press.pdf.writeFiles(dir, done) : []
-    if (written.length) notify(failed.length ? 'warn' : 'ok', `Ran "${a.name}" on ${written.length} file${written.length === 1 ? '' : 's'} into ${dir}.${failed.length ? ` ${failed.length} failed: ${failed.join('; ')}` : ''}`)
+    if (written.length) notify(failed.length ? 'warn' : 'ok', `Ran "${a.name}" on ${written.length} file${written.length === 1 ? '' : 's'} into ${dir}.${archives.length ? ` ${archives.join(' ')}` : ''}${failed.length ? ` ${failed.length} failed: ${failed.join('; ')}` : ''}`)
     else notify('error', `"${a.name}" made no files. ${failed.join('; ')}`)
   } catch (e) {
     if (e instanceof Cancelled) notify('info', `"${a.name}" was stopped; no files were written.`)

@@ -22,7 +22,7 @@ import { parseTg } from '@shared/tg/parse'
 import { serializeTg } from '@shared/tg/serialize'
 import { figureStatus, saveDocument } from './files'
 import type { History } from './history'
-import { mergeFiles, readPdf, runPdfTool, useFonts, type PdfEnv } from './agent/pdfRun'
+import { archived, mergeFiles, readPdf, runPdfTool, useFonts, type PdfEnv } from './agent/pdfRun'
 import { writePackage } from './packages'
 import { writeAtomic } from './fsAtomic'
 import { exportDocFile } from './render/exportJob'
@@ -285,8 +285,10 @@ async function pdfCmd(c: Extract<Command, { command: `pdf ${string}` }>, env: Cl
       const inputs = await Promise.all(files.map(async (f) => ({ name: path.basename(f), bytes: await readPdf(f) })))
       const stamped = await stampFiles(inputs, c.marks)
       for (let i = 0; i < targets.length; i++) {
-        await writeAtomic(targets[i], stamped[i])
-        env.out(`Wrote ${targets[i]}\n`)
+        // A file that claimed PDF/A is written as PDF/A again, or without its claim; the line says which.
+        const { bytes, pdfa } = await archived(inputs[i].bytes, stamped[i])
+        await writeAtomic(targets[i], bytes)
+        env.out(`Wrote ${targets[i]}${pdfa.pdfa ? `. ${pdfa.pdfa}` : ''}\n`)
       }
       return EXIT_OK
     }
@@ -294,8 +296,11 @@ async function pdfCmd(c: Extract<Command, { command: `pdf ${string}` }>, env: Cl
       const file = abs(env.cwd, c.input)
       const out = abs(env.cwd, c.out)
       if (samePath(out, file)) throw new PdfError('input', 'The output is the input file. LeafWorks never changes its input; give another name with -o.')
-      await writeAtomic(out, await sanitize(await readPdf(file), c.options))
-      env.out(`Wrote ${out}\n`)
+      // With --keep info a PDF/A file keeps its claim and is written as PDF/A again; otherwise the claim goes with the XMP.
+      const input = await readPdf(file)
+      const { bytes, pdfa } = await archived(input, await sanitize(input, c.options))
+      await writeAtomic(out, bytes)
+      env.out(`Wrote ${out}${pdfa.pdfa ? `. ${pdfa.pdfa}` : ''}\n`)
       return EXIT_OK
     }
     case 'pdf export-images': {
