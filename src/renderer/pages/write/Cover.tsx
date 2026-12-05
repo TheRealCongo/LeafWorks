@@ -63,7 +63,23 @@ function readCover(docId: string): CoverData | null {
 const sameCover = (a: CoverData | null, b: CoverData | null): boolean =>
   !!a && !!b && a.meta === b.meta && a.style === b.style && JSON.stringify(a.rows) === JSON.stringify(b.rows)
 
-/** The cover's data, read again once a frame after the document changes (never while a key is handled). */
+const ROW_NODES: ReadonlySet<string> = new Set([NODE.front, NODE.part, NODE.band])
+
+/**
+ * Whether a change can touch the cover: its fields, or a part or heading its contents list is made from. Unchanged
+ * nodes keep their identity, so typing in a paragraph of a long document costs one pointer test per block here.
+ */
+function touchesCover(before: PmNode, after: PmNode): boolean {
+  if (before.attrs.meta !== after.attrs.meta || before.childCount !== after.childCount) return true
+  for (let i = 0; i < after.childCount; i++) {
+    const a = before.child(i)
+    const b = after.child(i)
+    if (a !== b && (ROW_NODES.has(a.type.name) || ROW_NODES.has(b.type.name))) return true
+  }
+  return false
+}
+
+/** The cover's data, read again once a frame after a change that can touch it (never while a key is handled). */
 function useCoverData(docId: string): CoverData | null {
   const listing = useStyles((st) => st.listing)
   const [data, setData] = useState(() => readCover(docId))
@@ -76,8 +92,8 @@ function useCoverData(docId: string): CoverData | null {
       const next = readCover(docId)
       setData((prev) => (sameCover(prev, next) ? prev : next))
     }
-    const soon = ({ transaction }: { transaction: { docChanged: boolean } }): void => {
-      if (transaction.docChanged && !frame) frame = requestAnimationFrame(update)
+    const soon = ({ transaction }: { transaction: { docChanged: boolean; before: PmNode; doc: PmNode } }): void => {
+      if (transaction.docChanged && !frame && touchesCover(transaction.before, transaction.doc)) frame = requestAnimationFrame(update)
     }
     update()
     s.editor.on('transaction', soon)

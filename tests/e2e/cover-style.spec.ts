@@ -115,8 +115,11 @@ test('New TG document asks for a style, the Style readout switches it, and Libra
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.new'))
   const dialog = page.locator('.popup.lw-new')
   await expect(dialog).toBeVisible()
-  await page.keyboard.press('Escape')
-  await expect(dialog).toHaveCount(0)
+  // The dialog listens for Esc once it has been drawn: press again until it has.
+  await expect(async () => {
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0, { timeout: 500 })
+  }).toPass()
   expect(await page.evaluate(() => (globalThis as any).__press.store.docs.getState().docs.length)).toBe(0)
 
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.new'))
