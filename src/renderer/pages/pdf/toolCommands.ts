@@ -223,7 +223,7 @@ export const TOOLS: PdfTool[] = [
   { id: 'read-page', band: 'Read aloud', label: 'Read this page aloud', icon: Volume2, run: (d) => void (d && import('./readAloud').then((m) => m.readAloud(d, false))) },
   { id: 'read-to-end', band: 'Read aloud', label: 'Read to the end aloud', icon: ListEnd, run: (d) => void (d && import('./readAloud').then((m) => m.readAloud(d, true))) },
   { id: 'stop-reading', band: 'Read aloud', label: 'Stop reading', icon: StopIcon, needsDoc: false, run: () => void import('./readAloud').then((m) => m.stopReading()) },
-  { id: 'summarize-comments', band: 'Mark up', label: 'Summarize comments', icon: FileText, run: (d) => void (d && import('./commentFiles').then((m) => m.summarize(d))) },
+  { id: 'summarize-comments', band: 'Mark up', label: 'Summarize comments in a PDF', icon: FileText, run: (d) => void (d && import('./commentFiles').then((m) => m.summarize(d))) },
   { id: 'export-comments', band: 'Mark up', label: 'Export comments (FDF, XFDF)', icon: FileDown, run: (d) => void (d && import('./commentFiles').then((m) => m.exportFile(d))) },
   { id: 'import-comments', band: 'Mark up', label: 'Import comments (FDF, XFDF)', icon: FileUp, edits: true, run: (d) => void (d && import('./commentFiles').then((m) => m.importFile(d))) },
 

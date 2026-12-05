@@ -45,6 +45,7 @@ import { notify } from '../../store/notices'
 import { useSettings } from '../../store/settings'
 import { addMark, archiveLocked, closePdf, enableEditing, focusPdf, patchPdf, pdfDoc, redoPdf, setPdfPage, undoPdf, usePdfs, type PdfDoc } from '../../store/pdfs'
 import { MARK_COLORS, setTool, setUi, usePdfUi, type Tool } from '../../store/pdfUi'
+import { TOOL_KEYS } from './PdfSettings'
 import { CST_LEGEND, cstEntry } from '@shared/pdf/cst'
 import { mergeLineRects, pxRectToPdf, type PxRect } from './geometry'
 import { fileNotes, pendingNotes, type Note } from './notes'
@@ -56,7 +57,6 @@ import { openSignaturePad } from './SignaturePad'
 import { pickStamp } from './StampMenu'
 import { bumpLayout, setBridge, useBridge, type Bridge } from './viewerBridge'
 
-const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', E: 'edittext', D: 'ink', S: 'signature', R: 'redact' }
 const ZOOMS = ['page-width', 'page-fit', '0.5', '0.75', '1', '1.25', '1.5', '2', '3', '4']
 const zoomLabel = (v: string): string => (v === 'page-width' ? 'Fit width' : v === 'page-fit' ? 'Fit page' : `${Math.round(parseFloat(v) * 100)}%`)
 
@@ -352,18 +352,21 @@ export async function chooseSignature(): Promise<void> {
 /** The colours of the swatches and the legend, as the page shows them. */
 const SWATCH: Record<string, string> = { yellow: '255,235,59', green: '140,230,115', blue: '128,191,255', red: '229,51,51', pink: '255,153,204', orange: '255,179,77' }
 
-const TOOLS: { tool: Tool; label: string; key?: string; icon: JSX.Element }[] = [
+const TOOLS: { tool: Tool; label: string; icon: JSX.Element }[] = [
   { tool: 'select', label: 'Select text', icon: <MousePointer2 /> },
-  { tool: 'highlight', label: 'Highlight', key: 'H', icon: <Highlighter /> },
-  { tool: 'note', label: 'Note', key: 'N', icon: <StickyNote /> },
-  { tool: 'text', label: 'Free text', key: 'T', icon: <Type /> },
-  { tool: 'edittext', label: 'Edit text', key: 'E', icon: <TextCursor /> },
-  { tool: 'ink', label: 'Ink', key: 'D', icon: <Pencil /> },
+  { tool: 'highlight', label: 'Highlight', icon: <Highlighter /> },
+  { tool: 'note', label: 'Note', icon: <StickyNote /> },
+  { tool: 'text', label: 'Free text', icon: <Type /> },
+  { tool: 'edittext', label: 'Edit text', icon: <TextCursor /> },
+  { tool: 'ink', label: 'Ink', icon: <Pencil /> },
   { tool: 'shape', label: 'Shapes', icon: <Shapes /> },
   { tool: 'stamp', label: 'Stamp', icon: <Stamp /> },
-  { tool: 'signature', label: 'Signature', key: 'S', icon: <PenLine /> },
-  { tool: 'redact', label: 'Redaction mark', key: 'R', icon: <EyeOff /> }
+  { tool: 'signature', label: 'Signature', icon: <PenLine /> },
+  { tool: 'redact', label: 'Redaction mark', icon: <EyeOff /> }
 ]
+
+/** A tool's single-letter key, from the one list Settings › PDF also names. */
+const keyOf = (tool: Tool): string | undefined => Object.keys(TOOL_KEYS).find((k) => TOOL_KEYS[k] === tool)
 
 const SHAPES: { shape: ShapeKind; label: string; icon: JSX.Element }[] = [
   { shape: 'square', label: 'Rectangle', icon: <Square /> },
@@ -432,7 +435,7 @@ function Toolbar({ d }: { d: PdfDoc }): JSX.Element {
             data-tool={t.tool}
             aria-pressed={lit}
             disabled={disabled}
-            title={disabled ? (d.locked ?? '') : `${t.label}${t.key && keysOn ? ` (${t.key})` : ''}${t.tool === 'highlight' ? '. Shift+H: highlight, underline, strike-through' : ''}`}
+            title={disabled ? (d.locked ?? '') : `${t.label}${keyOf(t.tool) && keysOn ? ` (${keyOf(t.tool)})` : ''}${t.tool === 'highlight' ? '. Shift+H: highlight, underline, strike-through' : ''}`}
             onClick={() => pick(t.tool)}
           >
             {t.tool === 'highlight' ? highlightIcon : t.icon}

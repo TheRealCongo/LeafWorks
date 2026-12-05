@@ -6,7 +6,7 @@ import fontkit from '@cantoo/fontkit'
 import { PDFDict, PDFDocument, PDFName, PDFStream, StandardFonts } from 'pdf-lib'
 import { afterEach, describe, expect, it } from 'vitest'
 import { interpret, readPageContent } from '@shared/pdf/content'
-import { editTextLine, textLines, type TextLine } from '@shared/pdf/editText'
+import { editTextLine, runsPast, textLines, type TextLine } from '@shared/pdf/editText'
 import { setFontSource } from '@shared/pdf/fonts'
 import { extractItems } from '@shared/pdf/text'
 import { GUIDE_PDF, fileHolds, pageTexts, pdfFixture } from './helpers'
@@ -126,6 +126,17 @@ describe('editTextLine', () => {
 
   it('refuses a line that is no longer there', async () => {
     await expect(editTextLine(pdfFixture('text.pdf'), 1, 99, 'x')).rejects.toThrow(/no longer on the page/)
+  })
+})
+
+describe('runsPast', () => {
+  it('says when the new words reach past where the old line ended, and not when they fit or the line is gone', async () => {
+    const { bytes } = await pdfWith({ F1: StandardFonts.Helvetica }, () => 'BT /F1 12 Tf 72 700 Td [(Old name) -16000 (Value)] TJ ET')
+    const [old] = await textLines(bytes, 1)
+    expect(runsPast(old, await textLines(await editTextLine(bytes, 1, 0, 'A much longer new name'), 1))).toBe(true)
+    expect(runsPast(old, await textLines(await editTextLine(bytes, 1, 0, 'New'), 1))).toBe(false)
+    expect(runsPast(old, await textLines(await editTextLine(bytes, 1, 0, 'Old name'), 1))).toBe(false)
+    expect(runsPast(old, await textLines(await editTextLine(bytes, 1, 0, ''), 1))).toBe(false)
   })
 })
 
