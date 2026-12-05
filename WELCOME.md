@@ -29,8 +29,8 @@ shows eight kinds of unit document with a finished example of each.
 ## Word documents too
 
 Open a Word document, or start one with **New Word document** or a Word template. The Word bar above the text has the
-styles, fonts, lists, tables, pictures, comments and Track changes. The pages show as they print, and Export PDF
-lays them out the same way. Only what you change is rewritten, so the rest stays as Word made it.
+styles, fonts, lists, tables, pictures and Track changes; **Add a comment** (Ctrl+Alt+M) is at the top of the Editor
+pane. The pages show as they print, and Export PDF lays them out the same way. Only what you change is rewritten, so the rest stays as Word made it.
 
 ## Work on any PDF
 
