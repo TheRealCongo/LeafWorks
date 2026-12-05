@@ -49,6 +49,13 @@ export function parseXml(text: string, what: string): Document {
   return doc
 }
 
+/**
+ * Text without the characters XML 1.0 forbids: C0 controls other than tab, line feed and carriage return, U+FFFE,
+ * U+FFFF and unpaired surrogates. Written into a part, even as a character reference, they leave it unreadable to Word
+ * and to LeafWorks. Every piece of user text the writer puts into XML goes through this.
+ */
+export const xmlSafe = (s: string): string => s.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+
 export function serializeXml(doc: Document): string {
   const text = new XMLSerializer().serializeToString(doc).replace(/^<\?xml[^>]*\?>\s*/, '')
   return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\r\n${text}`
@@ -72,12 +79,30 @@ const num = (v: string | null): number | null => (v !== null && v !== '' && Numb
 /** Elements kept as read, by id. Shared by every open Word document, so a copy and paste between two keeps them. */
 const KEPT = new Map<string, Element>()
 let keptCount = 0
+/**
+ * The package each element kept while reading a file came from. A paste checks it (store/words.ts): an element from
+ * another document's package can point at parts, notes or comments this one lacks.
+ */
+const OWNER = new Map<string, WordPackage>()
+let reading: WordPackage | null = null
 function keep(el: Element): string {
   const id = `k${++keptCount}`
   KEPT.set(id, el)
+  if (reading) OWNER.set(id, reading)
   return id
 }
 export const keptElement = (id: string | null | undefined): Element | null => (id ? (KEPT.get(id) ?? null) : null)
+/** The package a kept element was read from; null for one LeafWorks made. */
+export const keptOwner = (id: string | null | undefined): WordPackage | null => (id ? (OWNER.get(id) ?? null) : null)
+
+/** Whether a kept element points into its own package: a relationship id, or a note or comment reference or range. */
+export function pointsIntoPackage(id: string | null | undefined): boolean {
+  const el = keptElement(id)
+  if (!el) return false
+  return [el, ...Array.from(el.getElementsByTagName('*'))].some(
+    (e) => Array.from(e.attributes).some((a) => a.namespaceURI === NS.r) || (e.namespaceURI === NS.w && /^(footnoteReference|endnoteReference|commentReference|commentRangeStart|commentRangeEnd)$/.test(e.localName))
+  )
+}
 
 // ---------------------------------------------------------------- the package
 
@@ -717,30 +742,42 @@ function tableHasBorders(tbl: Element, ctx: ReadCtx): boolean {
   return false
 }
 
+/**
+ * A table: its rows and cells, and everything else kept where it was. What comes before the first row (w:tblPr,
+ * w:tblGrid) is the table's `lead` and what comes after the last its `trail`; what sits between two rows (a content
+ * control of rows, a bookmark) goes with the row after it (`before`). Inside a row the same: before its first cell
+ * (w:trPr) the row's `lead`, between cells the next cell's `before`, after the last the row's `trail`.
+ */
 function readTable(tbl: Element, ctx: ReadCtx): JSONContent {
   const lead: string[] = []
   const rows: JSONContent[] = []
+  let between: string[] = []
   for (const c of elementsOf(tbl)) {
     if (isW(c, 'tr')) {
       const rowLead: string[] = []
       const cells: JSONContent[] = []
+      let inRow: string[] = []
       for (const k of elementsOf(c)) {
         if (isW(k, 'tc')) {
           const tcPr = wChild(k, 'tcPr')
           const blocks = readBlocks(k, ctx)
           cells.push({
             type: 'wCell',
-            attrs: { tcPr: tcPr ? keep(tcPr) : null, span: num(wVal(wChild(tcPr, 'gridSpan'))) ?? 1, merge: wChild(tcPr, 'vMerge') ? (wVal(wChild(tcPr, 'vMerge')) ?? 'continue') : null },
+            attrs: { tcPr: tcPr ? keep(tcPr) : null, span: num(wVal(wChild(tcPr, 'gridSpan'))) ?? 1, merge: wChild(tcPr, 'vMerge') ? (wVal(wChild(tcPr, 'vMerge')) ?? 'continue') : null, before: inRow },
             content: blocks.length ? blocks : [emptyParagraph()]
           })
-        } else rowLead.push(keep(k))
+          inRow = []
+        } else if (cells.length) inRow.push(keep(k))
+        else rowLead.push(keep(k))
       }
-      if (!cells.length) cells.push({ type: 'wCell', attrs: { tcPr: null, span: 1, merge: null }, content: [emptyParagraph()] })
-      rows.push({ type: 'wRow', attrs: { lead: rowLead }, content: cells })
-    } else lead.push(keep(c))
+      if (!cells.length) cells.push({ type: 'wCell', attrs: { tcPr: null, span: 1, merge: null, before: [] }, content: [emptyParagraph()] })
+      rows.push({ type: 'wRow', attrs: { lead: rowLead, before: between, trail: inRow }, content: cells })
+      between = []
+    } else if (rows.length) between.push(keep(c))
+    else lead.push(keep(c))
   }
   if (!rows.length) return { type: 'wRawBlock', attrs: { ref: keep(tbl), kind: 'table', text: tbl.textContent ?? '' } }
-  return { type: 'wTable', attrs: { lead, borders: tableHasBorders(tbl, ctx) }, content: rows }
+  return { type: 'wTable', attrs: { lead, trail: between, borders: tableHasBorders(tbl, ctx) }, content: rows }
 }
 
 export const emptyParagraph = (): JSONContent => ({ type: 'wParagraph', attrs: { pPr: null, style: null, align: null, numId: null, ilvl: 0, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null } })
@@ -1019,7 +1056,7 @@ export function wordDate(d: Date): string {
   return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}:00Z`
 }
 
-const xmlText = (s: string): string => s.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
+const xmlText = (s: string): string => xmlSafe(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c] as string)
 
 /**
  * Applies comment changes to the package's comment parts (made when missing). An added comment whose id is not in
@@ -1270,6 +1307,16 @@ export function keepXml(xml: string): string {
 
 /** The editor's document for the package's body. `url` makes an object URL for a picture part. */
 export function readBody(pkg: WordPackage, styles: WordStyles, url: (path: string) => string): ReadResult {
+  // What is kept while reading is marked as this package's.
+  reading = pkg
+  try {
+    return readBodyOf(pkg, styles, url)
+  } finally {
+    reading = null
+  }
+}
+
+function readBodyOf(pkg: WordPackage, styles: WordStyles, url: (path: string) => string): ReadResult {
   const doc = parseXml(strFromU8(pkg.files[pkg.docPath]), 'The main document part')
   const body = doc.getElementsByTagNameNS(NS.w, 'body')[0]
   if (!body) throw new DocxError('The document has no body.')
@@ -1429,8 +1476,9 @@ function run(ctx: WriteCtx, marks: Marks, content: Element): Element {
   return r
 }
 
-function textRun(ctx: WriteCtx, text: string, marks: Marks): Element {
+function textRun(ctx: WriteCtx, raw: string, marks: Marks): Element {
   const t = make(ctx, 't')
+  const text = xmlSafe(raw)
   if (/^\s|\s$|\s\s/.test(text)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve')
   t.textContent = text
   return run(ctx, marks, t)
@@ -1462,7 +1510,7 @@ function newDrawing(ctx: WriteCtx, token: string, { cx, cy }: { cx: number; cy: 
   const xml =
     `<w:drawing xmlns:w="${NS.w}" xmlns:wp="${NS.wp}" xmlns:a="${NS.a}" xmlns:pic="${NS.pic}" xmlns:r="${NS.r}">` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
-    `<wp:docPr id="${id}" name="Picture ${id}" descr="${alt.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
+    `<wp:docPr id="${id}" name="Picture ${id}" descr="${xmlSafe(alt).replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`)}"/><wp:cNvGraphicFramePr><a:graphicFrameLocks noChangeAspect="1"/></wp:cNvGraphicFramePr>` +
     `<a:graphic><a:graphicData uri="${NS.pic}"><pic:pic><pic:nvPicPr><pic:cNvPr id="${id}" name="Picture ${id}"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
     `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing>`
@@ -1748,7 +1796,11 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
   const tbl = make(ctx, 'tbl')
   const lead = ((n.attrs?.lead as string[] | undefined) ?? []).map((r) => imported(ctx, r)).filter((e): e is Element => !!e)
   const rows = n.content ?? []
-  const cols = Math.max(1, ...rows.map((r) => (r.content ?? []).reduce((s, c) => s + (Number(c.attrs?.span) || 1), 0)))
+  // The grid columns the widest row covers: the ones it leaves out at its start and end (w:gridBefore, w:gridAfter)
+  // and its cells' spans.
+  const trPrOf = (r: JSONContent): Element | null => ((r.attrs?.lead as string[] | undefined) ?? []).map((ref) => keptElement(ref)).find((e) => !!e && isW(e, 'trPr')) ?? null
+  const skipped = (r: JSONContent, local: string): number => num(wVal(wChild(trPrOf(r), local))) ?? 0
+  const cols = Math.max(1, ...rows.map((r) => skipped(r, 'gridBefore') + (r.content ?? []).reduce((s, c) => s + (Number(c.attrs?.span) || 1), 0) + skipped(r, 'gridAfter')))
   if (!lead.some((e) => isW(e, 'tblPr'))) {
     const tblPr = make(ctx, 'tblPr')
     tblPr.appendChild(make(ctx, 'tblW', { w: '0', type: 'auto' }))
@@ -1773,15 +1825,21 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
   }
   for (const e of lead) tbl.appendChild(e)
   const widths = elementsOf(lead.find((e) => isW(e, 'tblGrid'))!).filter((e) => isW(e, 'gridCol')).map((e) => Number(wAttr(e, 'w')) || 0)
-  for (const r of rows) {
-    const tr = make(ctx, 'tr')
-    for (const ref of (r.attrs?.lead as string[] | undefined) ?? []) {
+  // Kept elements go back where they were read (readTable): between rows, between cells, after the last.
+  const putKept = (parent: Element, refs: unknown): void => {
+    for (const ref of (refs as string[] | undefined) ?? []) {
       const e = imported(ctx, ref)
-      if (e) tr.appendChild(e)
+      if (e) parent.appendChild(e)
     }
+  }
+  for (const r of rows) {
+    putKept(tbl, r.attrs?.before)
+    const tr = make(ctx, 'tr')
+    putKept(tr, r.attrs?.lead)
     // The grid column each cell starts at (after the columns the row leaves out), for the width of a sized cell.
     let col = num(wVal(wChild(wChild(tr, 'trPr'), 'gridBefore'))) ?? 0
     for (const c of r.content ?? []) {
+      putKept(tr, c.attrs?.before)
       const tc = make(ctx, 'tc')
       tc.appendChild(cellProps(ctx, c, widths, col))
       col += Math.max(1, Number(c.attrs?.span) || 1)
@@ -1791,8 +1849,10 @@ function tableElement(ctx: WriteCtx, n: JSONContent): Element {
       for (const b of blocks) tc.appendChild(b)
       tr.appendChild(tc)
     }
+    putKept(tr, r.attrs?.trail)
     tbl.appendChild(tr)
   }
+  putKept(tbl, n.attrs?.trail)
   return tbl
 }
 

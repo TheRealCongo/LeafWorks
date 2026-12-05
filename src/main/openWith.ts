@@ -74,25 +74,47 @@ export function shouldWriteOpenWith(s: OpenWithStart): boolean {
   return s.platform === 'win32' && s.packaged && s.env['PRESS_TEST'] !== '1' && win32.basename(win32.dirname(s.exe)).toLowerCase() !== 'win-unpacked'
 }
 
-/** Imports a .reg file's text with one hidden reg.exe. Resolves with null, or what went wrong. */
-export function importReg(text: string): Promise<string | null> {
-  const dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-'))
-  const file = join(dir, 'open-with.reg')
-  // reg.exe reads a "Version 5.00" file as UTF-16 with its byte order mark, so any path's letters survive.
-  writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+/**
+ * Windows' own reg.exe, by its full path. Started by its bare name, Windows looks in the working folder first (the
+ * folder of a document opened from Explorer, or an AI app's project folder), where any file named reg.exe would run.
+ */
+export const regExe = (env: NodeJS.ProcessEnv = process.env): string => win32.join(env['SystemRoot'] || 'C:\\Windows', 'System32', 'reg.exe')
+
+/**
+ * Imports a .reg file's text with one hidden reg.exe. Resolves with null, or what went wrong; it never throws, so a
+ * reg.exe that can't start (blocked, damaged) or a temp folder it can't write is an error for the log, not a crash.
+ * Its temp folder is removed either way. `program` is for tests.
+ */
+export function importReg(text: string, program = regExe()): Promise<string | null> {
+  let dir: string | null = null
+  const clean = (): void => {
+    try {
+      if (dir) rmSync(dir, { recursive: true, force: true })
+    } catch {
+      // Left for the next cleanup of the temp folder.
+    }
+  }
   return new Promise((resolve) => {
     let err = ''
     let settled = false
     const done = (e: string | null): void => {
       if (settled) return
       settled = true
-      rmSync(dir, { recursive: true, force: true })
+      clean()
       resolve(e)
     }
-    const p = spawn('reg.exe', ['import', file], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
-    p.stderr?.on('data', (d: Buffer) => (err += d.toString()))
-    p.on('error', (e) => done(e.message))
-    p.on('close', (code) => done(code === 0 ? null : `reg import exited with ${code}: ${err.trim()}`))
+    try {
+      dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-'))
+      const file = join(dir, 'open-with.reg')
+      // reg.exe reads a "Version 5.00" file as UTF-16 with its byte order mark, so any path's letters survive.
+      writeFileSync(file, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from(text, 'utf16le')]))
+      const p = spawn(program, ['import', file], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] })
+      p.stderr?.on('data', (d: Buffer) => (err += d.toString()))
+      p.on('error', (e) => done(e.message))
+      p.on('close', (code) => done(code === 0 ? null : `reg import exited with ${code}: ${err.trim()}`))
+    } catch (e) {
+      done(e instanceof Error ? e.message : String(e))
+    }
   })
 }
 
@@ -105,14 +127,19 @@ export const LOG = 'open-with.log'
  * From the window's start only: writes the entries the first time LeafWorks opens, and again only when the program
  * has moved (the recorded path differs from the running one). Same path: nothing runs and the registry isn't
  * touched. The entries stay when LeafWorks closes. `dir` is the settings folder; `run` imports the .reg (tests pass
- * their own).
+ * their own). It never rejects: whatever goes wrong goes to the log, and the next start tries again.
  */
 export async function writeOpenWith(s: OpenWithStart, dir: string, run = importReg): Promise<'off' | 'same' | 'written' | 'failed'> {
   if (!shouldWriteOpenWith(s)) return 'off'
   const record = join(dir, RECORD)
-  const was = existsSync(record) ? readFileSync(record, 'utf8').trim() : ''
-  if (was.toLowerCase() === s.exe.toLowerCase()) return 'same'
-  const e = await run(openWithReg(s.exe))
+  let e: string | null
+  try {
+    const was = existsSync(record) ? readFileSync(record, 'utf8').trim() : ''
+    if (was.toLowerCase() === s.exe.toLowerCase()) return 'same'
+    e = await run(openWithReg(s.exe))
+  } catch (x) {
+    e = x instanceof Error ? x.message : String(x)
+  }
   try {
     if (e) writeFileSync(join(dir, LOG), `${new Date().toISOString()} Open with entries not written: ${e}\r\n`)
     else {

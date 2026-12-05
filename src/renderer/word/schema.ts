@@ -9,7 +9,9 @@
  */
 import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
-import { keptElement, paraMarkChange, readParaModel, withoutSection, type ParaModel } from './docx'
+import { Fragment, Slice, type Node as PmNode, type Schema } from '@tiptap/pm/model'
+import { Plugin } from '@tiptap/pm/state'
+import { keptElement, paraMarkChange, readParaModel, withoutSection, xmlSafe, type ParaModel } from './docx'
 import { pictureStyle, pictureView } from './pictureSize'
 import { WordTableGrid } from './tableGrid'
 
@@ -111,7 +113,8 @@ export const WTable = Node.create({
   group: 'wBlock',
   content: 'wRow+',
   isolating: true,
-  addAttributes: () => ({ lead: hidden([]), borders: { default: true, rendered: false } }),
+  // `lead`: kept elements before the first row (w:tblPr, w:tblGrid first); `trail`: those after the last row.
+  addAttributes: () => ({ lead: hidden([]), trail: hidden([]), borders: { default: true, rendered: false } }),
   parseHTML: () => [{ tag: 'table' }],
   renderHTML: ({ node }) => ['table', { class: 'lw-wt', ...(node.attrs.borders ? { 'data-borders': '' } : {}) }, ['tbody', 0]]
 })
@@ -119,7 +122,9 @@ export const WTable = Node.create({
 export const WRow = Node.create({
   name: 'wRow',
   content: 'wCell+',
-  addAttributes: () => ({ lead: hidden([]) }),
+  // `before`: kept elements between the row before and this one (a content control of rows, a bookmark); `lead`:
+  // those before its first cell (w:trPr first); `trail`: those after its last cell.
+  addAttributes: () => ({ lead: hidden([]), before: hidden([]), trail: hidden([]) }),
   parseHTML: () => [{ tag: 'tr' }],
   renderHTML: () => ['tr', 0]
 })
@@ -128,7 +133,8 @@ export const WCell = Node.create({
   name: 'wCell',
   content: 'wBlock+',
   isolating: true,
-  addAttributes: () => ({ tcPr: hidden(), span: hidden(1), merge: hidden() }),
+  // `before`: kept elements between the cell before and this one (a cell in a content control).
+  addAttributes: () => ({ tcPr: hidden(), span: hidden(1), merge: hidden(), before: hidden([]) }),
   parseHTML: () => [{ tag: 'td' }, { tag: 'th' }],
   renderHTML: ({ node }) => ['td', { ...(Number(node.attrs.span) > 1 ? { colspan: String(node.attrs.span) } : {}), ...(node.attrs.merge === 'continue' ? { 'data-merged': '' } : {}) }, 0]
 })
@@ -361,6 +367,43 @@ export const WRunProps = Mark.create({
 
 export const WORD_MARKS = ['bold', 'italic', 'underline', 'strike', 'superscript', 'subscript', 'textColor', 'highlight', 'fontFamily', 'fontSize', 'link', 'runProps'] as const
 
+/**
+ * Pasted text as a .docx can hold it: U+000B (a manual line break in text from PowerPoint) becomes a line break,
+ * U+000C (a form feed) a page break, and the other characters XML 1.0 forbids go (docx.ts xmlSafe), so the page shows
+ * what will be saved.
+ */
+function pastedText(frag: Fragment, schema: Schema): Fragment {
+  const out: PmNode[] = []
+  frag.forEach((n) => {
+    if (!n.isText) {
+      out.push(n.isLeaf ? n : n.copy(pastedText(n.content, schema)))
+      return
+    }
+    for (const part of n.text!.split(/([\u000B\u000C])/)) {
+      if (part === '\u000B') out.push(schema.nodes.hardBreak.create(null, null, n.marks))
+      else if (part === '\u000C') out.push(schema.nodes.wPageBreak.create())
+      else if (xmlSafe(part)) out.push(schema.text(xmlSafe(part), n.marks))
+    }
+  })
+  return Fragment.from(out)
+}
+
+export interface WordPasteOptions {
+  /** The document's own work on what is pasted or dropped into it, after the text is cleaned (store/words.ts). */
+  adopt: (slice: Slice) => Slice
+}
+
+/** What a paste or a drop brings into a Word document, made fit for it before it lands. */
+export const WordPaste = Extension.create<WordPasteOptions>({
+  name: 'wordPaste',
+  addOptions: () => ({ adopt: (slice) => slice }),
+  addProseMirrorPlugins() {
+    const { adopt } = this.options
+    const schema = this.editor.schema
+    return [new Plugin({ props: { transformPasted: (slice) => adopt(new Slice(pastedText(slice.content, schema), slice.openStart, slice.openEnd)) } })]
+  }
+})
+
 /** The Word editor's extensions. `keys` is the Word keyboard (word/keys.ts). */
 export function wordExtensions(keys: Extension[] = []): (Extension | Node | Mark)[] {
   return [
@@ -411,6 +454,8 @@ export function wordExtensions(keys: Extension[] = []): (Extension | Node | Mark
     WIns,
     WDel,
     WordTableGrid,
+    // A document's own paste handling (store/words.ts) replaces the plain one.
+    ...(keys.some((k) => k.name === 'wordPaste') ? [] : [WordPaste]),
     ...keys
   ]
 }

@@ -81,15 +81,19 @@ export function gridOf(rows: GridRow[]): Grid {
 
 // ---------------------------------------------------------------- the table as rows and cells
 
+/** `before` and `trail` are kept elements that sit between cells or rows in the file (docx.ts readTable). */
 export interface CellModel {
   tcPr: string | null
   span: number
   merge: Merge
   blocks: PmNode[]
+  before?: string[]
 }
 export interface RowModel {
   lead: string[]
   cells: CellModel[]
+  before?: string[]
+  trail?: string[]
 }
 export interface TableModel {
   attrs: Record<string, unknown>
@@ -119,19 +123,32 @@ export function tableModel(table: PmNode): TableModel {
     row.forEach((cell) => {
       const blocks: PmNode[] = []
       cell.forEach((b) => blocks.push(b))
-      cells.push({ tcPr: (cell.attrs.tcPr as string | null) ?? null, span: Number(cell.attrs.span) || 1, merge: (cell.attrs.merge as Merge) ?? null, blocks })
+      cells.push({ tcPr: (cell.attrs.tcPr as string | null) ?? null, span: Number(cell.attrs.span) || 1, merge: (cell.attrs.merge as Merge) ?? null, blocks, before: [...((cell.attrs.before as string[] | undefined) ?? [])] })
     })
-    rows.push({ lead: [...((row.attrs.lead as string[] | undefined) ?? [])], cells })
+    rows.push({ lead: [...((row.attrs.lead as string[] | undefined) ?? [])], cells, before: [...((row.attrs.before as string[] | undefined) ?? [])], trail: [...((row.attrs.trail as string[] | undefined) ?? [])] })
   })
-  return { attrs: { ...table.attrs, lead: [...((table.attrs.lead as string[] | undefined) ?? [])] }, rows }
+  return { attrs: { ...table.attrs, lead: [...((table.attrs.lead as string[] | undefined) ?? [])], trail: [...((table.attrs.trail as string[] | undefined) ?? [])] }, rows }
 }
 
 export function tableNode(schema: Schema, m: TableModel): PmNode {
   const { wTable, wRow, wCell, wParagraph } = schema.nodes
   return wTable.create(
     m.attrs,
-    m.rows.map((r) => wRow.create({ lead: r.lead }, r.cells.map((c) => wCell.create({ tcPr: c.tcPr, span: c.span, merge: c.merge }, c.blocks.length ? c.blocks : [wParagraph.create()]))))
+    m.rows.map((r) =>
+      wRow.create({ lead: r.lead, before: r.before ?? [], trail: r.trail ?? [] }, r.cells.map((c) => wCell.create({ tcPr: c.tcPr, span: c.span, merge: c.merge, before: c.before ?? [] }, c.blocks.length ? c.blocks : [wParagraph.create()])))
+    )
   )
+}
+
+/**
+ * A row or cell that goes hands its kept elements on (they belong to the file, not to it): those before it go
+ * before what follows it, or, when nothing does, first among those after the last row or cell. Callers going through
+ * several hand them on from the last to the first, so they keep their order.
+ */
+function handOn(kept: string[] | undefined, next: { before?: string[] } | undefined, end: string[]): void {
+  if (!kept?.length) return
+  if (next) next.before = [...kept, ...(next.before ?? [])]
+  else end.unshift(...kept)
 }
 
 export const gridOfModel = (m: TableModel): Grid => gridOf(m.rows.map((r) => ({ before: gridBefore(r.lead), cells: r.cells })))
@@ -333,7 +350,9 @@ export function deleteRows(m: TableModel, s: Slot): CellTarget | 'table' {
       if (!isEmptyCell(from)) m.rows[reg.r1].cells[x.index].blocks = from.blocks
     }
   }
-  m.rows.splice(reg.r0, reg.r1 - reg.r0)
+  // What sat between the deleted rows and the ones before them stays in the table.
+  const gone = m.rows.splice(reg.r0, reg.r1 - reg.r0)
+  handOn(gone.flatMap((r) => r.before ?? []), m.rows[reg.r0], (m.attrs.trail ??= []) as string[])
   return { row: Math.min(reg.r0, m.rows.length - 1), col: s.col }
 }
 
@@ -349,8 +368,10 @@ export function deleteColumns(m: TableModel, s: Slot): CellTarget | 'table' {
       const x = slots[k]
       const overlap = Math.min(c1, x.col + x.span) - Math.max(c0, x.col)
       if (overlap <= 0) continue
-      if (overlap === x.span) cells.splice(x.index, 1)
-      else {
+      if (overlap === x.span) {
+        handOn(cells[x.index].before, cells[x.index + 1], (m.rows[row].trail ??= []))
+        cells.splice(x.index, 1)
+      } else {
         cells[x.index].span -= overlap
         cells[x.index].tcPr = unsized(cells[x.index].tcPr)
       }
@@ -358,6 +379,11 @@ export function deleteColumns(m: TableModel, s: Slot): CellTarget | 'table' {
   })
   const keptRows = m.rows.filter((r) => r.cells.length)
   if (!keptRows.length) return 'table'
+  // A row left with no cells goes; what it held besides cells stays in the table.
+  for (let k = m.rows.length - 1; k >= 0; k--) {
+    const r = m.rows[k]
+    if (!r.cells.length) handOn([...(r.before ?? []), ...(r.trail ?? [])], m.rows.slice(k + 1).find((x) => x.cells.length), (m.attrs.trail ??= []) as string[])
+  }
   const row = Math.min(s.row, keptRows.length - 1)
   m.rows = keptRows
   const widths = gridWidths(m, g.cols)
@@ -388,7 +414,9 @@ export function mergeCells(m: TableModel, rect: CellRect): CellTarget | false {
       tcPr: unsized(first.tcPr),
       span: r.c1 - r.c0,
       merge: r.r1 - r.r0 > 1 ? (row === r.r0 ? 'restart' : 'continue') : null,
-      blocks: row === r.r0 ? blocks : []
+      blocks: row === r.r0 ? blocks : [],
+      // What sat between the merged cells stays before the merged one.
+      before: xs.flatMap((x) => m.rows[row].cells[x.index].before ?? [])
     }
     m.rows[row].cells.splice(xs[0].index, xs[xs.length - 1].index - xs[0].index + 1, merged)
   }
@@ -464,7 +492,7 @@ export function splitCell(m: TableModel, s: Slot, cols: number, rows: number): C
         if (inRegion && x.col === t.col && x.span === t.span) {
           const edges = [x0, ...cuts, x1]
           const parts: CellModel[] = []
-          for (let p = 0; p < cols; p++) parts.push({ tcPr: unsized(c.tcPr), span: Math.max(1, lineIndex(edges[p + 1]) - lineIndex(edges[p])), merge: c.merge, blocks: p === 0 ? c.blocks : [] })
+          for (let p = 0; p < cols; p++) parts.push({ tcPr: unsized(c.tcPr), span: Math.max(1, lineIndex(edges[p + 1]) - lineIndex(edges[p])), merge: c.merge, blocks: p === 0 ? c.blocks : [], before: p === 0 ? c.before : [] })
           cells.splice(x.index, 1, ...parts)
           continue
         }

@@ -7,10 +7,10 @@
  */
 import { create } from 'zustand'
 import { Editor, generateHTML, type JSONContent } from '@tiptap/core'
-import type { Node as PmNode } from '@tiptap/pm/model'
+import { Fragment, Slice, type Node as PmNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import type { HistoryEntry, WordPageStart } from '@shared/api'
-import { DocxError, FIELD_MARK, IMAGE_CT, applyCommentOps, applyStyleEdits, ensureList, stylesPartPath, type StyleEdits, type StylePatch, keepXml, listKind, newParaId, nextCommentId, pageNumberText, readBody, readNumbering, readPackage, readStyles, setTracksRevisions, tracksRevisions, wordDate, writeDocx, writePackage, type PageSetup, type CommentOp, type StoryKind, type WordComment, type WordNotes, type WordNumbering, type WordPackage, type WordStories, type WordStyles } from '../word/docx'
+import { DocxError, FIELD_MARK, IMAGE_CT, applyCommentOps, applyStyleEdits, ensureList, stylesPartPath, type StyleEdits, type StylePatch, keepXml, keptOwner, pointsIntoPackage, listKind, newParaId, nextCommentId, pageNumberText, readBody, readNumbering, readPackage, readStyles, setTracksRevisions, tracksRevisions, wordDate, writeDocx, writePackage, type PageSetup, type CommentOp, type StoryKind, type WordComment, type WordNotes, type WordNumbering, type WordPackage, type WordStories, type WordStyles } from '../word/docx'
 import { documentCss } from '../word/css'
 import { WordKeys } from '../word/commands'
 import { TgFind } from '../editor/find'
@@ -20,7 +20,7 @@ import { WordCommentMarks } from '../word/comments'
 import { buildToc, findToc, tocHeadings, tocLevels } from '../word/toc'
 import { WordTrack, isTracking, setTracking } from '../word/track'
 import { patchProof } from './proof'
-import { wordExtensions } from '../word/schema'
+import { WordPaste, wordExtensions } from '../word/schema'
 import { WORD_TEMPLATES, blankDocx, templateDocx, type WordTemplateId } from '../word/template'
 import { chooseDialog } from '../ui/dialogs'
 import { focusDocument, useDocs } from './documents'
@@ -102,6 +102,65 @@ export function setWordPage(s: WordSession, page: PageSetup): void {
 }
 
 const sessions = new Map<string, WordSession>()
+/** Every open session, a detached one (an agent's) too: where a paste looks for a picture's bytes. */
+const everySession = new Set<WordSession>()
+
+/** A picture's file extension from its type. */
+const extOf = (type: string): string => Object.entries(IMAGE_CT).find(([, t]) => t === type)?.[0] ?? 'png'
+
+/**
+ * What is pasted or dropped into a Word document, made its own (WordPaste, word/schema.ts). Elements kept from another
+ * document's file point at that file's parts, notes and comments. So a picture from another document becomes a new
+ * picture of this one, with its bytes (from that document's file or from what was inserted there); a note or comment
+ * reference or range, or another element that points into that file, is left out, and so is the mark of a comment made
+ * here that isn't one of this document's comments.
+ */
+function adoptPasted(s: WordSession, slice: Slice): Slice {
+  const comments = new Set(s.comments.map((c) => c.id))
+  const own = (ref: string | null): boolean => {
+    const owner = keptOwner(ref)
+    return !owner || owner === s.pkg
+  }
+  const picture = (n: PmNode): PmNode | null => {
+    const a = n.attrs
+    if (a.media ? s.newMedia.has(String(a.media)) : !a.ref || own(a.ref as string)) return n
+    let data: { bytes: Uint8Array; ext: string } | null = null
+    for (const x of everySession) {
+      const m = a.media ? x.newMedia.get(String(a.media)) : undefined
+      const b = x.blobs.get(String(a.src))
+      if (m) data = m
+      else if (b) data = { bytes: b.bytes, ext: extOf(b.type) }
+      if (data) break
+    }
+    if (!data) return null
+    return n.type.create({ ...a, ref: null, media: keepPicture(s, data.bytes, data.ext), src: pictureUrl(s, data.bytes, data.ext) }, null, n.marks)
+  }
+  const kept = (n: PmNode): boolean => {
+    const ref = (n.attrs.ref as string | null) ?? null
+    if (keptOwner(ref)) return own(ref) || !pointsIntoPackage(ref)
+    // Made here: a comment's mark ("s:3", "e:3" for its range ends) belongs to one of this document's comments.
+    const note = String(n.attrs.note ?? '')
+    return n.attrs.kind === 'comment' || /^[se]:/.test(note) ? comments.has(note.replace(/^[se]:/, '')) : true
+  }
+  const walk = (frag: Fragment): Fragment => {
+    const out: PmNode[] = []
+    frag.forEach((n) => {
+      if (n.type.name === 'wImage') {
+        const p = picture(n)
+        if (p) out.push(p)
+      } else if (n.type.name === 'wRawInline' || n.type.name === 'wRawBlock') {
+        if (kept(n)) out.push(n)
+      } else if (n.isLeaf) out.push(n)
+      else {
+        const inner = walk(n.content)
+        // A block left empty keeps an empty paragraph, as every container needs one.
+        out.push(n.copy(inner.size || n.isTextblock ? inner : Fragment.from(s.editor.schema.nodes.wParagraph.create())))
+      }
+    })
+    return Fragment.from(out)
+  }
+  return new Slice(walk(slice.content), slice.openStart, slice.openEnd)
+}
 let count = 0
 
 export const wordSession = (id: string | null | undefined): WordSession | undefined => (id ? sessions.get(id) : undefined)
@@ -195,7 +254,7 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   }
   const editor = new Editor({
     element: box,
-    extensions: wordExtensions([track, WordKeys.configure({ nextStyle }), TgFind, WordPageMarks, WordCommentMarks]),
+    extensions: wordExtensions([track, WordKeys.configure({ nextStyle }), TgFind, WordPageMarks, WordCommentMarks, WordPaste.configure({ adopt: (slice) => adoptPasted(s, slice) })]),
     content: body.json,
     injectCSS: false,
     editorProps: { attributes: { class: 'lw-word-page', 'data-word': id, spellcheck: 'true', role: 'textbox', 'aria-multiline': 'true', 'aria-label': 'Word document' } }
@@ -206,6 +265,7 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   sheetCss.dataset.wordSheets = id
   if (!detached) document.head.append(css, sheetCss)
   const s: WordSession = { id, path, editor, host, sheets, sheetCss, pkg, styles, numbering, page: body.page, sectPr: body.sectPr, saved: editor.state.doc, css, newMedia: new Map(), mediaRels: new Map(), urls, blobs, pageChanged: false, stories: body.stories, notes: body.notes, comments: body.comments, commentOps: [], nextChangeId: () => String(changeId++), running: (part, kind) => runningHtml(s, part, kind), ...(detached ? { detached: true } : {}) }
+  everySession.add(s)
   restyleWord(s)
   if (detached) {
     if (tracksRevisions(pkg)) setTracking(editor.view, true)
@@ -241,6 +301,7 @@ export function openDetachedWord(bytes: Uint8Array, path: string | null): WordSe
 /** Lets go of a detached session: its editor, its page CSS and its pictures' object URLs. */
 export function disposeWordSession(s: WordSession): void {
   if (!s.detached) return
+  everySession.delete(s)
   s.editor.destroy()
   s.css.remove()
   for (const u of s.urls) URL.revokeObjectURL(u)
@@ -543,6 +604,7 @@ export async function closeWord(id: string): Promise<boolean> {
   s.sheetCss.remove()
   for (const u of s.urls) URL.revokeObjectURL(u)
   sessions.delete(id)
+  everySession.delete(s)
   if (s.path) void window.press.files.unwatch(s.path).catch(() => {})
   const wasFocused = useWords.getState().focused === id
   const docs = useWords.getState().docs.filter((x) => x.id !== id)
