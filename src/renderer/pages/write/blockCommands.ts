@@ -23,7 +23,7 @@ import { editorDoc } from '../../editor/docState'
 import { hexToChar, insertPageBreak, newParagraphAfter } from '../../editor/extensions'
 import { clearFormatting, hasFormatting, hasFront, insertFront, marksAllowed, numberedBlocked, toggleFormat, toggleNumbered } from '../../editor/format'
 import { NODE } from '../../editor/schema'
-import { apply, focusedSession, type Session } from '../../store/documents'
+import { apply, COVER, focusedSession, useDocs, type Session } from '../../store/documents'
 import { paneVisible, setPage, togglePane, usePages } from '../../store/pages'
 import { notify } from '../../store/notices'
 import { promptText } from '../../ui/dialogs'
@@ -637,8 +637,13 @@ export function blockedReason(c: BlockCommand, caret: Caret | null, s: Session):
   return c.blocked?.(caret, s) ?? null
 }
 
+/** Why the text's commands wait while the cover is selected (Cover.tsx): its lines are fields, not text. */
+export const COVER_WHY = "The cover's lines are plain text; formatting is for the text below it."
+const onCover = (): boolean => useDocs.getState().selected === COVER
+
 /** Why a command can't run here at all: the caret is somewhere it doesn't apply, or it is blocked. Null when it can run. */
 export function whyNot(c: BlockCommand, caret: Caret | null, s: Session): string | null {
+  if (onCover()) return COVER_WHY
   if (!c.appliesTo(caret)) return c.elsewhere?.(caret) ?? CLICK_TEXT
   return blockedReason(c, caret, s)
 }
@@ -646,7 +651,7 @@ export function whyNot(c: BlockCommand, caret: Caret | null, s: Session): string
 /** Whether a command is for the block under the focused document's caret. */
 function available(c: BlockCommand): boolean {
   const s = focusedSession()
-  if (!s) return false
+  if (!s || onCover()) return false
   const caret = readCaret(s.editor)
   if (!c.appliesTo(caret)) return false
   return !blockedReason(c, caret, s)
@@ -656,6 +661,10 @@ function available(c: BlockCommand): boolean {
 export async function runBlockCommand(c: BlockCommand): Promise<void> {
   const s = focusedSession()
   if (!s) return
+  if (onCover()) {
+    notify('warn', COVER_WHY)
+    return
+  }
   const caret = readCaret(s.editor)
   if (!c.appliesTo(caret)) return
   const why = blockedReason(c, caret, s)

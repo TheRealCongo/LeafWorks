@@ -43,7 +43,7 @@ describe('export plan', () => {
     const doc = parseTg(GUIDE)
     expect(exportBlocked(doc, GUIDE_STYLE)).toBeNull()
     const strict = { ...GUIDE_STYLE, name: 'Unit order', structure: { ...GUIDE_STYLE.structure, requiredMeta: [...GUIDE_STYLE.structure.requiredMeta, 'release'] } }
-    expect(exportBlocked(doc, strict)).toBe('The Unit order style needs a release (public or unit) in the front matter before it can be exported.')
+    expect(exportBlocked(doc, strict)).toBe('The Unit order style needs a release before it can be exported: pick Public or Unit in the Inspector, under Release.')
     const released = parseTg(GUIDE.replace('author:\n', 'author:\nrelease: unit\n').replace('author:\r\n', 'author:\r\nrelease: unit\r\n'))
     expect(exportBlocked(released, strict)).toBeNull()
   })

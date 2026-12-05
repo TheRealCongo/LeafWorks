@@ -11,7 +11,7 @@ import type { FigureSource } from '@shared/review/sidecar'
 import { insertFigure } from '@shared/ops/docOps'
 import type { Payload } from '@shared/suite/link'
 import { buildMinutes } from '@shared/suite/minutes'
-import { apply, focusedSession, newDocumentFromText, useDocs } from '../../store/documents'
+import { apply, caretBlock, COVER, focusedSession, newDocumentFromText, useDocs } from '../../store/documents'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
 import { useSettings } from '../../store/settings'
@@ -69,7 +69,9 @@ async function insertPicture(p: Extract<Payload, { kind: 'figure' }>): Promise<v
   if (added.warning) notify('warn', added.warning)
   const caption = p.caption.trim() || (p.from === 'planner' ? 'Frame from RoadWorks' : 'Still from ClipWorks')
   // After the block the cursor is in; at the end when no cursor has been placed yet.
-  const cursor = useDocs.getState().focused === id ? useDocs.getState().selected : null
+  // The cover selected (a document just opened): after the block the caret is in.
+  const selected = useDocs.getState().selected
+  const cursor = useDocs.getState().focused === id ? (selected === COVER ? caretBlock(id) : selected) : null
   const r = apply(id, (doc) => insertFigure(doc, cursor ? { id: cursor } : 'end', 'after', { path: added.path, caption }))
   if (r) setPage('write')
   if (r) notify('ok', `Added the figure "${caption}" from ${app}.`)

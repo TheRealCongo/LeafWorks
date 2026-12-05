@@ -16,7 +16,9 @@ import { Pane } from '../../ui/Pane'
 import { Placeholder } from '../../ui/Placeholder'
 import { appInfo } from '../../appInfo'
 import { PackageSection } from '../../features/packages/PackageSection'
-import { currentDoc, info, revealBlock, useDocs } from '../../store/documents'
+import { COVER, currentDoc, info, revealBlock, useDocs } from '../../store/documents'
+import { coverLayout, coverName, fieldDef } from '@shared/tg/cover'
+import { goToField } from '../write/Cover'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
 import { Cancelled, runWithProgress } from '../../store/progress'
@@ -31,8 +33,20 @@ export interface ListedIssue {
   source: 'source' | 'pages' | 'pdf'
   severity: 'error' | 'warning' | 'info'
   message: string
+  /** The block it is on, COVER for a field of the cover, null for nowhere to go. */
   id: string | null
+  /** The cover's field (a front-matter key), for an issue on the cover. */
+  field?: string
   where: string
+}
+
+/** Where on the cover an issue is, in the words the Write page uses: the field's name, or Cover (First page...). */
+function coverWhere(docId: string, field: string | undefined): string {
+  const doc = currentDoc(docId)
+  const style = doc ? styleForDoc(doc) : null
+  if (!style) return 'Cover'
+  if (field === 'style') return 'Style'
+  return field ? fieldDef(field, style).label : coverName(coverLayout(style).kind)
 }
 
 /** Every issue for a document, errors first within each source, in document order. */
@@ -42,7 +56,8 @@ export function issuesFor(docId: string | null): ListedIssue[] {
   const p = proofOf(docId)
   const out: ListedIssue[] = []
   for (const [k, i] of (d?.issues?.issues ?? []).entries()) {
-    out.push({ key: `s${k}`, source: 'source', severity: i.severity, message: i.message, id: i.at.id === 'meta' ? null : i.at.id, where: i.at.label ?? (i.at.id === 'meta' ? 'Front matter' : '') })
+    const onCover = i.at.id === COVER
+    out.push({ key: `s${k}`, source: 'source', severity: i.severity, message: i.message, id: i.at.id, ...(onCover ? { field: i.at.label } : {}), where: onCover ? coverWhere(docId, i.at.label) : (i.at.label ?? '') })
   }
   const doc = currentDoc(docId)
   if (doc) {
@@ -84,7 +99,18 @@ export function PreflightPane(): JSX.Element {
       <ul className="issue-list" data-preflight>
         {list.map((i) => (
           <li key={i.key}>
-            <button type="button" className={`issue ${i.severity}`} data-issue={i.source} disabled={!i.id} onClick={() => i.id && (setPage('write'), revealBlock(i.id))}>
+            <button
+              type="button"
+              className={`issue ${i.severity}`}
+              data-issue={i.source}
+              data-issue-field={i.field}
+              disabled={!i.id}
+              onClick={() => {
+                if (!i.id || !focused) return
+                if (i.id === COVER) goToField(focused, i.field ?? '', i.message)
+                else (setPage('write'), revealBlock(i.id))
+              }}
+            >
               <span className="sev" aria-label={i.severity} />
               <span className="msg">{i.message}</span>
               <span className="where num">{`${SOURCE[i.source]}${i.where ? `, ${i.where}` : ''}`}</span>

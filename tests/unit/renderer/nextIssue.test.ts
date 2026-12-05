@@ -33,10 +33,22 @@ describe('the next issue', () => {
     expect(nextIssue(byRank, order, 'b4')).toMatchObject({ number: 1, issue: { message: 'warning on b2' } })
   })
 
-  it('skips issues with no block to go to, such as the front matter', () => {
-    const mixed = [issue('meta'), issue('b3')]
-    expect(nextIssue(mixed, order, null)).toMatchObject({ number: 2, total: 2 })
-    expect(nextIssue([issue('meta')], order, null)).toBeNull()
+  it('reaches the cover first, field by field in the order the cover shows them', () => {
+    const field = (label: string): Issue => ({ code: 'missing-meta', severity: 'error', message: `needs ${label}`, at: { id: 'meta', label } })
+    const mixed = [issue('b3'), field('date'), field('cover_subtitle')]
+    const fields = ['cover_title', 'cover_subtitle', 'authority', 'title', 'date']
+    expect(nextIssue(mixed, order, null, { fields })).toMatchObject({ number: 1, total: 3, issue: { message: 'needs cover_subtitle' } })
+    expect(nextIssue(mixed, order, 'meta', { fields, field: 'cover_subtitle' })).toMatchObject({ number: 2, issue: { message: 'needs date' } })
+    expect(nextIssue(mixed, order, 'meta', { fields, field: 'date' })?.issue.at.id).toBe('b3')
+    // The cover selected with no field visited yet: its first issue.
+    expect(nextIssue(mixed, order, 'meta', { fields })).toMatchObject({ number: 1 })
+    // From the last block, round to the cover.
+    expect(nextIssue(mixed, order, 'b4', { fields })).toMatchObject({ number: 1 })
+  })
+
+  it('skips issues with nowhere to go', () => {
+    expect(nextIssue([issue('gone'), issue('b3')], order, null)).toMatchObject({ number: 1, total: 2, issue: { at: { id: 'b3' } } })
+    expect(nextIssue([issue('gone')], order, null)).toBeNull()
     expect(nextIssue([], order, 'b1')).toBeNull()
   })
 })

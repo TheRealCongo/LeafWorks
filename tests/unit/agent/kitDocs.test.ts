@@ -149,7 +149,8 @@ describe('a document from answers', () => {
     const messages = errorsOf(d.text).filter((i) => i.code === 'kit-unanswered').map((i) => i.message)
     const left = example.types.find((t) => t.id === 'mfr')!.parts.filter((p) => !p.optional && !['title', 'purpose', 'scope'].includes(p.id))
     expect(d.unanswered).toBe(left.length)
-    for (const p of left) expect(messages.some((m) => m.includes(`[${p.question}]`)), p.id).toBe(true)
+    // In the text the question is quoted in its brackets; on the cover the message names the field and quotes it.
+    for (const p of left) expect(messages.some((m) => m.includes(`[${p.question}]`) || m.includes(`still asks "${p.question}"`)), p.id).toBe(true)
   })
 
   it('works for a kit that is not the example kit', () => {

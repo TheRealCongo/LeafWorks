@@ -47,7 +47,11 @@ describe('what each rule reports', () => {
   it('missing-meta names the key and points at its line', () => {
     const r = of(check('missing-meta.fail'), 'missing-meta')
     expect(r.map((i) => [i.severity, i.at.label, i.at.line])).toEqual([['error', 'authority', 1], ['error', 'date', 5]])
-    expect(r[0].message).toBe('The front matter has no authority, which the Guide style needs. Add "authority: ..." between the --- lines at the top.')
+    // Plain words that say where to type it on the Write page; an empty field and a missing one read the same.
+    expect(r.map((i) => i.message)).toEqual([
+      'The Guide style needs a status statement: type it on the cover.',
+      'The Guide style needs a date: type it in the Inspector, under Date.'
+    ])
   })
 
   it('unknown-style names the style the document asks for and the one it prints in (B53)', () => {

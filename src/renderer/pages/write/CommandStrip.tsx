@@ -9,7 +9,8 @@ import { useEffect, useState } from 'react'
 import { Selection } from '@tiptap/pm/state'
 import type { EditorView } from '@tiptap/pm/view'
 import type { SpellingHit } from '@shared/api'
-import { session, useDocs } from '../../store/documents'
+import { COVER, session, useDocs } from '../../store/documents'
+import { useCoverName } from './Cover'
 import {
   BLOCK_COMMANDS, GLOBAL_COMMANDS, KIND_NAME, TURN_INTO, blockedReason, findBlockCommand, installBlockCommands, readCaret, runBlockCommand, useBlockUi,
   type BlockCommand, type Caret, type SpellHit
@@ -58,7 +59,17 @@ export function CommandStrip(): JSX.Element | null {
   // The strip redraws when the document is saved (Replace image needs a path).
   useDocs((s) => s.docs.find((d) => d.id === s.focused)?.path)
   const caret = useCaret(focused)
+  const coverOn = useDocs((s) => s.selected === COVER)
+  const coverName = useCoverName()
   const s = session(focused)
+  // The cover selected: its name, and no commands (its lines are typed in place; the Inspector has the rest).
+  if (s && coverOn) {
+    return (
+      <div className="cmd-strip" role="toolbar" aria-label={`Commands for the ${coverName.toLowerCase()}`} data-strip="cover">
+        <span className="cap">{coverName}</span>
+      </div>
+    )
+  }
   if (!s || !caret) return null
   const list = BLOCK_COMMANDS.filter((c) => !IN_FORMAT_BAR.has(c.id) && c.appliesTo(caret))
   if (!list.length) return null

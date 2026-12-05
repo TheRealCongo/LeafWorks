@@ -13,6 +13,7 @@ import { closeAllPdfs, closePdf, focusedPdf, redoPdf, savePdf, undoPdf, usePdfs 
 import { setUi } from '../../store/pdfUi'
 import { setPage, usePages } from '../../store/pages'
 import { registerBottomItem, registerCommand } from '../../ui/registry'
+import { modalOpen } from '../../ui/dialogs'
 import { openFind } from './EditorPane'
 import { openHistory } from './HistoryDialog'
 
@@ -103,6 +104,21 @@ export function installFileCommands(): void {
     when: () => !!(focusedSession()?.path ?? (onWord() && focusedWord()?.path)),
     why: 'Save the document first: history is kept for saved files.',
     run: () => openHistory(useDocs.getState().focused ?? focusedWord()!.id)
+  })
+
+  // Ctrl+Z and Ctrl+Y with the focus on no text (a button, the page after a style switch): the TG document in front's
+  // Undo and Redo, so "Ctrl+Z switches it back" holds wherever the switch was made. A field keeps its own.
+  window.addEventListener('keydown', (e) => {
+    if (e.defaultPrevented || modalOpen() || !(e.ctrlKey || e.metaKey) || e.altKey) return
+    const k = e.key.toLowerCase()
+    const again = k === 'y' || (k === 'z' && e.shiftKey)
+    if (k !== 'z' && !again) return
+    const t = e.target
+    if (t instanceof HTMLElement && (t.isContentEditable || !!t.closest('input, textarea, select'))) return
+    if (usePages.getState().page === 'pdf' || !useDocs.getState().focused) return
+    e.preventDefault()
+    if (again) redo()
+    else undo()
   })
 
   registerBottomItem({ id: 'new', side: 'left', order: 10, Component: NewButton })

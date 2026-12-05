@@ -91,7 +91,7 @@ export function buildExportRequest(doc: PressDoc, style: StyleManifest, printCss
 /** Export is blocked when the style requires `release` and the document has none. The sentence says what to do. */
 export function exportBlocked(doc: PressDoc, style: StyleManifest = styleForDoc(doc)): string | null {
   if (style.structure.requiredMeta.includes('release') && !getMeta(doc, 'release')) {
-    return `The ${style.name} style needs a release (public or unit) in the front matter before it can be exported.`
+    return `The ${style.name} style needs a release before it can be exported: pick Public or Unit in the Inspector, under Release.`
   }
   return null
 }

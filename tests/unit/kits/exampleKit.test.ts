@@ -208,7 +208,8 @@ describe('the example kit', () => {
         const required = t.parts.filter((p) => !p.optional)
         const text = fillBlank(t, required.map((p) => p.id))
         const unanswered = preflightSource(parseTg(text)).issues.filter((i) => i.code === 'kit-unanswered' && i.severity === 'error')
-        const quoted = new Set(unanswered.map((i) => /"\[(.*)\]"/.exec(i.message)?.[1]))
+        // In the text the question is quoted in its brackets; on the cover the message names the field ("still asks").
+        const quoted = new Set(unanswered.map((i) => /"\[(.*)\]"|still asks "(.*)":/.exec(i.message)?.slice(1).find(Boolean)))
         for (const p of required) expect(quoted, `part ${p.id} left no error`).toContain(p.question)
       })
 

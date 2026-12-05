@@ -1,7 +1,8 @@
 /**
- * The Inspector: the selected block's properties. Every edit goes
- * through an op (replaceBlocks) when the field is committed (Enter or leaving the field), so it is one undo step.
- * Text fields take TG inline markup (**bold**, *italic*, [link](https://...)).
+ * The Inspector: the selected block's properties, or the cover's fields when the cover is selected (Cover.tsx). A
+ * block's edits go through an op (replaceBlocks) when the field is committed (Enter or leaving the field), so each is one
+ * undo step; its text fields take TG inline markup (**bold**, *italic*, [link](https://...)). The cover's fields are
+ * plain text.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { ImagePlus, Minus, Plus } from 'lucide-react'
@@ -10,8 +11,9 @@ import { parseInline, plainText, serializeInline } from '@shared/tg/inline'
 import { canonicalBlock } from '@shared/tg/serialize'
 import { replaceBlocks } from '@shared/ops/docOps'
 import { Pane } from '../../ui/Pane'
-import { apply, currentDoc, info, useDocs } from '../../store/documents'
+import { apply, COVER, currentDoc, info, useDocs } from '../../store/documents'
 import { notify } from '../../store/notices'
+import { CoverPanel, useCoverName } from './Cover'
 
 /** Replaces one block with an edited copy, as an op; keeps the Inspector on the new block. */
 export function commit(docId: string, next: Block): void {
@@ -274,10 +276,19 @@ export function InspectorPane(): JSX.Element {
   const focused = useDocs((s) => s.focused)
   const selected = useDocs((s) => s.selected)
   const issues = useDocs((s) => s.docs.find((d) => d.id === s.focused)?.issues)
+  const coverName = useCoverName()
   const block = useMemo(() => {
     const d: PressDoc | null = focused ? currentDoc(focused) : null
     return d?.blocks.find((b) => b.id === selected) ?? null
   }, [focused, selected, issues]) // eslint-disable-line react-hooks/exhaustive-deps
+  // The cover selected: its fields that don't print on it (src/renderer/pages/write/Cover.tsx).
+  if (focused && selected === COVER) {
+    return (
+      <Pane id="inspector" title="Inspector" badge={coverName}>
+        <CoverPanel key={focused} docId={focused} />
+      </Pane>
+    )
+  }
   return (
     <Pane id="inspector" title="Inspector" badge={block ? KIND[block.type] : undefined}>
       {!block || !focused ? (

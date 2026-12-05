@@ -1,0 +1,136 @@
+/* The cover on the Write page (Cover.tsx): drawn at the top of the Draft as the style prints it, and the Inspector's
+   cover fields. The cover's sizes are print.css's values in points, scaled to the Draft's text column (576 px for the
+   485.28 pt text block); its colours are the paper's, not the theme's. No p, h1 or data-tg elements here: those are
+   the text's own. */
+
+.lw-cover-wrap { position: relative; white-space: normal; }
+.lw-cover { --pt: 1.187px; position: relative; display: flow-root; color: #000000; cursor: default;
+  font: 400 calc(10.5 * var(--pt))/calc(14.2 * var(--pt)) 'Liberation Sans', Arial, sans-serif; }
+.lw-cover::before { content: attr(data-tag); position: absolute; left: calc(-1 * var(--gutter, 64px)); top: 0; width: calc(var(--gutter, 64px) - 8px);
+  font: 500 10px/1.4 'Roboto Mono', Consolas, monospace; letter-spacing: 0.04em; text-transform: uppercase; color: var(--caption, #5b6570); pointer-events: none; }
+.lw-cover.lw-sel { outline: 2px solid var(--amber, #d9892b); outline-offset: 10px; }
+.lw-cover .cover-title .line { display: block; }
+/* The cover is a page of its own: drawn like a page break, but it is not one of the text's blocks. */
+.lw-cover-break { position: relative; height: 18px; margin: 26px 0 8px; border-top: 1px dashed var(--caption, #5b6570); cursor: default; }
+.lw-cover-break::after { content: 'Page break'; position: absolute; top: 2px; left: 50%; transform: translateX(-50%); padding: 0 6px; background: #ffffff;
+  color: var(--caption, #5b6570); font: 400 10px/1.4 'Roboto Mono', Consolas, monospace; text-transform: uppercase; }
+
+/* Guide (resources/styles/guide/print.css, DEFAULT_COVER) */
+.lw-cover[data-cover='guide'] .lw-logo { display: block; width: calc(52 * var(--pt)); height: calc(52 * var(--pt)); margin: calc(22 * var(--pt)) auto calc(12 * var(--pt)); object-fit: contain; cursor: pointer; }
+.lw-cover[data-cover='guide'] .cover-title { margin-top: calc(90 * var(--pt)); font: 700 calc(32 * var(--pt))/calc(38.4 * var(--pt)) 'Liberation Sans Narrow', 'Arial Narrow', sans-serif;
+  letter-spacing: calc(1.6 * var(--pt)); text-transform: uppercase; color: #12161b; text-align: center; }
+.lw-cover[data-cover='guide'] .lw-logo + .cover-title { margin-top: 0; }
+.lw-cover[data-cover='guide'] .cover-subtitle { display: block; margin-bottom: calc(22 * var(--pt)); font: 700 calc(11 * var(--pt))/calc(13.2 * var(--pt)) 'Liberation Sans Narrow', 'Arial Narrow', sans-serif;
+  letter-spacing: calc(1.76 * var(--pt)); text-transform: uppercase; color: #d9892b; text-align: center; }
+.lw-cover[data-cover='guide'] .cover-band { width: 50%; height: calc(19 * var(--pt)); box-sizing: border-box; margin: 0 0 calc(4 * var(--pt)); padding: 0 calc(12 * var(--pt)) 0 calc(9 * var(--pt));
+  border-left: calc(3 * var(--pt)) solid #d9892b; background: linear-gradient(to right, #f4dcbf, #ffffff 70%);
+  font: 700 calc(10.5 * var(--pt))/calc(19 * var(--pt)) 'Liberation Sans Narrow', 'Arial Narrow', sans-serif; letter-spacing: 0.08em; text-transform: uppercase; color: #12161b; white-space: nowrap; overflow: hidden; }
+.lw-cover[data-cover='guide'] .contents { display: block; margin-bottom: calc(16 * var(--pt)); }
+.lw-cover[data-cover='guide'] .toc { display: flex; align-items: baseline; height: calc(23 * var(--pt)); box-sizing: border-box; padding: calc(8 * var(--pt)) 0 calc(4 * var(--pt));
+  border-bottom: calc(0.5 * var(--pt)) solid #d3d8dd; font-size: calc(10.1 * var(--pt)); line-height: calc(11 * var(--pt)); color: #000000; }
+.lw-cover[data-cover='guide'] .toc::before { content: attr(data-num); flex: none; width: calc(30 * var(--pt)); position: relative; top: calc(-1.3 * var(--pt));
+  font: 400 calc(9.5 * var(--pt))/calc(11 * var(--pt)) 'Liberation Mono', 'Roboto Mono', monospace; color: #d9892b; }
+.lw-cover[data-cover='guide'] .authority { display: block; margin-top: calc(4 * var(--pt)); font-size: calc(8.7 * var(--pt)); line-height: calc(11.2 * var(--pt)); color: #5b5b5b; text-align: justify; }
+
+/* Training Guide (resources/styles/training-guide/print.css, PUBLICATION_COVERS) */
+.lw-cover[data-cover='training-guide'] .lw-page { padding-top: calc(48 * var(--pt)); }
+.lw-cover[data-cover='training-guide'] .cover-unit { display: block; font: 700 calc(25 * var(--pt))/calc(29 * var(--pt)) 'Liberation Sans', Arial, sans-serif; text-align: center; }
+.lw-cover[data-cover='training-guide'] .cover-title { margin-top: calc(4 * var(--pt)); font: 700 calc(27 * var(--pt))/calc(31 * var(--pt)) 'Liberation Sans', Arial, sans-serif; text-align: center; }
+.lw-cover[data-cover='training-guide'] .cover-subtitle { display: block; margin-top: calc(6 * var(--pt)); font: 400 calc(12.5 * var(--pt))/calc(15 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #5b5b5b; text-align: center; }
+.lw-cover[data-cover='training-guide'] .cover-head { margin-top: calc(18 * var(--pt)); font: 700 calc(12 * var(--pt))/calc(15 * var(--pt)) 'Liberation Sans', Arial, sans-serif; }
+.lw-cover[data-cover='training-guide'] .contents { display: block; margin-top: calc(4 * var(--pt)); }
+.lw-cover[data-cover='training-guide'] .toc { display: flex; align-items: baseline; height: calc(27 * var(--pt)); box-sizing: border-box; padding: calc(10 * var(--pt)) 0 calc(4 * var(--pt));
+  font: 400 calc(10.1 * var(--pt))/calc(13 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #000000; }
+.lw-cover[data-cover='training-guide'] .toc:not([data-num='']) { text-transform: uppercase; }
+.lw-cover[data-cover='training-guide'] .authority { display: block; margin-top: calc(4 * var(--pt)); font: 400 calc(8.7 * var(--pt))/calc(11.2 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #5b5b5b; text-align: justify; }
+
+/* The publication header ([Unclassified], the distribution lines, the disclaimer): printed in the top margin of every page. */
+.lw-pubhead { display: block; text-align: center; cursor: pointer; border-radius: 2px; }
+.lw-pubhead:hover { outline: 1px dashed rgba(18, 22, 27, 0.32); outline-offset: 3px; }
+.lw-cover[data-cover='training-guide'] .lw-pubhead { padding-top: calc(6 * var(--pt)); margin-bottom: calc(30 * var(--pt)); }
+.lw-cover[data-cover='training-guide'] .pub-class { font: 700 calc(10 * var(--pt))/calc(12 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #7dbb68; }
+.lw-cover[data-cover='training-guide'] .pub-dist { font: italic 400 calc(7.6 * var(--pt))/calc(10.8 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #c8c8c8; }
+.lw-cover[data-cover='training-guide'] .pub-class + .pub-dist { margin-top: calc(8.9 * var(--pt)); }
+.lw-cover[data-cover='memo'] .lw-pubhead { margin-bottom: calc(28 * var(--pt)); }
+.lw-cover[data-cover='memo'] .pub-class { font: 700 calc(8 * var(--pt))/calc(10 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #4f8a58; }
+.lw-cover[data-cover='memo'] .pub-dist { font: italic 400 calc(6.6 * var(--pt))/calc(7.9 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #777777; }
+.lw-cover[data-cover='memo'] .pub-class + .pub-dist { margin-top: calc(1.6 * var(--pt)); }
+.lw-pubhead .lw-pub-empty { color: #b9c0c7; }
+
+/* Memorandum (resources/styles/memo/print.css): the first-page block */
+.lw-cover[data-cover='memo'] { padding-bottom: calc(18.3 * var(--pt)); font: 400 calc(10.2 * var(--pt))/calc(13.6 * var(--pt)) 'Liberation Sans', Arial, sans-serif; }
+.lw-cover[data-cover='memo'] .lw-page { margin: 0 calc(4.56 * var(--pt)); }
+.lw-cover[data-cover='memo'] .memo-office { display: flex; justify-content: space-between; gap: 18px; margin: 0 calc(9.14 * var(--pt)); font: 700 calc(10.5 * var(--pt))/calc(13 * var(--pt)) 'Liberation Sans', Arial, sans-serif; }
+.lw-cover[data-cover='memo'] .memo-office .memo-date { font-weight: 400; text-align: right; }
+.lw-cover[data-cover='memo'] .memo-for, .lw-cover[data-cover='memo'] .memo-subject, .lw-cover[data-cover='memo'] .memo-contents-head { font: 700 calc(10.5 * var(--pt))/calc(13 * var(--pt)) 'Liberation Sans', Arial, sans-serif; text-align: left; }
+.lw-cover[data-cover='memo'] .memo-for { margin-top: calc(18 * var(--pt)); }
+.lw-cover[data-cover='memo'] .memo-subject { margin-top: calc(13.6 * var(--pt)); }
+.lw-cover[data-cover='memo'] .memo-contents-head { margin-top: calc(16.5 * var(--pt)); }
+.lw-cover[data-cover='memo'] .contents { display: block; margin-top: calc(6.5 * var(--pt)); }
+.lw-cover[data-cover='memo'] .toc { display: flex; align-items: baseline; height: calc(17.2 * var(--pt)); box-sizing: border-box; padding-bottom: calc(6.6 * var(--pt));
+  font: 400 calc(8.8 * var(--pt))/calc(10.6 * var(--pt)) 'Liberation Sans', Arial, sans-serif; color: #000000; }
+
+/* The contents: made from the headings, never typed */
+.lw-cover .contents { border-radius: 2px; }
+.lw-cover .contents:hover { outline: 1px dotted rgba(18, 22, 27, 0.32); outline-offset: 3px; }
+.lw-cover .toc { cursor: pointer; }
+.lw-cover .toc:hover { background: rgba(217, 137, 43, 0.09); }
+.lw-toc-empty { display: block; padding: 6px 0; color: #9aa3ad; font: italic 12px/1.4 var(--font-ui); }
+
+/* Paper, OPORD and a style without a cover: a slim strip of the details that don't print */
+.lw-details { position: relative; display: grid; gap: 6px; margin: 0 0 24px; padding: 8px 12px 10px; background: #f4f6f8; border: 1px solid #dadfe4; border-radius: 4px;
+  white-space: normal; font: 400 12.5px/1.4 var(--font-ui); color: #14171b; cursor: default; }
+.lw-details.lw-sel { outline: 2px solid var(--amber, #d9892b); outline-offset: 3px; }
+.lw-details .cap { font: 600 11px/1.2 var(--font-ui); color: #555d66; }
+.lw-details .row { display: grid; grid-template-columns: 40px minmax(0, 1fr); align-items: baseline; gap: 10px; }
+.lw-details .lab { color: #666e77; font-size: 12px; }
+.lw-details .lw-f { display: block; padding: 3px 7px; background: #ffffff; border: 1px solid #dadfe4; border-radius: 4px; font: 600 14px/1.35 var(--font-ui); color: #14171b; }
+.lw-details .note { color: #666e77; font-size: 11.5px; }
+
+/* A line of the cover, typed in place */
+.lw-f { outline: none; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; border-radius: 2px; }
+.lw-cover .lw-f { min-height: 1em; }
+.lw-cover .lw-f:hover { outline: 1px dashed rgba(18, 22, 27, 0.36); outline-offset: 2px; }
+.lw-cover .lw-f:focus { outline: 1.5px solid rgba(var(--accent-rgb), 0.95); outline-offset: 2px; background: rgba(var(--accent-rgb), 0.07); }
+.lw-details .lw-f:focus { border-color: rgb(var(--accent-rgb)); box-shadow: 0 0 0 1px rgb(var(--accent-rgb)); }
+.lw-f:empty::before { content: attr(data-hint); color: #9aa3ad; font-style: italic; font-weight: 400; letter-spacing: 0; text-transform: none; pointer-events: none; }
+.lw-f[data-ask-whole]:empty::before { color: #a8640f; }
+.lw-f.lw-bad:empty::before { color: #c9362b; }
+.lw-ask { padding: 0 2px; border-bottom: 1.5px dashed #c98a2e; border-radius: 2px; background: rgba(217, 137, 43, 0.1); color: #a8640f;
+  font-style: italic; font-weight: 400; letter-spacing: 0; text-transform: none; cursor: text; }
+.lw-ask:hover { background: rgba(217, 137, 43, 0.2); }
+.lw-cover .lw-f.lw-inline { display: inline; }
+.lw-logo-add { position: absolute; top: -2px; left: 50%; transform: translateX(-50%); display: none; align-items: center; gap: 6px; padding: 3px 10px; z-index: 2;
+  border: 1px dashed #9aa3ad; border-radius: 12px; background: #ffffff; color: #555d66; font: 600 11.5px/1.3 var(--font-ui); cursor: pointer; }
+.lw-logo-add svg { width: 13px; height: 13px; }
+.lw-cover.lw-sel .lw-logo-add, .lw-cover:hover .lw-logo-add { display: inline-flex; }
+/* A field with an issue: a red dot in the margin; a click goes to the field. */
+.lw-gmark { position: absolute; left: -30px; width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #c9362b; box-shadow: 0 0 0 2px #ffffff; cursor: pointer; z-index: 3; }
+.lw-flash { animation: lw-flash 1.3s ease-out 1; }
+@keyframes lw-flash { 0% { box-shadow: 0 0 0 5px rgba(217, 137, 43, 0.6); } 100% { box-shadow: 0 0 0 5px rgba(217, 137, 43, 0); } }
+
+/* The Inspector: the details that don't print on the cover */
+.inspector .lw-ce { display: block; height: auto; min-height: 28px; padding: 4px 8px; line-height: 1.4; white-space: pre-wrap; overflow-wrap: anywhere; cursor: text; user-select: text; }
+.inspector .lw-ce:empty::before { content: attr(data-hint); color: var(--faint); font-style: italic; pointer-events: none; }
+.inspector .lw-ce[data-ask-whole]:empty::before { color: var(--warn); }
+.inspector .lw-ce .lw-ask { color: var(--warn); border-bottom-color: var(--warn); background: rgba(var(--accent-rgb), 0.08); }
+.inspector .lw-ce:focus { border-color: var(--app, var(--accent)); box-shadow: 0 0 0 1px var(--app, var(--accent)); outline: none; }
+.inspector .insp-field.lw-bad .lw-ce { border-color: var(--off); }
+.inspector .lw-msg { color: var(--off); font-size: 11.5px; line-height: 1.4; }
+.inspector .lw-intro { margin: 0; color: var(--dim); font-size: 12px; line-height: 1.45; }
+.inspector .lw-sig { display: grid; gap: 3px; }
+.inspector .lw-sig .sub { display: block; margin: 3px 0 2px; color: var(--dim); font-size: 10.5px; }
+.inspector .lw-logo-box { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.inspector .lw-logo-thumb { flex: none; width: 46px; height: 46px; display: grid; place-items: center; border: 1px solid var(--rule); border-radius: 4px; background: #ffffff; overflow: hidden; }
+.inspector .lw-logo-thumb img { max-width: 100%; max-height: 100%; }
+.inspector .lw-logo-thumb.none { background: var(--field); color: var(--faint); }
+.inspector .lw-logo-thumb.none svg { width: 18px; height: 18px; }
+.inspector .lw-logo-name { min-width: 0; color: var(--muted); font-size: 12px; overflow-wrap: anywhere; }
+.inspector .row-ctl { flex-wrap: wrap; }
+.inspector .lw-check { display: flex; align-items: center; gap: 8px; color: var(--fg); font-size: 12.5px; cursor: pointer; }
+.inspector .lw-check input { accent-color: var(--app, var(--accent)); width: 14px; height: 14px; margin: 0; }
+.inspector .lw-kept { display: grid; gap: 6px; padding: 8px 9px; border: 1px dashed var(--rule); border-radius: 4px; }
+.inspector .lw-kept .btn { justify-self: start; }
+
+/* The Outline's Cover row */
+.ol-row.k-cover { margin-top: 2px; }

@@ -14,7 +14,8 @@ import { redoDepth, undoDepth } from '@tiptap/pm/history'
 import type { Block } from '@shared/tg/model'
 import type { TextBlockType } from '@shared/ops/docOps'
 import { hasFormatting } from '../../editor/format'
-import { session, useDocs, type Session } from '../../store/documents'
+import { COVER, session, useDocs, type Session } from '../../store/documents'
+import { useCoverName } from './Cover'
 import { notify } from '../../store/notices'
 import { runCommand } from '../../ui/registry'
 import { focusText } from './CommandStrip'
@@ -94,6 +95,9 @@ function press(c: BlockCommand, why: string | null): void {
 export function FormatBar(): JSX.Element | null {
   const focused = useDocs((s) => s.focused)
   const bar = useBarState(focused)
+  // With the cover selected the bar's commands wait (blockCommands.ts COVER_WHY), and the style says what is selected.
+  const coverOn = useDocs((s) => s.selected === COVER)
+  const coverName = useCoverName()
   const styleOpen = useBlockUi((s) => s.turnInto)
   const partsOpen = useBlockUi((s) => s.parts)
   const styleBtn = useRef<HTMLButtonElement>(null)
@@ -210,7 +214,7 @@ export function FormatBar(): JSX.Element | null {
           type="button"
           className="btn lw-fmt-style"
           data-command="write.turnInto"
-          aria-label={`Paragraph style: ${caret ? styleName(caret.type) : 'none'}`}
+          aria-label={`Paragraph style: ${coverOn ? coverName : caret ? styleName(caret.type) : 'none'}`}
           aria-haspopup="menu"
           aria-expanded={styleOpen}
           aria-disabled={turnWhy ? true : undefined}
@@ -218,7 +222,7 @@ export function FormatBar(): JSX.Element | null {
           data-what={turn.what}
           onClick={() => toggle('turnInto', turnWhy)}
         >
-          <span className="lbl">{caret ? styleName(caret.type) : 'Paragraph'}</span>
+          <span className="lbl">{coverOn ? coverName : caret ? styleName(caret.type) : 'Paragraph'}</span>
           <ChevronDown className="lw-fmt-chev" />
         </button>
       </span>

@@ -15,7 +15,8 @@
 import { plainText } from '../tg/inline'
 import { getMeta, type PressDoc } from '../tg/model'
 import { findRefs } from '../tg/refs'
-import { type Issue, type IssueCode, type Rule, type RuleContext, eachText, locate } from './rules'
+import { askMessage, isQuestion } from '../tg/cover'
+import { type Issue, type IssueCode, META_ID, type Rule, type RuleContext, eachText, locate } from './rules'
 
 /** The front matter's `kit` value of a document made from a writing kit: `<kit id>/<type id>`, such as `example/tg`. */
 export const KIT_KEY = /^[A-Za-z][\w-]*\/[A-Za-z][\w-]*$/
@@ -42,8 +43,12 @@ export const kitUnanswered: Rule = (ctx) => {
     let m: RegExpExecArray | null
     while ((m = BRACKETED.exec(text)) !== null) {
       const inner = m[1].trim()
-      if (!/[?.]$/.test(inner) || inner.split(/\s+/).length < 3) continue
-      out.push(issue('kit-unanswered', `"[${inner}]" is a question from the guided form that was never answered. Write the answer in its place, or take the line out.`, at))
+      if (!isQuestion(inner)) continue
+      // On the cover (a front-matter value) the field is named as the Write page shows it.
+      const message = at.id === META_ID && at.label
+        ? askMessage(at.label, ctx.style, inner)
+        : `"[${inner}]" is a question from the guided form that was never answered. Write the answer in its place, or take the line out.`
+      out.push(issue('kit-unanswered', message, at))
     }
   })
   return out

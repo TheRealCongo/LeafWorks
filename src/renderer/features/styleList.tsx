@@ -122,12 +122,19 @@ export function StylePopover({ close }: { close: () => void }): JSX.Element {
 
 // ---------------------------------------------------------------- New TG document
 
-/** A new TG document in this style, focused on the Write page. Returns its id. */
+/** A new TG document in this style, on the Write page with the caret in the cover's first line. Returns its id. */
 export function createTgDocument(styleId: string): string {
   const style = allStyles().find((s) => s.id === styleId) ?? PAPER_STYLE
   const id = newDocument('', newDocMeta(style))
   setPage('write')
-  requestAnimationFrame(() => session(id)?.editor.commands.focus('start'))
+  // Two frames: the Editor pane draws the cover once the document is in front.
+  requestAnimationFrame(() =>
+    requestAnimationFrame(() => {
+      const first = session(id)?.cover.querySelector<HTMLElement>('.lw-f')
+      if (first) first.focus()
+      else session(id)?.editor.commands.focus('start')
+    })
+  )
   return id
 }
 

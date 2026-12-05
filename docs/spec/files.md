@@ -259,7 +259,23 @@ LeafWorks reads that folder at start (the window and the command line) and again
 reloaded. A folder is used when its `style.json` has `format: 'press-style'`, `version` 1 (or none) and an `id` that is
 the folder's name and no built-in style's, and the folder has a `print.css`. Other fields that are missing or wrong come
 from Paper. Library › Styles lists every folder it can't use, and every replaced field, with the reason. A document
-names a user style by its id in `style:`; an id nobody has still falls back to Paper.
+names a user style by its id in `style:`; an id nobody has still falls back to Paper, with the Preflight warning
+`unknown-style` and, on the Write page, a bar that offers Training Guide or Memorandum (a Bifrost Press file names
+`tfh-guide` or `tfh-memo`).
+
+**Picking a style** (New TG document, the Style readout, Library › Styles "Use for this document", that bar;
+`src/shared/styles/switch.ts`) writes `style: <id>` and, for each key the style's `requiredMeta` lists that the document
+lacks, the key with an empty value, as one undo step. Every other key stays, so a key the new style doesn't use prints
+again when the document goes back to a style that does; the Inspector lists the filled ones under "Not used by <style>"
+with Remove them. A new document starts with `style` and its required keys, empty, and counts as unchanged.
+
+**The cover on the Write page** (`src/shared/tg/cover.ts`, `src/renderer/pages/write/Cover.tsx`): the front matter is
+the editor document's `meta` attribute, so every change to it is an undo step that marks the document unsaved. The
+cover is drawn at the top of the Draft per style (Guide, Training Guide, the memorandum's first page; Document details
+for a style without a cover) and the keys it prints are typed in place; the Inspector holds the rest. `cover_title`
+lines are split on `|`. A value that is only a guided form's question (`[What is ...?]`) shows empty with the question
+as its hint; a question inside a value is a blank to type over. Preflight's front-matter messages name the field as
+the page shows it, and F8 goes to the field.
 
 - A user style's files are served as `press-res://styles/<id>/<file>`, the same address as a built-in style's, so its
   `url()`s (`fonts/...`, `press-res://fonts/...`) work the same way. Its `screen.css` is added to the window for the

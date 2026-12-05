@@ -153,23 +153,26 @@ export function applyDocToEditor(editor: Editor, next: PressDoc, link: TgSession
   const schema = state.schema
   rememberSources(next, link.keep)
   const old = editorDoc(state).blocks
-  let i = 0
-  while (i < old.length && i < next.blocks.length && old[i].id === next.blocks[i].id && sameBlock(old[i], next.blocks[i])) i++
-  let j = 0
-  while (
-    j < old.length - i && j < next.blocks.length - i &&
-    old[old.length - 1 - j].id === next.blocks[next.blocks.length - 1 - j].id &&
-    sameBlock(old[old.length - 1 - j], next.blocks[next.blocks.length - 1 - j])
-  ) j++
-  let from = 0
-  for (let k = 0; k < i; k++) from += cur.child(k).nodeSize
-  let to = from
-  for (let k = i; k < cur.childCount - j; k++) to += cur.child(k).nodeSize
-  const nodes = next.blocks.slice(i, next.blocks.length - j).map((b) => blockToPm(schema, b))
   let tr = state.tr
-  if (nodes.length || to > from) {
-    if (!nodes.length && cur.childCount - j - i === cur.childCount) nodes.push(blockToPm(schema, { id: newId('b_'), type: 'para', numbered: false, label: null, text: [] }))
-    tr.replaceWith(from, to, nodes)
+  // An op on the front matter alone (a cover field, set_meta) gives back the same blocks: nothing to compare.
+  if (old !== next.blocks) {
+    let i = 0
+    while (i < old.length && i < next.blocks.length && old[i].id === next.blocks[i].id && sameBlock(old[i], next.blocks[i])) i++
+    let j = 0
+    while (
+      j < old.length - i && j < next.blocks.length - i &&
+      old[old.length - 1 - j].id === next.blocks[next.blocks.length - 1 - j].id &&
+      sameBlock(old[old.length - 1 - j], next.blocks[next.blocks.length - 1 - j])
+    ) j++
+    let from = 0
+    for (let k = 0; k < i; k++) from += cur.child(k).nodeSize
+    let to = from
+    for (let k = i; k < cur.childCount - j; k++) to += cur.child(k).nodeSize
+    const nodes = next.blocks.slice(i, next.blocks.length - j).map((b) => blockToPm(schema, b))
+    if (nodes.length || to > from) {
+      if (!nodes.length && cur.childCount - j - i === cur.childCount) nodes.push(blockToPm(schema, { id: newId('b_'), type: 'para', numbered: false, label: null, text: [] }))
+      tr.replaceWith(from, to, nodes)
+    }
   }
   // The front matter is the document's attribute: a change to it is a step, so it undoes and counts as a change.
   if (!sameMeta(metaOf(cur), next.meta)) tr.setDocAttribute('meta', next.meta)

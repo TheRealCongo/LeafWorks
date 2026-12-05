@@ -114,7 +114,8 @@ describe('a kit document checked by preflight, headless', () => {
     expect(p.errors).toBeGreaterThanOrEqual(r.unanswered)
     const open = p.issues.filter((i) => i.code === 'kit-unanswered')
     expect(open.length).toBeGreaterThan(0)
-    expect(open.some((i) => i.message.includes('[What is the full title of that source?]'))).toBe(true)
+    // A question left on the cover (the second distribution line) is named by its field.
+    expect(open.some((i) => i.message.includes('still asks "What is the full title of that source?"'))).toBe(true)
     expect(open.every((i) => i.severity === 'error')).toBe(true)
   })
 

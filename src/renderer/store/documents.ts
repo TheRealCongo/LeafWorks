@@ -14,7 +14,7 @@ import { parseTg } from '@shared/tg/parse'
 import { serializeTg } from '@shared/tg/serialize'
 import { plainText } from '@shared/tg/inline'
 import { carryIds } from '@shared/tg/carryIds'
-import { OpError, type OpResult } from '@shared/ops/docOps'
+import { OpError, setMeta, type OpResult } from '@shared/ops/docOps'
 import { preflightSource, type PreflightResult } from '@shared/preflight/source'
 import { styleForDoc, unknownStyleOf } from '@shared/styles/manifest'
 import { mergeTg, mergedText, resolveMerge, type MergeResult } from '@shared/merge'
@@ -23,6 +23,7 @@ import type { HistoryEntry } from '@shared/api'
 import { docToPm, rememberSources } from '../editor/pm'
 import { applyDocToEditor, editorDoc, setDocPath, TgDoc, TgKeys, type TgSessionLink } from '../editor/extensions'
 import { TgComments } from '../editor/decorations/comments'
+import { TgCover } from '../editor/cover'
 import { TgFind } from '../editor/find'
 import { TgSuggestions } from '../editor/decorations/suggestions'
 import { tgExtensions, type TgContext } from '../editor/schema'
@@ -50,9 +51,15 @@ export interface DocInfo {
 interface DocsState {
   docs: DocInfo[]
   focused: string | null
-  /** The focused document's selected top-level block (Outline and Inspector follow it). */
+  /**
+   * The focused document's selected top-level block (Outline and Inspector follow it), or COVER when its cover is
+   * selected (a field on the cover, the Outline's Cover row, the Inspector's cover fields).
+   */
   selected: string | null
 }
+
+/** `selected` when the cover is selected: the id preflight gives the front matter's issues (META_ID). */
+export const COVER = 'meta'
 
 export const useDocs = create<DocsState>(() => ({ docs: [], focused: null, selected: null }))
 
@@ -62,6 +69,10 @@ export interface Session {
   editor: Editor
   /** The element the editor draws into; the Editor pane adopts it while the document is focused. */
   host: HTMLDivElement
+  /** The cover's element at the top of the Draft (editor/cover.ts); the Editor pane draws the cover into it. */
+  cover: HTMLDivElement
+  /** Whether the cover was selected when the document was last in front, so it is again when it comes back. */
+  coverOn: boolean
   context: TgContext
   link: TgSessionLink
   /** The ProseMirror document as last loaded or saved: dirty is "not equal to this". */
@@ -217,6 +228,24 @@ function selectedBlock(s: Session): string | null {
   return (node?.attrs.id as string | undefined) ?? null
 }
 
+/** Selects the cover (COVER) or a block of a document; the Outline and the Inspector follow the focused one's. */
+function select(s: Session, sel: string | null): void {
+  s.coverOn = sel === COVER
+  if (useDocs.getState().focused === s.id && useDocs.getState().selected !== sel) useDocs.setState({ selected: sel })
+}
+
+/** The block the caret is in, whatever is selected (the cover may be). */
+export function caretBlock(id: string | null = useDocs.getState().focused): string | null {
+  const s = session(id)
+  return s ? selectedBlock(s) : null
+}
+
+/** Selects the cover of a document: a field on it, the Outline's Cover row. */
+export function selectCover(id: string | null = useDocs.getState().focused): void {
+  const s = session(id)
+  if (s) select(s, COVER)
+}
+
 function createSession(doc: PressDoc, text: string, path: string | null): Session {
   const id = newId('d_')
   const context: TgContext = { docPath: path }
@@ -225,7 +254,10 @@ function createSession(doc: PressDoc, text: string, path: string | null): Sessio
     initialDoc: doc,
     numbering: () => styleForDoc(sessions.get(id) ? editorDoc(sessions.get(id)!.editor.state) : doc).structure.numbering
   }
-  const extensions = tgExtensions(context, [TgDoc.configure({ link }), TgKeys, TgFind, TgSuggestions, TgComments])
+  const cover = document.createElement('div')
+  cover.className = 'lw-cover-wrap'
+  cover.dataset.coverFor = id
+  const extensions = tgExtensions(context, [TgDoc.configure({ link }), TgKeys, TgFind, TgSuggestions, TgComments, TgCover.configure({ el: cover })])
   const schema = getSchema(extensions)
   const host = document.createElement('div')
   host.className = 'doc-host'
@@ -236,7 +268,7 @@ function createSession(doc: PressDoc, text: string, path: string | null): Sessio
     injectCSS: false,
     editorProps: { attributes: { class: 'doc-surface', spellcheck: 'true', 'data-doc': id } }
   })
-  const s: Session = { id, path, editor, host, context, link, saved: editor.state.doc, baseText: text, group: null, timer: null, checkTimer: null }
+  const s: Session = { id, path, editor, host, cover, coverOn: true, context, link, saved: editor.state.doc, baseText: text, group: null, timer: null, checkTimer: null }
   markStyle(editor, doc)
   if (window.__pressTest) {
     const view = editor.view
@@ -253,18 +285,21 @@ function createSession(doc: PressDoc, text: string, path: string | null): Sessio
       scheduleCheck(s)
       for (const h of hooks) h.change?.(id)
     }
-    if (useDocs.getState().focused === id) {
-      const sel = selectedBlock(s)
-      if (sel !== useDocs.getState().selected) useDocs.setState({ selected: sel })
-    }
+    // A cover change (typed on the cover, or its Undo) selects the cover; the caret moving, or the text changing,
+    // selects the block the caret is in. Other steps (find, comments) leave the selection as it is.
+    if (transaction.docChanged && transaction.before.attrs.meta !== transaction.doc.attrs.meta) select(s, COVER)
+    else if (transaction.docChanged || transaction.selectionSet) select(s, selectedBlock(s))
   })
+  // Back in the text (a click where the caret already was): the selection is its block again.
+  editor.on('focus', () => select(s, selectedBlock(s)))
   sessions.set(id, s)
   return s
 }
 
 function addDoc(s: Session, doc: PressDoc): void {
   const d: DocInfo = { id: s.id, path: s.path, name: nameOf(s.path), dirty: false, ...styleInfo(doc), words: countWords(doc), issues: null, banner: null }
-  useDocs.setState((st) => ({ docs: [...st.docs, d], focused: s.id, selected: null }))
+  // A document opens with its cover selected, so the Inspector shows its fields.
+  useDocs.setState((st) => ({ docs: [...st.docs, d], focused: s.id, selected: COVER }))
   scheduleCheck(s)
   updateTitle()
   for (const h of hooks) h.open?.(s.id)
@@ -333,8 +368,9 @@ export function onFirstSave(fn: FirstSaveHook): () => void {
 }
 
 export function focusDocument(id: string): void {
-  if (!sessions.has(id)) return
-  useDocs.setState({ focused: id, selected: selectedBlock(sessions.get(id)!) })
+  const s = sessions.get(id)
+  if (!s) return
+  useDocs.setState({ focused: id, selected: s.coverOn ? COVER : selectedBlock(s) })
   updateTitle()
 }
 
@@ -407,7 +443,9 @@ export async function closeDocument(id: string): Promise<boolean> {
   sessions.delete(id)
   useDocs.setState((st) => {
     const docs = st.docs.filter((d) => d.id !== id)
-    return { docs, focused: st.focused === id ? (docs[docs.length - 1]?.id ?? null) : st.focused, selected: null }
+    const focused = st.focused === id ? (docs[docs.length - 1]?.id ?? null) : st.focused
+    const next = session(focused)
+    return { docs, focused, selected: next ? (next.coverOn ? COVER : selectedBlock(next)) : null }
   })
   updateTitle()
   return true
@@ -442,6 +480,30 @@ export function apply(id: string | null, op: (doc: PressDoc) => OpResult, opts: 
   const tr = applyDocToEditor(s.editor, r.doc, s.link, { merge })
   s.group = opts.group ? { id: opts.group, tr: merge ?? tr } : null
   return r
+}
+
+/** How often the focus has moved into or out of a field of a cover: typing joins one undo step only within one visit. */
+let coverVisit = 0
+export function coverFocusMoved(): void {
+  coverVisit++
+}
+const coverTyping = new Map<string, { group: string; key: string; visit: number; at: number; end: PmNode }>()
+
+/**
+ * Sets fields of a document's cover (front-matter values; null takes one out) as an undo step. With `typing`, the key
+ * being typed in, the change joins the previous one while it is the same field, in the same visit, within four seconds,
+ * and nothing else changed the document since: a word typed undoes as one step.
+ */
+export function setCoverFields(id: string, fields: Record<string, string | null>, typing?: string): void {
+  const s = sessions.get(id)
+  if (!s) return
+  const now = Date.now()
+  const last = typing ? coverTyping.get(id) : undefined
+  const join = !!last && last.key === typing && last.visit === coverVisit && now - last.at < 4000 && last.end === s.editor.state.doc
+  const group = join ? last!.group : newId('cg_')
+  if (!apply(id, (d) => setMeta(d, fields), { group })) return
+  if (typing) coverTyping.set(id, { group, key: typing, visit: coverVisit, at: now, end: s.editor.state.doc })
+  else coverTyping.delete(id)
 }
 
 /** Replaces the whole content with `doc` (reload, merge, restore) as one undo step, keeping ids where blocks match. */

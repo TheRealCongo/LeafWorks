@@ -6,6 +6,7 @@ import { getMeta } from '../tg/model'
 import { plainText } from '../tg/inline'
 import { findRefs, refFields } from '../tg/refs'
 import { type StyleManifest, type WordRule, unknownStyleOf } from '../styles/manifest'
+import { missingMessage } from '../tg/cover'
 import { TODO_PATTERNS } from '../styles/wordLists'
 
 // ---------------------------------------------------------------- types
@@ -113,13 +114,15 @@ export function eachText(ctx: RuleContext, fn: (text: string, at: Issue['at']) =
 
 // ---------------------------------------------------------------- rules
 
-/** A front-matter key the style requires is missing or empty. */
+/**
+ * A front-matter key the style requires is missing or empty. The message names the field as the Write page shows it and
+ * says where to type it (src/shared/tg/cover.ts); `at.label` is the key.
+ */
 export const missingMeta: Rule = (ctx) => {
   const out: Issue[] = []
   for (const key of ctx.style.structure.requiredMeta) {
     const v = getMeta(ctx.doc, key)
-    if (v === undefined) out.push(issue('missing-meta', 'error', `The front matter has no ${key}, which the ${ctx.style.name} style needs. Add "${key}: ..." between the --- lines at the top.`, { id: META_ID, label: key }))
-    else if (!v.trim()) out.push(issue('missing-meta', 'error', `The front matter's ${key} is empty, and the ${ctx.style.name} style needs it. Fill it in.`, { id: META_ID, label: key }))
+    if (v === undefined || !v.trim()) out.push(issue('missing-meta', 'error', missingMessage(key, ctx.style), { id: META_ID, label: key }))
   }
   return out
 }

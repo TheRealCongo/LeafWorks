@@ -10,6 +10,7 @@ import { DocTabs } from '../../ui/DocTabs'
 import { Pane } from '../../ui/Pane'
 import { closeDocument, focusDocument, keepMine, mergeFromDisk, reloadDocument, session, useDocs } from '../../store/documents'
 import { openNewTgDocument, switchStyle } from '../../features/styleList'
+import { CoverPortal } from './Cover'
 import { closeWord, dismissWordBanner, focusWord, newWordDocument, reloadWordFromDisk, useWords, wordSession } from '../../store/words'
 import { openHistory } from './HistoryDialog'
 import { pickAndOpen } from './fileCommands'
@@ -190,10 +191,12 @@ function EditorHost({ id }: { id: string }): JSX.Element {
       data-editor-host={id}
       onContextMenu={(e) => {
         const s = session(id)
-        if (s) openEditorMenu(e, s.editor.view)
+        // The cover's fields are not the text: its menu's commands would act on the text below.
+        if (s && !(e.target as Element).closest?.('.lw-cover-wrap')) openEditorMenu(e, s.editor.view)
       }}
     >
       <MarginPins id={id} />
+      <CoverPortal id={id} />
     </div>
   )
 }

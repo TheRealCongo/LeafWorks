@@ -113,6 +113,9 @@ test('an Outline drag is one undo step', async () => {
   const from = page.locator('[data-outline-num="1-3"]')
   const to = page.locator('[data-outline-num="1-9"]')
   await expect(from).toBeVisible()
+  // Both rows in view before the drag: a pane that scrolls in the middle of a drag drops it. (The Outline starts with
+  // the Cover row, so 1-9 sits just below the fold at the test window's size.)
+  await to.scrollIntoViewIfNeeded()
   await from.dragTo(to, { targetPosition: { x: 40, y: 12 } })
   await expect.poll(() => docText(page), { message: 'the drag moved the paragraph' }).not.toBe(original)
   await page.locator('.doc-surface').first().click({ position: { x: 300, y: 6 } })

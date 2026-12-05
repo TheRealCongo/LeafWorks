@@ -10,6 +10,12 @@ internal names (code, files, branches). Each section is one page of the tour, in
 Open a guide, an SOP or a briefing, or start a new one. Paragraph numbers, chapters, tables and figures are numbered for
 you. Add or move a paragraph and every number and every reference after it follows.
 
+## Pick a style, type the cover
+
+**New TG document** asks for a style first: Guide, Paper, OPORD, Training Guide, Memorandum or one of your own. The
+cover is drawn at the top of the page as it prints: click a line and type. **Style** in the top bar changes the style at
+any time, and the Inspector holds what doesn't print on the cover, such as the distribution lines and the signature.
+
 ## Check as you type
 
 The number of issues sits in the bar at the top. The Proof page lists what to fix, from a broken reference to a

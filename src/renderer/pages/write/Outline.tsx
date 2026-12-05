@@ -1,5 +1,5 @@
 /**
- * The Outline: front parts and parts, their sections, numbered paragraphs, tables and figures. Click to go to a
+ * The Outline: the cover first, then front parts and parts, their sections, numbered paragraphs, tables and figures. Click to go to a
  * block; drag a section or a paragraph to move it (moveBlocks). Each part shows its preflight issue count. The row of
  * the block at the top of the Editor is marked as the writer scrolls ("you are here"), a part folds and unfolds
  * (kept in memory for each document, not saved), and while Find has a query each part shows how many matches it holds.
@@ -14,8 +14,9 @@ import { plainText } from '@shared/tg/inline'
 import { moveBlocks } from '@shared/ops/docOps'
 import { findState, matchCounts } from '../../editor/find'
 import { Pane } from '../../ui/Pane'
-import { apply, currentDoc, revealBlock, session, useDocs, type Session } from '../../store/documents'
+import { apply, COVER, currentDoc, revealBlock, selectCover, session, useDocs, type Session } from '../../store/documents'
 import { useWords } from '../../store/words'
+import { useCoverName } from './Cover'
 import { WordOutline } from './WordOutline'
 
 export interface OutlineItem {
@@ -235,6 +236,55 @@ function findQuery(docId: string): boolean {
   return !!session(docId) && !!findState(session(docId)!.editor.state)?.opts.query
 }
 
+/**
+ * The first row: the cover (or the memorandum's first page, or Document details), with its issue count. A click selects
+ * it, so the Inspector shows its fields, and shows it at the top of the Editor.
+ */
+function CoverRow({ docId }: { docId: string }): JSX.Element {
+  const lit = useDocs((s) => s.selected === COVER)
+  const name = useCoverName()
+  const n = useDocs((s) => (s.docs.find((d) => d.id === docId)?.issues?.issues ?? []).filter((i) => i.at.id === COVER && i.severity !== 'info').length)
+  const errors = useDocs((s) => (s.docs.find((d) => d.id === docId)?.issues?.issues ?? []).some((i) => i.at.id === COVER && i.severity === 'error'))
+  const go = (): void => {
+    selectCover(docId)
+    const s = session(docId)
+    document.querySelector<HTMLElement>(`[data-editor-host="${docId}"]`)?.scrollTo({ top: 0 })
+    const el = s?.cover.firstElementChild
+    if (el) {
+      el.classList.remove('lw-flash')
+      void (el as HTMLElement).offsetWidth
+      el.classList.add('lw-flash')
+      setTimeout(() => el.classList.remove('lw-flash'), 1400)
+    }
+  }
+  return (
+    <li
+      role="treeitem"
+      aria-level={1}
+      aria-selected={lit}
+      className={lit ? 'ol-row l0 k-part k-cover lit' : 'ol-row l0 k-part k-cover'}
+      data-outline="cover"
+      tabIndex={-1}
+      onClick={go}
+      onKeyDown={(e) => {
+        const row = e.currentTarget
+        if (e.key === 'ArrowDown') (row.nextElementSibling as HTMLElement | null)?.focus()
+        else if (e.key === 'End') (row.parentElement?.lastElementChild as HTMLElement | null)?.focus()
+        else if (e.key === 'Enter' || e.key === ' ') go()
+        else return
+        e.preventDefault()
+      }}
+    >
+      <span className="txt">{name}</span>
+      {n > 0 && (
+        <span className={errors ? 'issues error num' : 'issues warn num'} title={`${n} issue${n === 1 ? '' : 's'}`}>
+          {n}
+        </span>
+      )}
+    </li>
+  )
+}
+
 /** The Outline pane: a Word document's headings when a Word document is in front, else the TG outline. */
 export function OutlinePane(): JSX.Element {
   const focused = useDocs((s) => s.focused)
@@ -289,6 +339,7 @@ function TgOutline(): JSX.Element {
     <Pane id="outline" title="Outline" badge={items.length ? String(items.filter((i) => i.kind === 'para').length) : undefined}>
       {!doc && <p className="placeholder-text">The outline of the open document shows here.</p>}
       <ul className="outline" role="tree" aria-label="Outline" ref={list}>
+        {doc && focused && <CoverRow docId={focused} />}
         {visible.map((it, index) => {
           const c = it.kind === 'part' ? parts.get(it.id) : undefined
           const draggable = it.kind === 'section' || it.kind === 'para'

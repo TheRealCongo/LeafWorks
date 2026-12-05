@@ -101,7 +101,14 @@ const CASES: Case[] = [
     pass: tg('1-1. Call "[Callsign] copies" over the net, see [1].\n'),
     messages: ['"[What does this guide teach, and to whom?]" is a question from the guided form that was never answered. Write the answer in its place, or take the line out.']
   },
-  { rule: 'an unanswered part in the front matter', code: 'kit-unanswered', fail: BASE_TG.replace('cover_subtitle: Sample - Revision 1.0', 'cover_subtitle: [What does the guide cover, in one line?]'), pass: BASE_TG },
+  {
+    rule: 'an unanswered part on the cover',
+    code: 'kit-unanswered',
+    fail: BASE_TG.replace('cover_subtitle: Sample - Revision 1.0', 'cover_subtitle: [What does the guide cover, in one line?]'),
+    pass: BASE_TG,
+    // Said as the cover's field, the way the Write page shows it.
+    messages: ['The subtitle still asks "What does the guide cover, in one line?": type your answer in its place.']
+  },
   { rule: 'an unanswered list part', code: 'kit-unanswered', fail: mfr('## 1. Purpose\n\n[What is the purpose of the memo?]\n\n## 2. Scope And Status\n\nText.\n'), pass: BASE_MFR }
 ]
 
