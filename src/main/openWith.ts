@@ -1,14 +1,16 @@
-// LeafWorks in Windows' "Open with" list for .docx, .pdf and .md, written by the program itself each time its window
-// starts, so an install that never ran LeafWorks-Setup (BaseWorks unpacks the zip) gets it too. The keys are the same
-// per-user ones build/installer.nsh writes, so a Setup install and a BaseWorks install never list LeafWorks twice, and
-// they point at the running LeafWorks.exe, so a moved or updated install corrects itself. Only Open with: never an
-// extension's default value or its UserChoice, so the program the user picked for these files stays theirs.
+// LeafWorks in Windows' "Open with" list for .docx, .pdf and .md, written by the program itself the first time its
+// window opens, so an install that never ran LeafWorks-Setup (BaseWorks unpacks the zip) gets it too. The keys are the
+// same per-user ones build/installer.nsh writes, so a Setup install and a BaseWorks install never list LeafWorks twice,
+// and they point at the running LeafWorks.exe. The path they point at is recorded in the settings folder
+// (open-with.txt); a later start with the same path does nothing, and a moved program writes them again. They stay
+// when LeafWorks closes. Only Open with: never an extension's default value or its UserChoice, so the program the user
+// picked for these files stays theirs.
 //
 // One hidden reg.exe imports a generated .reg file, after the window is up. A failure goes to open-with.log in the
 // settings folder and is never shown. Development and test runs, command-line starts and a build's own output folder
 // never write (shouldWriteOpenWith). Removing LeafWorks through BaseWorks leaves the entries behind (accepted).
 import { spawn } from 'child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, win32 } from 'path'
 
@@ -94,15 +96,31 @@ export function importReg(text: string): Promise<string | null> {
   })
 }
 
-/** From the window's start only: writes the entries for the running program; a failure goes to `log`. */
-export function writeOpenWith(s: OpenWithStart, log: string): void {
-  if (!shouldWriteOpenWith(s)) return
-  void importReg(openWithReg(s.exe)).then((e) => {
-    try {
-      if (e) writeFileSync(log, `${new Date().toISOString()} Open with entries not written: ${e}\r\n`)
-      else rmSync(log, { force: true })
-    } catch {
-      // Nowhere left to say it; the next start tries again.
+/** The program the entries were last written for, kept in LeafWorks' own settings folder. */
+export const RECORD = 'open-with.txt'
+/** Why the last write failed, beside it (removed after a good write). */
+export const LOG = 'open-with.log'
+
+/**
+ * From the window's start only: writes the entries the first time LeafWorks opens, and again only when the program
+ * has moved (the recorded path differs from the running one). Same path: nothing runs and the registry isn't
+ * touched. The entries stay when LeafWorks closes. `dir` is the settings folder; `run` imports the .reg (tests pass
+ * their own).
+ */
+export async function writeOpenWith(s: OpenWithStart, dir: string, run = importReg): Promise<'off' | 'same' | 'written' | 'failed'> {
+  if (!shouldWriteOpenWith(s)) return 'off'
+  const record = join(dir, RECORD)
+  const was = existsSync(record) ? readFileSync(record, 'utf8').trim() : ''
+  if (was.toLowerCase() === s.exe.toLowerCase()) return 'same'
+  const e = await run(openWithReg(s.exe))
+  try {
+    if (e) writeFileSync(join(dir, LOG), `${new Date().toISOString()} Open with entries not written: ${e}\r\n`)
+    else {
+      writeFileSync(record, s.exe)
+      rmSync(join(dir, LOG), { force: true })
     }
-  })
+  } catch {
+    // Nowhere left to say it; the next start tries again.
+  }
+  return e ? 'failed' : 'written'
 }

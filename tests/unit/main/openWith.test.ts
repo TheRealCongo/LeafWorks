@@ -1,12 +1,12 @@
 // LeafWorks' own Open with entries (src/main/openWith.ts): the same keys build/installer.nsh writes, pointing at the
-// running program; written only by the installed program's window start; and a real import into a scratch key of the
-// current user (never Software\Classes), read back and deleted.
+// running program; written only by the installed program's window start, on the first open and when the program has
+// moved; and a real import into a scratch key of the current user (never Software\Classes), read back and deleted.
 import { spawnSync } from 'child_process'
-import { readFileSync, rmSync } from 'fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { CLASSES, importReg, openWithReg, OPEN_WITH_TYPES, shouldWriteOpenWith } from '../../../src/main/openWith'
+import { CLASSES, importReg, LOG, openWithReg, OPEN_WITH_TYPES, RECORD, shouldWriteOpenWith, writeOpenWith } from '../../../src/main/openWith'
 
 const EXE = 'C:\\Users\\Sam\\Works AppData\\LeafWorks\\LeafWorks.exe'
 const NSIS = readFileSync(join(__dirname, '../../../build/installer.nsh'), 'utf8')
@@ -54,6 +54,53 @@ describe('shouldWriteOpenWith', () => {
     expect(shouldWriteOpenWith({ ...ok, platform: 'linux' })).toBe(false)
     expect(shouldWriteOpenWith({ ...ok, exe: 'C:\\Users\\Sam\\test-runs\\dist-rc\\win-unpacked\\LeafWorks.exe' })).toBe(false)
     expect(shouldWriteOpenWith({ ...ok, exe: 'D:\\build\\dist\\Win-Unpacked\\LeafWorks.exe' })).toBe(false)
+  })
+})
+
+describe('writeOpenWith', () => {
+  const start = { platform: 'win32', packaged: true, env: {}, exe: EXE }
+
+  it('writes on the first open, does nothing for the same program, and writes again when it has moved', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-test-'))
+    const runs: string[] = []
+    const run = async (text: string): Promise<string | null> => (runs.push(text), null)
+    expect(await writeOpenWith(start, dir, run)).toBe('written')
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toContain('Works AppData\\\\LeafWorks\\\\LeafWorks.exe')
+    expect(readFileSync(join(dir, RECORD), 'utf8')).toBe(EXE)
+    // The same program (in any letter case): nothing runs.
+    expect(await writeOpenWith(start, dir, run)).toBe('same')
+    expect(await writeOpenWith({ ...start, exe: EXE.toUpperCase() }, dir, run)).toBe('same')
+    expect(runs).toHaveLength(1)
+    // The folder moved: written again, pointing at the new place.
+    const moved = 'D:\\Apps\\LeafWorks\\LeafWorks.exe'
+    expect(await writeOpenWith({ ...start, exe: moved }, dir, run)).toBe('written')
+    expect(runs).toHaveLength(2)
+    expect(runs[1]).toContain('D:\\\\Apps\\\\LeafWorks\\\\LeafWorks.exe')
+    expect(readFileSync(join(dir, RECORD), 'utf8')).toBe(moved)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('keeps no record after a failed write, so the next open tries again, and says why in the log', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-test-'))
+    expect(await writeOpenWith(start, dir, async () => 'reg import exited with 1: refused')).toBe('failed')
+    expect(existsSync(join(dir, RECORD))).toBe(false)
+    expect(readFileSync(join(dir, LOG), 'utf8')).toContain('refused')
+    expect(await writeOpenWith(start, dir, async () => null)).toBe('written')
+    expect(existsSync(join(dir, LOG))).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('never runs anything for a test, development or build-folder start', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-test-'))
+    let ran = 0
+    const run = async (): Promise<string | null> => (ran++, null)
+    expect(await writeOpenWith({ ...start, env: { PRESS_TEST: '1' } }, dir, run)).toBe('off')
+    expect(await writeOpenWith({ ...start, packaged: false }, dir, run)).toBe('off')
+    expect(await writeOpenWith({ ...start, exe: 'C:\\b\\dist\\win-unpacked\\LeafWorks.exe' }, dir, run)).toBe('off')
+    expect(ran).toBe(0)
+    expect(existsSync(join(dir, RECORD))).toBe(false)
+    rmSync(dir, { recursive: true, force: true })
   })
 })
 

@@ -160,8 +160,8 @@ if (isCliInvocation(process.argv, process.defaultApp)) {
     runtime.attach(win)
     guardClose(win)
     win.on('closed', () => (win = null))
-    // Open with for .docx, .pdf and .md, kept pointing at this program (installed program only; after the start).
-    setTimeout(() => writeOpenWith({ platform: process.platform, packaged: app.isPackaged, env: process.env, exe: process.execPath }, join(app.getPath('userData'), 'open-with.log')), 5000).unref()
+    // Open with for .docx, .pdf and .md: on the first open, and again if this program has moved (installed program only; after the start).
+    setTimeout(() => void writeOpenWith({ platform: process.platform, packaged: app.isPackaged, env: process.env, exe: process.execPath }, app.getPath('userData')), 5000).unref()
     if (background) {
       setInterval(() => {
         if (win && !win.isDestroyed() && !win.isVisible() && Date.now() - runtime.lastCall() > IDLE_MS) app.quit()

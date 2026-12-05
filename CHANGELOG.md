@@ -74,7 +74,8 @@ What changed in each version of LeafWorks, in plain language.
 ### Everywhere
 
 - **Open with.** LeafWorks adds itself to Windows' Open with list for Word documents, PDFs and Markdown files the first
-  time it starts, however you installed it. It never becomes their default program.
+  time you open LeafWorks, however you installed it, and it stays there after you close it. It never becomes their
+  default program.
 - **AI apps and Word.** AI apps connected to LeafWorks can read and edit Word documents (as tracked changes when
   Agents is on Suggest), turn a PDF into a Word document, and export or import a PDF's comments. Settings > Agents
   shows the setup for an AI app BaseWorks doesn't list.

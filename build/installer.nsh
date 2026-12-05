@@ -2,8 +2,9 @@
 ; electron-builder runs customInstall at the end of the install and customUnInstall in the uninstaller
 ; (electron-builder.yml, nsis.include). Only Open with: this never writes an extension's default value or its
 ; UserChoice, so the program the user picked for these files stays theirs. electron-builder's fileAssociations is not
-; used for them because it makes LeafWorks the default program. The program writes the same keys itself each time its
-; window starts (src/main/openWith.ts, for installs that never ran Setup): change them in both places.
+; used for them because it makes LeafWorks the default program. The program writes the same keys itself the first time
+; its window opens, and again if it has moved (src/main/openWith.ts, for installs that never ran Setup): change them in
+; both places.
 
 !define LEAFWORKS_CLASSES "Software\Classes"
 !define LEAFWORKS_APP "Software\Classes\Applications\LeafWorks.exe"
