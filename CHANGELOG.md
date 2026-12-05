@@ -8,6 +8,79 @@ branches). Each section starts with "## <version>".
 
 What changed in each version of LeafWorks, in plain language.
 
+<!--
+0.5.0 is a draft until the version bump. Still to do before the tag:
+- add the merge and split cells lines where the gap below says;
+- after the track changes work, rewrite the "Comments and tracked changes" line to say what is tracked then;
+- remove this note and the gap note.
+-->
+## 0.5.0
+
+### Word documents
+
+- **Open and edit Word documents.** LeafWorks opens .docx files on the Write page with a Word bar above the text:
+  paragraph styles, font and size, bold, italic, underline, colour, highlight, lists, indents, line spacing and Page
+  setup. Only what you change is rewritten, so the rest of the file stays as Word made it.
+- **New Word documents and templates.** New Word document starts a blank one, and Library > Templates now has four
+  Word templates: a letter, a memo, a report and an MLA essay.
+- **Pages as they print.** Word documents open in Print Layout: each page is a sheet of its paper size, with its header
+  and footer shown faintly and its page number, and tables that run onto the next page move there by whole rows. Switch
+  to one continuous page with the toggle beside the zoom, or View: Continuous view in Ctrl+K.
+- **Tables, pictures and contents.** Insert tables, pictures, links, symbols and page breaks (Ctrl+Enter), add or
+  delete rows and columns, and Table of contents builds one from the headings with their page numbers, or updates the
+  one the document has. Resize a picture by dragging its handles, or set its exact size in Picture size (inches,
+  centimetres or percent); Word and LibreOffice open it at that size.
+<!-- Gap: the merge and split cells lines go here. -->
+- **Styles.** Modify style changes a paragraph style's font, size, colour, spacing and indents, and every paragraph in
+  that style follows. Undo takes a style change back, and saving writes it into that style only.
+- **Right-click, spelling and the outline.** Right-click a word for spelling suggestions, Cut, Copy and Paste. The
+  Outline pane lists the document's headings: click one to go there.
+- **Comments and tracked changes.** A document's comments are listed beside the page: add one with Ctrl+Alt+M, reply,
+  resolve or reopen. Track changes marks what you type and delete for Accept or Reject, and Accept and Reject work on
+  changes made in Word too. Cutting, dragging, splitting paragraphs and formatting are not tracked yet.
+- **PDF and printing.** Export PDF (Ctrl+E) and Print (Ctrl+P) lay the pages out as Print Layout shows them, with
+  footnotes, and pictures keep the proportions they were saved with. On the Proof page, Export has the Word
+  document's own Export PDF button and the PDF/A choice. Find and replace (Ctrl+F, Ctrl+H) works in Word documents too.
+- **Kept safe like your other documents.** Word documents get recovery copies after a crash, History keeps the file
+  before every save, and a change made outside LeafWorks reloads the document or asks first.
+
+### PDF tools
+
+- **Edit the text of a PDF.** With Edit text (E), click a line, type and press Enter to change the words in the PDF
+  itself, one line at a time. The rest of the page stays where it is, so LeafWorks warns you when the new words are
+  longer than the old ones and may run into what follows, and it tells you when you click away from a change without
+  pressing Enter. Letters the line's font lacks come from an installed font or a Liberation font, within each font's
+  licence. Ctrl+Z and Ctrl+Y now undo and redo changes on the PDF page.
+- **Recognize text in scans.** Recognize text, in a scan's banner or under Tools > Convert, reads English text on
+  this PC (nothing is sent anywhere), so Find, copy and search work on scanned pages. Other languages come later.
+- **Redaction keeps the rest of the page.** Apply redactions now removes only what is under the marks, so the
+  redacted copy can still be searched and copied, and its fonts no longer hold the removed letters. Text after a mark
+  stays where it was. A page that can't be cleaned that way becomes a picture of itself, and the Redact tab says which
+  pages and why.
+- **Archive PDFs.** Save as PDF/A (archive), under Tools > Convert, makes an archive copy of any PDF and lists what it
+  fixed. Export PDF can write PDF/A too (the PDF/A chip in Export, or Settings > PDF), for Word documents as well.
+  PDF/A files open view-only with Enable editing in the banner, saving an edited one keeps it PDF/A or says why it
+  can't, and the PDF's properties show the PDF/A level it claims.
+- **Passwords and digital IDs.** Protect with a password and Remove the password; a PDF/A file you protect stops
+  claiming PDF/A, because PDF/A files can't be encrypted. Sign with a digital ID (.pfx) saves a signed copy, and Check
+  signatures says whether a signature is intact.
+- **Text in any language in forms.** Form fields take Greek, Cyrillic, Chinese, Japanese and Korean text, and it
+  shows in any reader. PDF tools use the fonts on your PC and respect each font's licence.
+- **More tools.** Shapes (rectangle, oval, cloud, line, arrow), Add a picture, links, new form fields with their
+  properties and tab order, Reduce file size, Convert to a Word document, Split PDF by file size, Compare PDFs by look,
+  Read aloud, Search PDFs in a folder, Actions that run steps on many PDFs, an Accessibility check, comments to and
+  from FDF or XFDF files, and Sharp (400 dpi) printing. The two summaries now say what they make: Summarize notes in a
+  draft, and Summarize comments in a PDF.
+
+### Everywhere
+
+- **Open with.** If you install with LeafWorks-Setup, Windows' Open with lists LeafWorks for Word documents, PDFs and
+  Markdown files. It never becomes their default program, and installing LeafWorks any other way doesn't add it.
+- **AI apps and Word.** AI apps connected to LeafWorks can read and edit Word documents (as tracked changes when
+  Agents is on Suggest), turn a PDF into a Word document, and export or import a PDF's comments. Settings > Agents
+  shows the setup for an AI app BaseWorks doesn't list.
+- **Settings > PDF** names every single-letter tool key, Edit text's E included.
+
 ## 0.4.0
 
 - **Your own styles.** Library > Styles lists the built-in styles and your own. Duplicate copies a style into your

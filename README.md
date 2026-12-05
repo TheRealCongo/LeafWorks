@@ -2,8 +2,9 @@
 
 A Windows app for writing publications and working with PDFs, for one person on their own PC. Write guides, SOPs,
 briefings and minutes in the TG format (numbered paragraphs, chapters and appendixes, captioned tables and figures, a
-cover with contents), check them as you type, and export them to PDF. The PDF workbench reads, annotates, organizes,
-fills, signs and redacts PDFs.
+cover with contents), check them as you type, and export them to PDF. It also opens, edits and saves Word documents
+(.docx), with their styles, tables, pictures, comments and tracked changes, and exports them to PDF as their pages
+print. The PDF workbench reads, annotates, organizes, fills, signs and redacts PDFs.
 
 LeafWorks is one of the Works apps (with ClipWorks, RoadWorks, VoxWorks and CapWorks). **BaseWorks** installs and
 updates them, but LeafWorks also runs on its own: download it, unzip it and start it.

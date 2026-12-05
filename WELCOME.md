@@ -22,13 +22,26 @@ and checks it first.
 
 ## Start from a template or a guided form
 
-The Library has a Guide, an SOP, an OPORD, Minutes, a Memo and a Mod readme. Guided forms build a document by asking
-questions; the example kit, for a made-up unit, shows eight kinds of unit document with a finished example of each.
+The Library has a Guide, an SOP, an OPORD, Minutes, a Memo and a Mod readme, and four Word templates: a letter, a memo,
+a report and an MLA essay. Guided forms build a document by asking questions; the example kit, for a made-up unit,
+shows eight kinds of unit document with a finished example of each.
+
+## Word documents too
+
+Open a Word document, or start one with **New Word document** or a Word template. The Word bar above the text has the
+styles, fonts, lists, tables, pictures, comments and Track changes. The pages show as they print, and Export PDF
+lays them out the same way. Only what you change is rewritten, so the rest stays as Word made it.
+
+## Work on any PDF
+
+The PDF page reads, marks up, organizes, fills, signs and redacts PDFs. **Edit text** (E) changes the words of a line,
+Recognize text makes a scan searchable on this PC, and Save as PDF/A makes an archive copy. Every tool is in the
+Tools pane and in Ctrl+K.
 
 ## Open files from anywhere
 
-Open a Markdown file, a PDF or a .leafworks package with LeafWorks from Explorer, or drop it on the window. A link that
-starts with leafworks:// opens a document at the paragraph it names.
+Open a Markdown file, a Word document, a PDF or a .leafworks package with LeafWorks from Explorer, or drop it on the
+window. A link that starts with leafworks:// opens a document at the paragraph it names.
 
 ## Where your work lives
 
