@@ -4,7 +4,8 @@
  * formatting on every paragraph the selection touches.
  */
 import { Extension, type Editor } from '@tiptap/core'
-import { TextSelection, type EditorState } from '@tiptap/pm/state'
+import { Plugin, TextSelection, type EditorState } from '@tiptap/pm/state'
+import type { EditorView } from '@tiptap/pm/view'
 import { closeHistory } from '@tiptap/pm/history'
 import type { Node as PmNode, MarkType } from '@tiptap/pm/model'
 import {
@@ -279,6 +280,27 @@ export interface WordKeysOptions {
   nextStyle: (style: string | null) => string | null | undefined
 }
 
+/**
+ * Takes the page's selection into the editor when they differ. The browser reports a selection change (Shift+Arrow,
+ * an arrow key, a click) a moment after the key that made it, and the editor reads it only then, so a key pressed
+ * right after (Backspace, Enter, typing) would act on the selection before it. Run before any key is handled.
+ */
+function readPageSelection(view: EditorView): void {
+  const sel = view.state.selection
+  const page = (view.root as Document).getSelection?.()
+  if (!(sel instanceof TextSelection) || !page?.anchorNode || !page.focusNode) return
+  if (!view.dom.contains(page.anchorNode) || !view.dom.contains(page.focusNode)) return
+  try {
+    const anchor = view.posAtDOM(page.anchorNode, page.anchorOffset)
+    const head = view.posAtDOM(page.focusNode, page.focusOffset)
+    if (anchor === sel.anchor && head === sel.head) return
+    const doc = view.state.doc
+    view.dispatch(view.state.tr.setSelection(TextSelection.between(doc.resolve(anchor), doc.resolve(head))).setMeta('addToHistory', false))
+  } catch {
+    // A point the editor can't place (inside a drawn widget): it reads the selection itself as before.
+  }
+}
+
 function listParagraph(state: EditorState): { node: PmNode; pos: number } | null {
   const p = paragraphsIn(state)[0]
   return p && p.node.attrs.numId ? p : null
@@ -288,6 +310,20 @@ export const WordKeys = Extension.create<WordKeysOptions>({
   name: 'wordKeys',
   priority: 1000,
   addOptions: () => ({ nextStyle: () => undefined }),
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          handleDOMEvents: {
+            keydown(view, event) {
+              if (!event.isComposing && event.keyCode !== 229) readPageSelection(view)
+              return false
+            }
+          }
+        }
+      })
+    ]
+  },
   addKeyboardShortcuts() {
     const editor = this.editor
     const options = this.options
