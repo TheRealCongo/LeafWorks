@@ -10,8 +10,8 @@ import { PdfError } from './errors'
 import { loadPdf } from './load'
 import { pruneUnreachable } from './prune'
 import { dictIn, guessedWidths, operandsFit } from './contentRedact'
-import { allows } from './fonts'
-import { openEmbeddedProgram } from './fontEmbed'
+import { allows, nameCharacter, resolveFont } from './fonts'
+import { embedResolved, openEmbeddedProgram } from './fontEmbed'
 import { dropGlyphs, interpret, opBytes, readPageContent, setPageContent, showText, splice, type Edit, type Glyph, type Operand, type PageContent, type PageModel } from './content'
 import { compose, KNOWN_OPS, type Matrix } from './content/interpret'
 import { isUnsupported } from './content/stream'
@@ -140,18 +140,32 @@ function invert(m: Matrix): Matrix {
 
 const tmBytes = (m: Matrix): Uint8Array => opBytes('Tm', [...m])
 
-/** The font to draw the new text in and its codes, or why it can't be drawn. */
-async function fontFor(line: Built, text: string, res: PDFDict | undefined): Promise<{ name: string; codes: Uint8Array }> {
+/**
+ * The font to draw the new text in and its codes. The line's own font when it has a code for every character and
+ * may be used for editing: not embedded, embedded without a licence LeafWorks can read (a bare Type1 or CFF program,
+ * reused as Acrobat does), or embedded with one that allows editing. Otherwise the installed font of the same family
+ * or its metric-compatible Liberation substitute (whichever the licence rules allow, F2), embedded as a subset and
+ * added to the page's fonts. Throws when no font has a character, naming it.
+ */
+async function fontFor(doc: PDFDocument, page: PDFPage, line: Built, text: string, res: PDFDict | undefined): Promise<{ name: string; codes: Uint8Array }> {
   const font = line.glyphs[0].font
   const { bytes, missing } = font.encode(text)
-  if (missing.length > 0) throw new PdfError('font', `The font of this line, ${line.line.font}, has no ${JSON.stringify(missing[0])}, so LeafWorks can't type it there yet.`)
-  if (font.embedded) {
+  if (missing.length === 0) {
+    if (!font.embedded) return { name: font.name, codes: bytes }
     const dict = dictIn(res, 'Font', font.name)
     const program = dict ? await openEmbeddedProgram(dict) : null
-    // A font whose licence can't be read (a bare Type1 or CFF program) may be reused, as Acrobat does.
-    if (program && !allows(program.rights, 'edit')) throw new PdfError('font', `The maker of ${line.line.font} doesn't allow it to be used for editing, so LeafWorks can't type with it yet.`)
+    if (!program || allows(program.rights, 'edit')) return { name: font.name, codes: bytes }
   }
-  return { name: font.name, codes: bytes }
+  const found = await resolveFont({ baseFont: font.baseFont, text, use: 'edit' })
+  if ('missing' in found) {
+    const c = [...found.missing][0]?.codePointAt(0)
+    throw new PdfError('font', `No font LeafWorks may use has ${c === undefined ? found.missing : nameCharacter(c)}, so it can't be typed on this line.`)
+  }
+  const added = await embedResolved(doc, found)
+  const key = page.node.newFontDictionary(added.name, added.ref)
+  const codes = added.encodeText(text).asBytes() // this also picks the glyphs the subset keeps
+  await added.embed() // written now, so the check after the edit can read the font; save() leaves it as it is
+  return { name: key.decodeText(), codes }
 }
 
 /** Edits that drop ActualText from the marked-content sections around the line, so it can't stand in for the old words. */
@@ -209,7 +223,7 @@ export async function editTextLine(bytes: Uint8Array, page: number, id: number, 
     const before = model.stateBefore(first.op)
     const st = before.text
     if (!st.font) throw new PdfError('input', 'LeafWorks can\'t edit this line: its font is chosen in a way LeafWorks can’t rewrite.')
-    const { name, codes } = await fontFor(line, typed, content.resources)
+    const { name, codes } = await fontFor(doc, pdfPage, line, typed, content.resources)
     const at = compose(compose(invert([st.size * st.Th, 0, 0, st.size, 0, st.Ts]), first.trm), invert(before.ctm))
     const parts: Uint8Array[] = [tmBytes(at), showText(st, { name, size: st.size }, codes), tmBytes(st.tlm)]
     // The pen moved along the line since its start (tm = a step along tlm): one pen move puts it back.
@@ -223,7 +237,9 @@ export async function editTextLine(bytes: Uint8Array, page: number, id: number, 
   }
 
   const drawing = splice(content.bytes, edits)
-  const check = interpret({ ...content, bytes: drawing }, doc.context)
+  // Read with the page's resources as they are now: a substitute font was added to them.
+  const resources = pdfPage.node.Resources()
+  const check = interpret(resources ? { bytes: drawing, resources } : { bytes: drawing }, doc.context)
   if (isUnsupported(check)) throw new PdfError('input', `LeafWorks can't edit this line: ${check.why.replace(/\.$/, '')}.`)
   setPageContent(pdfPage, drawing)
   pruneUnreachable(doc)

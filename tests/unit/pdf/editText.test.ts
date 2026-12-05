@@ -2,11 +2,15 @@
 // the line's own font, with the old words gone from the file and every other line where it was.
 
 import { readFileSync } from 'node:fs'
-import { StandardFonts } from 'pdf-lib'
-import { describe, expect, it } from 'vitest'
+import fontkit from '@cantoo/fontkit'
+import { PDFDict, PDFDocument, PDFName, PDFStream, StandardFonts } from 'pdf-lib'
+import { afterEach, describe, expect, it } from 'vitest'
+import { interpret, readPageContent } from '@shared/pdf/content'
 import { editTextLine, textLines, type TextLine } from '@shared/pdf/editText'
+import { setFontSource } from '@shared/pdf/fonts'
 import { extractItems } from '@shared/pdf/text'
 import { GUIDE_PDF, fileHolds, pageTexts, pdfFixture } from './helpers'
+import { BUNDLED, liberation, memorySource, withFsType } from './fontHelpers'
 import { pdfWith } from './content/fixtures'
 
 const guide = (): Uint8Array => new Uint8Array(readFileSync(GUIDE_PDF))
@@ -116,11 +120,74 @@ describe('editTextLine', () => {
     for (const k of ['x', 'y', 'w', 'h'] as const) expect(kept[1].box[k]).toBeCloseTo(before[1].box[k], 3)
   })
 
-  it('refuses a character the line’s font has no code for, naming it', async () => {
-    await expect(editTextLine(pdfFixture('text.pdf'), 1, 1, 'Привет')).rejects.toThrow(/has no "П"/)
+  it('with no fonts to fall back on, refuses a character the line’s font has no code for, naming it', async () => {
+    await expect(editTextLine(pdfFixture('text.pdf'), 1, 1, 'Привет')).rejects.toThrow(/"П" \(U\+041F\)/)
   })
 
   it('refuses a line that is no longer there', async () => {
     await expect(editTextLine(pdfFixture('text.pdf'), 1, 99, 'x')).rejects.toThrow(/no longer on the page/)
+  })
+})
+
+/** The fonts the page's glyphs are drawn in, by resource name, and what each name points to. */
+async function fontsDrawn(bytes: Uint8Array): Promise<{ name: string; dict: PDFDict }[]> {
+  const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+  const page = doc.getPage(0)
+  const content = readPageContent(page)
+  if ('ok' in content) throw new Error(content.why)
+  const model = interpret(content, doc.context)
+  if ('ok' in model) throw new Error(model.why)
+  const names = [...new Set(model.glyphs.map((g) => g.font.name))]
+  const fonts = page.node.Resources()!.lookup(PDFName.of('Font'), PDFDict)
+  return names.map((name) => ({ name, dict: fonts.lookup(PDFName.of(name), PDFDict) }))
+}
+
+const baseFont = (d: PDFDict): string => d.lookup(PDFName.of('BaseFont'), PDFName).decodeText()
+
+describe('editTextLine with substitutes and font licences', () => {
+  afterEach(() => setFontSource(null))
+
+  it('draws a character missing from the line’s subset with Liberation Sans, as a Type0 subset with ToUnicode', async () => {
+    setFontSource(memorySource(BUNDLED))
+    const { bytes } = await pdfWith({ F1: 'Type0' }, (enc) => `BT /F1 14 Tf 72 700 Td ${enc('F1', 'Hello')} Tj ET`)
+    const out = await editTextLine(bytes, 1, 0, 'Hello, Ж and Zed')
+    expect((await textLines(out, 1))[0].text).toBe('Hello, Ж and Zed')
+    const added = (await fontsDrawn(out)).find((f) => f.name !== 'F1')!
+    expect(added).toBeDefined()
+    expect(added.dict.lookup(PDFName.of('Subtype'))).toBe(PDFName.of('Type0'))
+    expect(baseFont(added.dict)).toMatch(/^LiberationSans/)
+    expect(added.dict.lookup(PDFName.of('ToUnicode'))).toBeInstanceOf(PDFStream)
+    expect((await pageTexts(out))[0]).toContain('Hello, Ж and Zed')
+  })
+
+  it('does not reuse an embedded font whose maker allows viewing and printing only (fsType 0x4); the edit falls back', async () => {
+    setFontSource(memorySource(BUNDLED))
+    const doc = await PDFDocument.create({ updateMetadata: false })
+    doc.registerFontkit(fontkit)
+    // Embedded whole: fontkit's subsets leave out the OS/2 table, and a program without one counts as installable.
+    const viewOnly = await doc.embedFont(withFsType(liberation('LiberationSans-Regular.ttf'), 0x4), { subset: false })
+    doc.addPage([612, 792]).drawText('Hello world', { x: 72, y: 700, size: 14, font: viewOnly })
+    const bytes = await doc.save()
+    const [own] = await fontsDrawn(bytes)
+    const out = await editTextLine(bytes, 1, 0, 'Hello')
+    expect((await textLines(out, 1))[0].text).toBe('Hello')
+    const used = await fontsDrawn(out)
+    expect(used.map((f) => f.name)).not.toContain(own.name)
+    expect(baseFont(used[0].dict)).toMatch(/^LiberationSans/)
+  })
+
+  it('never embeds an installed face whose maker forbids embedding; its Liberation substitute is used', async () => {
+    const src = memorySource([{ family: 'Helvetica', file: 'LiberationSans-Regular.ttf', fsType: 0x2 }, ...BUNDLED])
+    setFontSource(src)
+    const out = await editTextLine(pdfFixture('text.pdf'), 1, 1, 'Привет, fox')
+    expect((await textLines(out, 1))[1].text).toBe('Привет, fox')
+    expect(src.reads.some((id) => id.includes('Helvetica'))).toBe(false)
+    const added = (await fontsDrawn(out)).filter((f) => /Liberation/.test(baseFont(f.dict)))
+    expect(added).toHaveLength(1)
+  })
+
+  it('refuses a character no font has (an unassigned code point), naming it', async () => {
+    setFontSource(memorySource(BUNDLED))
+    await expect(editTextLine(pdfFixture('text.pdf'), 1, 1, 'Fox ͸')).rejects.toThrow(/U\+0378/)
   })
 })
