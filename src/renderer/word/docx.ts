@@ -640,6 +640,9 @@ export interface ParaModel {
   indFirstLine: number | null
   spacingLine: number | null
   spacingRule: string | null
+  /** Space before and after the paragraph (twips). */
+  spacingBefore: number | null
+  spacingAfter: number | null
 }
 
 export function readParaModel(pPr: Element | null): ParaModel {
@@ -649,6 +652,8 @@ export function readParaModel(pPr: Element | null): ParaModel {
   const jc = wVal(wChild(pPr, 'jc'))
   const line = num(wAttr(spacing, 'line'))
   return {
+    spacingBefore: num(wAttr(spacing, 'before')),
+    spacingAfter: num(wAttr(spacing, 'after')),
     style: wVal(wChild(pPr, 'pStyle')),
     align: jc === 'start' ? 'left' : jc === 'end' ? 'right' : jc,
     numId: wVal(wChild(numPr, 'numId')),
@@ -714,7 +719,7 @@ function readTable(tbl: Element, ctx: ReadCtx): JSONContent {
   return { type: 'wTable', attrs: { lead, borders: tableHasBorders(tbl, ctx) }, content: rows }
 }
 
-export const emptyParagraph = (): JSONContent => ({ type: 'wParagraph', attrs: { pPr: null, style: null, align: null, numId: null, ilvl: 0, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null } })
+export const emptyParagraph = (): JSONContent => ({ type: 'wParagraph', attrs: { pPr: null, style: null, align: null, numId: null, ilvl: 0, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null } })
 
 function readBlocks(parent: Element, ctx: ReadCtx): JSONContent[] {
   const out: JSONContent[] = []
@@ -1499,16 +1504,25 @@ function applyPara(ctx: WriteCtx, pPr: Element, want: ParaModel, had: ParaModel)
       numPr.appendChild(make(ctx, 'numId', { val: want.numId }))
     } else dropChild(pPr, 'numPr')
   }
-  if (want.spacingLine !== had.spacingLine || want.spacingRule !== had.spacingRule) {
+  if (want.spacingLine !== had.spacingLine || want.spacingRule !== had.spacingRule || want.spacingBefore !== had.spacingBefore || want.spacingAfter !== had.spacingAfter) {
     const sp = placeChild(ctx, pPr, 'spacing', PPR_ORDER)
-    if (want.spacingLine !== null) {
-      setW(ctx, sp, 'line', String(want.spacingLine))
-      setW(ctx, sp, 'lineRule', want.spacingRule ?? 'auto')
-    } else {
-      removeW(sp, 'line')
-      removeW(sp, 'lineRule')
-      if (!sp.attributes.length) pPr.removeChild(sp)
+    if (want.spacingLine !== had.spacingLine || want.spacingRule !== had.spacingRule) {
+      if (want.spacingLine !== null) {
+        setW(ctx, sp, 'line', String(want.spacingLine))
+        setW(ctx, sp, 'lineRule', want.spacingRule ?? 'auto')
+      } else {
+        removeW(sp, 'line')
+        removeW(sp, 'lineRule')
+      }
     }
+    // A set space before or after replaces Word's automatic spacing and its spacing in lines, which would win over it.
+    for (const [key, attr] of [['spacingBefore', 'before'], ['spacingAfter', 'after']] as const) {
+      if (want[key] === had[key]) continue
+      for (const a of [`${attr}Autospacing`, `${attr}Lines`]) removeW(sp, a)
+      if (want[key] === null) removeW(sp, attr)
+      else setW(ctx, sp, attr, String(want[key]))
+    }
+    if (!sp.attributes.length) pPr.removeChild(sp)
   }
   if (want.indLeft !== had.indLeft || want.indHanging !== had.indHanging || want.indFirstLine !== had.indFirstLine) {
     const ind = placeChild(ctx, pPr, 'ind', PPR_ORDER)
@@ -1535,7 +1549,9 @@ const paraModelOf = (attrs: Record<string, unknown>): ParaModel => ({
   indHanging: (attrs.indHanging as number | null) ?? null,
   indFirstLine: (attrs.indFirstLine as number | null) ?? null,
   spacingLine: (attrs.spacingLine as number | null) ?? null,
-  spacingRule: (attrs.spacingRule as string | null) ?? null
+  spacingRule: (attrs.spacingRule as string | null) ?? null,
+  spacingBefore: (attrs.spacingBefore as number | null) ?? null,
+  spacingAfter: (attrs.spacingAfter as number | null) ?? null
 })
 
 function paragraphElement(ctx: WriteCtx, n: JSONContent): Element {
@@ -1679,4 +1695,179 @@ export function writeDocx(pkg: WordPackage, input: WriteInput): Uint8Array {
   if (sect) body.appendChild(sect)
   pkg.files[pkg.docPath] = strToU8(serializeXml(doc))
   return writePackage(pkg)
+}
+
+// ---------------------------------------------------------------- editing a style
+
+/** A paragraph style's look as the Modify style dialog shows it: through its basedOn chain and the document defaults. */
+export interface StyleLook {
+  font: string | null
+  /** Points. */
+  size: number
+  bold: boolean
+  italic: boolean
+  underline: boolean
+  /** RRGGBB, or null for automatic. */
+  color: string | null
+  align: string
+  /** Twips, as the file keeps them. */
+  spacingBefore: number
+  spacingAfter: number
+  spacingLine: number | null
+  spacingRule: string | null
+  indLeft: number
+  indHanging: number | null
+  indFirstLine: number | null
+}
+
+/** What one Modify style changes: only the fields given, each written into the style as an explicit value. */
+export type StylePatch = Partial<StyleLook>
+
+/** The styles changed since the file was read, by style id (the editor keeps them as a document attribute). */
+export type StyleEdits = Record<string, StylePatch>
+
+/** A style and the ones it is based on, the base first. */
+export function styleChain(styles: WordStyles, id: string): StyleDef[] {
+  const out: StyleDef[] = []
+  const seen = new Set<string>()
+  for (let s = styles.byId.get(id); s && !seen.has(s.id); s = s.basedOn ? styles.byId.get(s.basedOn) : undefined) {
+    seen.add(s.id)
+    out.unshift(s)
+  }
+  return out
+}
+
+/** The look that these layers of properties give, later layers over earlier ones. */
+function lookOf(layers: { rPr: Element | null; pPr: Element | null }[], styles: WordStyles): StyleLook {
+  const look: StyleLook = { font: null, size: 10, bold: false, italic: false, underline: false, color: null, align: 'left', spacingBefore: 0, spacingAfter: 0, spacingLine: null, spacingRule: null, indLeft: 0, indHanging: null, indFirstLine: null }
+  for (const { rPr, pPr } of layers) {
+    const fonts = wChild(rPr, 'rFonts')
+    if (fonts) {
+      const theme = wAttr(fonts, 'asciiTheme')
+      const font = theme ? (theme.startsWith('major') ? styles.majorFont : styles.minorFont) : wAttr(fonts, 'ascii')
+      if (font) look.font = font
+    }
+    const sz = num(wVal(wChild(rPr, 'sz')))
+    if (sz !== null) look.size = sz / 2
+    for (const [key, local] of [['bold', 'b'], ['italic', 'i']] as const) {
+      const e = wChild(rPr, local)
+      if (e) look[key] = onOff(e)
+    }
+    const u = wChild(rPr, 'u')
+    if (u) look.underline = (wVal(u) ?? 'single') !== 'none'
+    const color = wVal(wChild(rPr, 'color'))
+    if (color) look.color = /^[0-9a-f]{6}$/i.test(color) ? color.toUpperCase() : null
+    const p = readParaModel(pPr)
+    if (p.align) look.align = p.align
+    if (p.spacingBefore !== null) look.spacingBefore = p.spacingBefore
+    if (p.spacingAfter !== null) look.spacingAfter = p.spacingAfter
+    if (p.spacingLine !== null) {
+      look.spacingLine = p.spacingLine
+      look.spacingRule = p.spacingRule
+    }
+    if (p.indLeft !== null) look.indLeft = p.indLeft
+    if (p.indHanging !== null) {
+      look.indHanging = p.indHanging
+      look.indFirstLine = null
+    } else if (p.indFirstLine !== null) {
+      look.indFirstLine = p.indFirstLine
+      look.indHanging = null
+    }
+  }
+  return look
+}
+
+/** A paragraph style's look, through its basedOn chain and the document defaults. */
+export const styleLook = (styles: WordStyles, id: string): StyleLook => lookOf([{ rPr: styles.docRPr, pPr: styles.docPPr }, ...styleChain(styles, id)], styles)
+
+/** Child order inside w:style (CT_Style). */
+const STYLE_ORDER = ['name', 'aliases', 'basedOn', 'next', 'link', 'autoRedefine', 'hidden', 'uiPriority', 'semiHidden', 'unhideWhenUsed', 'qFormat', 'locked', 'personal', 'personalCompose', 'personalReply', 'rsid', 'pPr', 'rPr', 'tblPr', 'trPr', 'tcPr', 'tblStylePr']
+
+const unescapeXml = (s: string): string => s.replace(/&(amp|quot|apos|lt|gt);/g, (_m, e: string) => ({ amp: '&', quot: '"', apos: "'", lt: '<', gt: '>' })[e] as string)
+
+/** Where one w:style element sits in the styles part's text (styles don't nest), or null. */
+function styleSpan(text: string, prefix: string, id: string): { from: number; to: number } | null {
+  const p = prefix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const open = new RegExp(`<${p}:style\\b[^>]*>`, 'g')
+  const idAttr = new RegExp(`\\s${p}:styleId\\s*=\\s*(["'])(.*?)\\1`)
+  for (let m = open.exec(text); m; m = open.exec(text)) {
+    const at = idAttr.exec(m[0])
+    if (!at || unescapeXml(at[2]) !== id) continue
+    if (m[0].endsWith('/>')) return { from: m.index, to: m.index + m[0].length }
+    const close = text.indexOf(`</${prefix}:style>`, open.lastIndex)
+    return close < 0 ? null : { from: m.index, to: close + `</${prefix}:style>`.length }
+  }
+  return null
+}
+
+/**
+ * Writes a Modify style into the styles part: only that w:style's w:rPr and w:pPr change, their children in the order
+ * Word requires, and the rest of the part stays as it was, byte for byte. A picked font is written as explicit
+ * w:ascii and w:hAnsi in place of the theme's; an "off" over one the style inherits is written as an explicit off.
+ * Returns false when the document has no such style.
+ */
+export function writeStyle(pkg: WordPackage, id: string, patch: StylePatch): boolean {
+  const path = relPart(pkg, REL_TYPE.styles)
+  const text = partText(pkg, path)
+  if (!path || !text) return false
+  const doc = parseXml(text, 'The styles part')
+  const el = Array.from(doc.getElementsByTagNameNS(NS.w, 'style')).find((s) => wAttr(s, 'styleId') === id)
+  const w = doc.documentElement.lookupPrefix(NS.w) ?? 'w'
+  const span = el ? styleSpan(text, w, id) : null
+  if (!el || !span) return false
+  const styles = readStyles(pkg)
+  const based = styles.byId.get(id)?.basedOn
+  const inherited = lookOf([{ rPr: styles.docRPr, pPr: styles.docPPr }, ...(based ? styleChain(styles, based) : [])], styles)
+  const ctx: WriteCtx = { doc, w, pkg, links: new Map(), newMedia: new Map(), mediaRels: new Map(), drawingId: 0 }
+
+  const rPr = placeChild(ctx, el, 'rPr', STYLE_ORDER)
+  const hadRun = readRunModel(rPr)
+  const wantRun: RunModel = { ...hadRun }
+  for (const k of ['bold', 'italic', 'underline'] as const) if (patch[k] !== undefined) wantRun[k] = patch[k]!
+  if (patch.color !== undefined) wantRun.color = patch.color
+  if (patch.font !== undefined) wantRun.font = patch.font
+  if (patch.size !== undefined) wantRun.size = patch.size
+  applyRun(ctx, rPr, wantRun, hadRun)
+  for (const [key, local, value] of [['bold', 'b', '0'], ['italic', 'i', '0'], ['underline', 'u', 'none']] as const) {
+    if (patch[key] === false && inherited[key]) setW(ctx, placeChild(ctx, rPr, local, RPR_ORDER), 'val', value)
+  }
+  if (patch.color === null && inherited.color !== null) {
+    const c = placeChild(ctx, rPr, 'color', RPR_ORDER)
+    for (const a of ['themeColor', 'themeTint', 'themeShade']) removeW(c, a)
+    setW(ctx, c, 'val', 'auto')
+  }
+
+  const pPr = placeChild(ctx, el, 'pPr', STYLE_ORDER)
+  const hadPara = readParaModel(pPr)
+  const wantPara: ParaModel = { ...hadPara }
+  if (patch.align !== undefined) wantPara.align = patch.align
+  if (patch.spacingBefore !== undefined) wantPara.spacingBefore = patch.spacingBefore
+  if (patch.spacingAfter !== undefined) wantPara.spacingAfter = patch.spacingAfter
+  if (patch.indLeft !== undefined) wantPara.indLeft = patch.indLeft
+  if (patch.spacingLine !== undefined) {
+    wantPara.spacingLine = patch.spacingLine
+    wantPara.spacingRule = patch.spacingLine === null ? null : (patch.spacingRule ?? 'auto')
+  }
+  if (patch.indHanging !== undefined || patch.indFirstLine !== undefined) {
+    // No first-line indent and no hanging one is written as a first line of 0, over whatever the style inherits.
+    const hanging = patch.indHanging ?? null
+    wantPara.indHanging = hanging
+    wantPara.indFirstLine = hanging === null ? (patch.indFirstLine ?? 0) : null
+  }
+  applyPara(ctx, pPr, wantPara, hadPara)
+  for (const e of [pPr, rPr]) if (!e.attributes.length && !elementsOf(e).length) el.removeChild(e)
+
+  // The element alone, without the namespace declarations the serializer repeats from the part's root.
+  const root = doc.documentElement
+  const xml = new XMLSerializer().serializeToString(el).replace(/^<[^>]*>/, (tag) => tag.replace(/\s+xmlns(?::([\w.-]+))?="([^"]*)"/g, (m, pre: string | undefined, uri: string) => (root.getAttribute(pre ? `xmlns:${pre}` : 'xmlns') === uri ? '' : m)))
+  pkg.files[path] = strToU8(text.slice(0, span.from) + xml + text.slice(span.to))
+  return true
+}
+
+/** The path of the package's styles part, or null when it has none. */
+export const stylesPartPath = (pkg: WordPackage): string | null => relPart(pkg, REL_TYPE.styles)
+
+/** Writes every changed style into the package's styles part (writeStyle, one style at a time). */
+export function applyStyleEdits(pkg: WordPackage, edits: StyleEdits | null | undefined): void {
+  for (const [id, patch] of Object.entries(edits ?? {})) writeStyle(pkg, id, patch)
 }

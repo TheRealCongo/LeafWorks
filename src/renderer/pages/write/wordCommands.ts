@@ -173,7 +173,8 @@ export const MENUS: { id: string; label: string; what: string }[] = [
   { id: 'word.highlight', label: 'Highlight', what: 'Marks the selected words like a highlighter pen, in the colour shown. The arrow picks another.' },
   { id: 'word.highlightMenu', label: 'Choose a highlight colour', what: 'No colour, or one of the highlighter colours.' },
   { id: 'word.lineSpacing', label: 'Line spacing', what: 'The space between the lines of the paragraphs: 1.0, 1.15, 1.5, 2.0, 2.5 or 3.0.' },
-  { id: 'word.pageSetup', label: 'Page setup', what: 'Paper size, orientation and margins. Saved into the document; the PDF follows them.' }
+  { id: 'word.pageSetup', label: 'Page setup', what: 'Paper size, orientation and margins. Saved into the document; the PDF follows them.' },
+  { id: 'word.modifyStyle', label: 'Modify style', what: "Changes the style of the paragraph at the cursor: font, size, colour, spacing and indents. Every paragraph in that style follows." }
 ]
 
 export const findWordCommand = (id: string): WordCommand | undefined => WORD_COMMANDS.find((c) => c.id === id)

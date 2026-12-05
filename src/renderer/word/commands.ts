@@ -98,7 +98,7 @@ export function clearWordFormatting(editor: Editor, normalStyle: string | null):
     }
   }
   for (const { node, pos } of paragraphsIn(state)) {
-    tr.setNodeMarkup(pos, null, { ...node.attrs, style: normalStyle, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null })
+    tr.setNodeMarkup(pos, null, { ...node.attrs, style: normalStyle, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null })
   }
   editor.view.dispatch(tr.scrollIntoView())
   editor.view.focus()
@@ -331,7 +331,7 @@ export const WordKeys = Extension.create<WordKeysOptions>({
             const tr = state.tr.split($from.pos)
             // The new paragraph starts right after the old one closes.
             const at = $from.pos + 1
-            tr.setNodeMarkup(at, null, { ...para.attrs, style: next, pPr: null, numId: null, ilvl: 0, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null })
+            tr.setNodeMarkup(at, null, { ...para.attrs, style: next, pPr: null, numId: null, ilvl: 0, align: null, indLeft: null, indHanging: null, indFirstLine: null, spacingLine: null, spacingRule: null, spacingBefore: null, spacingAfter: null })
             tr.setSelection(TextSelection.create(tr.doc, at + 1))
             editor.view.dispatch(tr.scrollIntoView())
             return true

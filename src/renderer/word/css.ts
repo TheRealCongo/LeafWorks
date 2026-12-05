@@ -3,7 +3,7 @@
  * and the theme's fonts), its list definitions (numbering.xml, as CSS counters) and its page size and margins. Scoped
  * to the document's page element, so two open documents don't share looks.
  */
-import { onOff, wAttr, wChild, type ListLevel, type PageSetup, type WordNumbering, type WordStyles } from './docx'
+import { onOff, styleChain, wAttr, wChild, type ListLevel, type PageSetup, type WordNumbering, type WordStyles } from './docx'
 
 const pt = (twips: number): string => `${twips / 20}pt`
 const n = (v: string | null): number | null => (v !== null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null)
@@ -62,17 +62,6 @@ function paraCss(pPr: Element | null, into: Map<string, string>): void {
 }
 
 const block = (sel: string, props: Map<string, string>): string => (props.size ? `${sel} { ${[...props].map(([k, v]) => `${k}: ${v}`).join('; ')} }\n` : '')
-
-/** A style and the ones it is based on, the base first. */
-function chain(styles: WordStyles, id: string): { rPr: Element | null; pPr: Element | null }[] {
-  const out: { rPr: Element | null; pPr: Element | null }[] = []
-  const seen = new Set<string>()
-  for (let s = styles.byId.get(id); s && !seen.has(s.id); s = s.basedOn ? styles.byId.get(s.basedOn) : undefined) {
-    seen.add(s.id)
-    out.unshift({ rPr: s.rPr, pPr: s.pPr })
-  }
-  return out
-}
 
 const COUNTER_STYLE: Record<string, string> = {
   decimal: 'decimal', decimalZero: 'decimal-leading-zero', lowerLetter: 'lower-alpha', upperLetter: 'upper-alpha', lowerRoman: 'lower-roman', upperRoman: 'upper-roman', ordinal: 'decimal', cardinalText: 'decimal', ordinalText: 'decimal'
@@ -158,7 +147,7 @@ export function documentCss(scope: string, styles: WordStyles, numbering: WordNu
   const styleProps = (id: string): { run: Map<string, string>; para: Map<string, string> } => {
     const run = new Map<string, string>()
     const p = new Map<string, string>()
-    for (const s of chain(styles, id)) {
+    for (const s of styleChain(styles, id)) {
       runCss(s.rPr, styles, run)
       paraCss(s.pPr, p)
     }

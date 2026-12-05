@@ -10,7 +10,7 @@ import { Editor, generateHTML, type JSONContent } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
 import type { HistoryEntry, WordPageStart } from '@shared/api'
-import { DocxError, FIELD_MARK, IMAGE_CT, applyCommentOps, ensureList, keepXml, listKind, newParaId, nextCommentId, pageNumberText, readBody, readNumbering, readPackage, readStyles, setTracksRevisions, tracksRevisions, wordDate, writeDocx, writePackage, type PageSetup, type CommentOp, type StoryKind, type WordComment, type WordNotes, type WordNumbering, type WordPackage, type WordStories, type WordStyles } from '../word/docx'
+import { DocxError, FIELD_MARK, IMAGE_CT, applyCommentOps, applyStyleEdits, ensureList, stylesPartPath, type StyleEdits, type StylePatch, keepXml, listKind, newParaId, nextCommentId, pageNumberText, readBody, readNumbering, readPackage, readStyles, setTracksRevisions, tracksRevisions, wordDate, writeDocx, writePackage, type PageSetup, type CommentOp, type StoryKind, type WordComment, type WordNotes, type WordNumbering, type WordPackage, type WordStories, type WordStyles } from '../word/docx'
 import { documentCss } from '../word/css'
 import { WordKeys } from '../word/commands'
 import { TgFind } from '../editor/find'
@@ -214,6 +214,11 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   let timer: ReturnType<typeof setTimeout> | null = null
   editor.on('transaction', ({ transaction }) => {
     if (!transaction.docChanged) return
+    // Modify style, or its Undo or Redo: the page, the sheets and the PDF take the styles as they are now.
+    if (transaction.before.attrs.styleEdits !== editor.state.doc.attrs.styleEdits) {
+      s.styles = editedStyles(s)
+      restyleWord(s)
+    }
     const dirty = s.pageChanged || !editor.state.doc.eq(s.saved)
     if (wordInfo(id)?.dirty !== dirty) setInfo(id, { dirty })
     if (timer) clearTimeout(timer)
@@ -306,9 +311,41 @@ export async function newWordFromTemplate(id: WordTemplateId): Promise<string> {
   return s.id
 }
 
+const styleEditsOf = (s: WordSession): StyleEdits | null => (s.editor.state.doc.attrs.styleEdits as StyleEdits | null) ?? null
+
+/** The document's styles with the Modify style changes in the editor written in. */
+function editedStyles(s: WordSession): WordStyles {
+  const edits = styleEditsOf(s)
+  if (!edits) return readStyles(s.pkg)
+  const pkg = { ...s.pkg, files: { ...s.pkg.files } }
+  applyStyleEdits(pkg, edits)
+  return readStyles(pkg)
+}
+
+/**
+ * Modify style: the change goes into the document as one step that Undo takes back, and the document counts as
+ * changed. Every paragraph in the style follows on the page, the sheets and in the PDF; the next save writes it.
+ */
+export function modifyWordStyle(s: WordSession, id: string, patch: StylePatch): void {
+  if (!Object.keys(patch).length) return
+  const edits = styleEditsOf(s) ?? {}
+  s.editor.view.dispatch(s.editor.state.tr.setDocAttribute('styleEdits', { ...edits, [id]: { ...edits[id], ...patch } }))
+}
+
 /** The document as a .docx's bytes, with the comments added, answered or resolved here written into its parts. */
 export function wordBytes(s: WordSession): Uint8Array {
-  const bytes = writeDocx(s.pkg, { json: s.editor.getJSON(), sectPr: s.sectPr, newMedia: s.newMedia, mediaRels: s.mediaRels, page: s.page })
+  // Changed styles go into the bytes written, never into the package: it keeps the styles as read, so an Undo after a
+  // save still takes the change back in the next one.
+  const edits = styleEditsOf(s)
+  const path = edits ? stylesPartPath(s.pkg) : null
+  const kept = path ? s.pkg.files[path] : undefined
+  let bytes: Uint8Array
+  try {
+    applyStyleEdits(s.pkg, edits)
+    bytes = writeDocx(s.pkg, { json: s.editor.getJSON(), sectPr: s.sectPr, newMedia: s.newMedia, mediaRels: s.mediaRels, page: s.page })
+  } finally {
+    if (path && kept) s.pkg.files[path] = kept
+  }
   if (!s.commentOps.length) return bytes
   // A comment counts while its mark is in the text: one whose mark was deleted or undone is left out of the file.
   const present = new Set<string>()
