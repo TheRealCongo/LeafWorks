@@ -7,8 +7,8 @@ import type { JSONContent } from '@tiptap/core'
 import { readFileSync } from 'fs'
 import { join } from 'path'
 import {
-  DocxError, NS, applyCommentOps, applyStyleEdits, ensureList, styleLook, writeStyle, listKind, newParaId, nextCommentId, pageNumberText, readBody, readComments, readNumbering, readPackage, readStyles, wordDate, writeDocx, writePackage,
-  type CommentOp, type WordPackage
+  DocxError, NS, applyCommentOps, applyStyleEdits, ensureList, styleLabel, styleLook, writeStyle, listKind, newParaId, nextCommentId, pageNumberText, paragraphStyleChoices, readBody, readComments, readNumbering, readPackage, readStyles, wordDate, writeDocx, writePackage,
+  type CommentOp, type StyleDef, type WordPackage, type WordStyles
 } from '@renderer/word/docx'
 import { blankDocx } from '@renderer/word/template'
 import { Editor, getSchema } from '@tiptap/core'
@@ -20,7 +20,7 @@ import { commentQuote, commentRanges, commentThreads } from '@renderer/word/comm
 import { documentCss } from '@renderer/word/css'
 import { dragSize, sizeAttrs } from '@renderer/word/pictureSize'
 import { pictureEmu } from '@renderer/word/docx'
-import { addRow, deleteColumn } from '@renderer/word/commands'
+import { addRow, deleteColumn, selectedParagraphStyles } from '@renderer/word/commands'
 import { TextSelection } from '@tiptap/pm/state'
 
 const url = (path: string): string => `blob:test/${path}`
@@ -772,5 +772,92 @@ describe('merged table cells', () => {
     // A narrowed by the deleted column: one grid column, as wide as it.
     expect(rowsOf(xml)[0]).toContain('<w:tcPr><w:tcW w:w="2000" w:type="dxa"/></w:tcPr>')
     expect(xml).toContain('<w:vMerge w:val="restart"/>')
+  })
+})
+
+describe("the Word bar's Paragraph style list (paragraphStyleChoices, Bugs B49 and B50)", () => {
+  /** The styles of a blank document whose styles part holds only these styles. */
+  const withStyles = (styles: string): WordStyles => {
+    const files = unzipSync(blankDocx())
+    files['word/styles.xml'] = strToU8(`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="${NS.w}">${styles}</w:styles>`)
+    return readStyles(readPackage(zipSync(files)))
+  }
+  const pStyle = (id: string, name: string, inner = '', isDefault = false): string =>
+    `<w:style w:type="paragraph"${isDefault ? ' w:default="1"' : ''} w:styleId="${id}"><w:name w:val="${name}"/>${inner}</w:style>`
+  const ids = (list: StyleDef[]): string[] => list.map((d) => d.id)
+
+  it('offers every paragraph style of a file with no Quick Styles (as Google Docs saves them), the default first', () => {
+    const st = withStyles(
+      pStyle('Normal', 'normal', '', true) + pStyle('Heading1', 'heading 1') + pStyle('Heading2', 'heading 2') + pStyle('Title', 'Title') + pStyle('Subtitle', 'Subtitle') +
+        '<w:style w:type="character" w:styleId="Strong"><w:name w:val="Strong"/></w:style><w:style w:type="table" w:styleId="TableGrid"><w:name w:val="Table Grid"/></w:style>'
+    )
+    const c = paragraphStyleChoices(st, 'Normal')
+    expect(ids(c.quick)).toEqual(['Normal'])
+    expect(ids(c.more)).toEqual(['Heading1', 'Heading2', 'Subtitle', 'Title'])
+  })
+
+  it("keeps Word's Quick Styles first by priority, the default at the top even with no priority, and leaves hidden styles out", () => {
+    const st = withStyles(
+      pStyle('Normal', 'Normal', '<w:qFormat/>', true) +
+        pStyle('Title', 'Title', '<w:uiPriority w:val="10"/><w:qFormat/>') +
+        pStyle('Heading1', 'heading 1', '<w:uiPriority w:val="9"/><w:qFormat/>') +
+        pStyle('Header', 'header', '<w:uiPriority w:val="99"/><w:unhideWhenUsed/>') +
+        pStyle('BalloonText', 'Balloon Text', '<w:semiHidden/><w:unhideWhenUsed/>')
+    )
+    const c = paragraphStyleChoices(st, 'Normal')
+    expect(ids(c.quick)).toEqual(['Normal', 'Heading1', 'Title'])
+    expect(ids(c.more)).toEqual(['Header'])
+  })
+
+  it('reads w:qFormat, w:semiHidden and w:hidden as on/off properties', () => {
+    const st = withStyles(
+      pStyle('Normal', 'Normal', '', true) + pStyle('Off', 'Off', '<w:qFormat w:val="0"/>') + pStyle('On', 'On', '<w:qFormat w:val="true"/>') + pStyle('Shown', 'Shown', '<w:semiHidden w:val="false"/>') + pStyle('Gone', 'Gone', '<w:hidden/>')
+    )
+    expect(st.byId.get('Off')!.quick).toBe(false)
+    expect(st.byId.get('On')!.quick).toBe(true)
+    expect(st.byId.get('Shown')!.hidden).toBe(false)
+    expect(st.byId.get('Gone')!.hidden).toBe(true)
+    const c = paragraphStyleChoices(st, null)
+    expect(ids(c.quick)).toEqual(['Normal', 'On'])
+    expect(ids(c.more)).toEqual(['Off', 'Shown'])
+  })
+
+  it('lists a hidden style while the paragraph at the cursor uses it', () => {
+    const st = withStyles(pStyle('Normal', 'Normal', '', true) + pStyle('TOC1', 'toc 1', '<w:semiHidden/><w:unhideWhenUsed/>'))
+    expect(ids(paragraphStyleChoices(st, 'Normal').more)).toEqual([])
+    expect(ids(paragraphStyleChoices(st, 'TOC1').more)).toEqual(['TOC1'])
+  })
+
+  it("keeps Word's unused Heading 2-9, which Word writes as hidden Quick Styles (files made by Word 365)", () => {
+    const fixture = (name: string): WordStyles => readStyles(readPackage(new Uint8Array(readFileSync(join(__dirname, '../../../fixtures/word', name)))))
+    for (const name of ['comments-word.docx', 'changes-word.docx', 'header-footer-word.docx', 'notes-word.docx', 'toc-word.docx']) {
+      const st = fixture(name)
+      expect(st.byId.get('Heading3')!.hidden, name).toBe(true)
+      const quick = ids(paragraphStyleChoices(st, 'Normal').quick)
+      expect(quick[0], name).toBe('Normal')
+      for (let n = 1; n <= 9; n++) expect(quick, `${name}: Heading${n}`).toContain(`Heading${n}`)
+    }
+  })
+
+  it('names built-in styles as Word does', () => {
+    const label = (name: string): string => styleLabel({ name } as StyleDef)
+    expect(['heading 1', 'normal', 'toc 2', 'table of figures', 'annotation text', 'toa heading', 'Title', 'My Style'].map(label)).toEqual([
+      'Heading 1', 'Normal', 'TOC 2', 'Table of Figures', 'Comment Text', 'TOA Heading', 'Title', 'My Style'
+    ])
+  })
+
+  it('takes a selection that ends at the start of a paragraph as not touching it, as Word does', () => {
+    const ed = new Editor({ extensions: wordExtensions(), content: { type: 'doc', content: [para([text('Plan')], { style: 'Title' }), para([text('Body')]), para([text('More')])] } })
+    const starts: number[] = []
+    ed.state.doc.forEach((_n, offset) => starts.push(offset))
+    const select = (from: number, to: number): (string | null)[] => {
+      ed.view.dispatch(ed.state.tr.setSelection(TextSelection.create(ed.state.doc, from, to)))
+      return selectedParagraphStyles(ed.state)
+    }
+    // Start of Plan to the start of Body (Shift+Down): only Plan. Into Body: both. A caret at Body's start: Body.
+    expect(select(starts[0] + 1, starts[1] + 1)).toEqual(['Title'])
+    expect(select(starts[0] + 1, starts[1] + 3)).toEqual(['Title', null])
+    expect(select(starts[1] + 1, starts[1] + 1)).toEqual([null])
+    ed.destroy()
   })
 })

@@ -225,7 +225,13 @@ export interface StyleDef {
   type: string
   basedOn: string | null
   next: string | null
+  /** A Quick Style (w:qFormat): Word shows it in its Styles gallery. */
   quick: boolean
+  /**
+   * Word keeps it out of its style lists until it is used (w:semiHidden or w:hidden). Word writes its unused Heading 2-9
+   * as hidden Quick Styles, and those stay listed (paragraphStyleChoices).
+   */
+  hidden: boolean
   priority: number
   isDefault: boolean
   rPr: Element | null
@@ -261,7 +267,8 @@ export function readStyles(pkg: WordPackage): WordStyles {
         type: wAttr(s, 'type') ?? 'paragraph',
         basedOn: wVal(wChild(s, 'basedOn')),
         next: wVal(wChild(s, 'next')),
-        quick: !!wChild(s, 'qFormat'),
+        quick: onOff(wChild(s, 'qFormat')),
+        hidden: onOff(wChild(s, 'semiHidden')) || onOff(wChild(s, 'hidden')),
         priority: num(wVal(wChild(s, 'uiPriority'))) ?? 99,
         isDefault: ['1', 'true', 'on'].includes((wAttr(s, 'default') ?? '').toLowerCase()),
         rPr: wChild(s, 'rPr'),
@@ -291,8 +298,48 @@ export function readStyles(pkg: WordPackage): WordStyles {
   return out
 }
 
-/** A style's name as Word's lists show it: the built-in lower-case names ("heading 1") capitalized. */
-export const styleLabel = (s: StyleDef): string => s.name.replace(/^./, (c) => c.toUpperCase())
+/** Built-in names Word shows differently from its lower-case style name (Word's UI names). */
+const BUILT_IN_LABELS: Record<string, string> = {
+  'annotation text': 'Comment Text',
+  'annotation subject': 'Comment Subject',
+  macro: 'Macro Text',
+  'toa heading': 'TOA Heading',
+  'table of figures': 'Table of Figures',
+  'table of authorities': 'Table of Authorities',
+  'footnote text': 'Footnote Text',
+  'endnote text': 'Endnote Text',
+  'index heading': 'Index Heading',
+  'envelope address': 'Envelope Address',
+  'envelope return': 'Envelope Return'
+}
+
+/**
+ * A style's name as Word's lists show it: the built-in lower-case names ("heading 1") capitalized, "toc 1" as TOC 1,
+ * and the few built-ins Word names differently (BUILT_IN_LABELS).
+ */
+export const styleLabel = (s: StyleDef): string => {
+  const key = s.name.toLowerCase()
+  const toc = /^toc (\d)$/.exec(key)
+  if (toc) return `TOC ${toc[1]}`
+  return BUILT_IN_LABELS[key] ?? s.name.replace(/^./, (c) => c.toUpperCase())
+}
+
+/**
+ * The Word bar's Paragraph style list. First the document's Quick Styles (Word's Styles gallery) and its default
+ * paragraph style, the default at the top; then every other paragraph style it defines, by name. A hidden style that
+ * isn't a Quick Style is left out unless the paragraph at the cursor uses it (`current`); hidden Quick Styles stay,
+ * because Word writes its unused Heading 2-9 that way. A file with no Quick Styles at all, as Google Docs writes them,
+ * still offers its headings, Title and Subtitle this way.
+ */
+export function paragraphStyleChoices(styles: WordStyles, current: string | null): { quick: StyleDef[]; more: StyleDef[] } {
+  const shown = (d: StyleDef): boolean => d.type === 'paragraph' && (!d.hidden || d.quick || d.isDefault || d.id === current)
+  const byName = (a: StyleDef, b: StyleDef): number => styleLabel(a).localeCompare(styleLabel(b))
+  const rank = (d: StyleDef): number => (d.isDefault ? -1 : d.priority)
+  const all = [...styles.byId.values()].filter(shown)
+  const quick = all.filter((d) => d.quick || d.isDefault).sort((a, b) => rank(a) - rank(b) || byName(a, b))
+  const more = all.filter((d) => !d.quick && !d.isDefault).sort(byName)
+  return { quick, more }
+}
 
 // ---------------------------------------------------------------- numbering
 

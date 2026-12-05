@@ -15,11 +15,15 @@ import {
 import { hasMarkOrSection, splitParaProps } from './docx'
 import { trackedInsertNode } from './track'
 
-/** The paragraphs the selection touches, with their positions. */
+/**
+ * The paragraphs the selection touches, with their positions. A selection that ends at the very start of a paragraph
+ * (Shift+Down from a line's start) doesn't touch that one, as in Word.
+ */
 export function paragraphsIn(state: EditorState): { node: PmNode; pos: number }[] {
   const out: { node: PmNode; pos: number }[] = []
-  const { from, to } = state.selection
-  state.doc.nodesBetween(from, Math.max(to, from), (node, pos) => {
+  const { from, to, empty, $to } = state.selection
+  const end = !empty && $to.parent.type.name === 'wParagraph' && $to.parentOffset === 0 ? to - 1 : to
+  state.doc.nodesBetween(from, Math.max(end, from), (node, pos) => {
     if (node.type.name === 'wParagraph') {
       out.push({ node, pos })
       return false
@@ -36,7 +40,11 @@ export function paragraphsIn(state: EditorState): { node: PmNode; pos: number }[
 /** The paragraph the selection starts in. */
 export const firstParagraph = (state: EditorState): PmNode | null => paragraphsIn(state)[0]?.node ?? null
 
-function setParaAttrs(editor: Editor, attrs: (p: PmNode) => Record<string, unknown> | null): boolean {
+/** The style of each paragraph the selection touches (null: the default style), each style once. */
+export const selectedParagraphStyles = (state: EditorState): (string | null)[] => [...new Set(paragraphsIn(state).map(({ node }) => (node.attrs.style as string | null) ?? null))]
+
+/** `focus` false leaves the keyboard where it is (a style picked with the keys in the bar's list keeps the list). */
+function setParaAttrs(editor: Editor, attrs: (p: PmNode) => Record<string, unknown> | null, focus = true): boolean {
   const { state } = editor
   const tr = state.tr
   let changed = false
@@ -48,7 +56,7 @@ function setParaAttrs(editor: Editor, attrs: (p: PmNode) => Record<string, unkno
   }
   if (!changed) return false
   editor.view.dispatch(tr.scrollIntoView())
-  editor.view.focus()
+  if (focus) editor.view.focus()
   return true
 }
 
@@ -115,7 +123,7 @@ export function clearWordFormatting(editor: Editor, normalStyle: string | null):
 
 // ---------------------------------------------------------------- paragraphs
 
-export const setParagraphStyle = (editor: Editor, style: string | null): boolean => setParaAttrs(editor, () => ({ style }))
+export const setParagraphStyle = (editor: Editor, style: string | null, focus = true): boolean => setParaAttrs(editor, () => ({ style }), focus)
 
 export const setAlign = (editor: Editor, align: 'left' | 'center' | 'right' | 'both'): boolean => setParaAttrs(editor, () => ({ align }))
 

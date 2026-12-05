@@ -3,9 +3,9 @@
 // it into the style in styles.xml and a reopen keeps it (LibreOffice opens the file when it is installed), and a bigger
 // Normal style lays the Print Layout sheets out again, more of them, until Undo brings the page count back.
 import { execFileSync } from 'child_process'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, readFileSync, writeFileSync } from 'fs'
 import { join } from 'path'
-import { strFromU8, unzipSync } from 'fflate'
+import { strFromU8, strToU8, unzipSync, zipSync } from 'fflate'
 import { expect, test, type Page } from '@playwright/test'
 import { launch, tmpDir, type Launched } from './helpers'
 import { queuePick } from './pdfs'
@@ -140,4 +140,96 @@ test('Modify style on Normal lays the Print Layout sheets out again, and Undo br
   await page.keyboard.press('Control+z')
   await expect.poll(() => sizeOf(page, 59)).toBe(normal)
   await expect.poll(pages, { timeout: 30_000 }).toBe(before)
+})
+
+/**
+ * A .docx as Google Docs saves one (Bugs B49): its styles carry no Quick Style flag (w:qFormat), and three of its
+ * paragraphs are in the default style. A hidden style (w:semiHidden) is there too, and a fourth paragraph names a style
+ * the file doesn't define, as a paragraph pasted from another document does (B50).
+ */
+function quickStyleFreeFile(): string {
+  const w = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const head = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+  const style = (id: string, name: string, inner = ''): string => `<w:style w:type="paragraph" w:styleId="${id}"><w:name w:val="${name}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/>${inner}</w:style>`
+  const p = (t: string): string => `<w:p><w:r><w:t>${t}</w:t></w:r></w:p>`
+  const parts: Record<string, string> = {
+    '[Content_Types].xml': `${head}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>`,
+    '_rels/.rels': `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/officeDocument" Target="word/document.xml"/></Relationships>`,
+    'word/_rels/document.xml.rels': `${head}<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="${rel}/styles" Target="styles.xml"/></Relationships>`,
+    'word/styles.xml':
+      `${head}<w:styles xmlns:w="${w}"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="normal"/></w:style>` +
+      style('Heading1', 'heading 1', '<w:pPr><w:spacing w:before="400" w:after="120"/></w:pPr><w:rPr><w:b/><w:sz w:val="40"/></w:rPr>') +
+      style('Title', 'Title', '<w:rPr><w:sz w:val="52"/></w:rPr>') +
+      style('Quiet', 'Quiet', '<w:semiHidden/>') +
+      '</w:styles>',
+    'word/document.xml': `${head}<w:document xmlns:w="${w}"><w:body>${p('Alpha paragraph.')}${p('Bravo paragraph.')}${p('Charlie paragraph.')}<w:p><w:pPr><w:pStyle w:val="Pasted"/></w:pPr><w:r><w:t>Delta paragraph.</w:t></w:r></w:p><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`
+  }
+  const path = join(tmpDir('press-e2e-wstyles-'), 'From Google Docs.docx')
+  writeFileSync(path, zipSync(Object.fromEntries(Object.entries(parts).map(([k, v]) => [k, strToU8(v)]))))
+  return path
+}
+
+test('A file with no Quick Styles offers its headings and Title, Undo takes a style back, a mixed selection and the keys pick a style, and the save keeps them', async () => {
+  launched = await launch()
+  const { page } = launched
+  const path = quickStyleFreeFile()
+  await page.evaluate((p) => (globalThis as any).__press.open(p), path)
+  await bar(page).waitFor()
+  const list = page.locator('[data-word-field="style"]')
+  const styles = async (): Promise<(string | null)[]> => ((await hook<any>(page, 'json')).content as any[]).filter((n) => n.type === 'wParagraph').map((n) => n.attrs.style ?? null)
+
+  // Normal on its own, then More styles by name; the hidden style is left out.
+  expect(await list.locator(':scope > option').evaluateAll((os) => os.map((o: any) => o.value))).toEqual(['Normal'])
+  expect(await list.locator('optgroup[label="More styles"] option').evaluateAll((os) => os.map((o: any) => [o.value, o.textContent]))).toEqual([
+    ['Heading1', 'Heading 1'],
+    ['Title', 'Title']
+  ])
+
+  // Heading 1 on the second paragraph, and Ctrl+Z takes it back.
+  expect(await hook<boolean>(page, 'caretAfter', 'Bravo paragraph.')).toBe(true)
+  await list.selectOption('Heading1')
+  await expect.poll(styles).toEqual([null, 'Heading1', null, 'Pasted'])
+  await expect(list).toHaveValue('Heading1')
+  await page.keyboard.press('Control+z')
+  await expect.poll(styles).toEqual([null, null, null, 'Pasted'])
+  await expect(list).toHaveValue('Normal')
+
+  // Title on the first paragraph. Over it and the next one the list shows Mixed, and Title then goes on both.
+  expect(await hook<boolean>(page, 'caretAfter', 'Alpha paragraph.')).toBe(true)
+  await list.selectOption('Title')
+  await expect.poll(styles).toEqual(['Title', null, null, 'Pasted'])
+  expect(await hook<boolean>(page, 'selectBetween', ['Alpha paragraph.', 'Bravo paragraph.'])).toBe(true)
+  await expect(list).toHaveValue('')
+  await list.selectOption('Title')
+  await expect.poll(styles).toEqual(['Title', 'Title', null, 'Pasted'])
+  await expect(list).toHaveValue('Title')
+
+  // A style the file doesn't define shows by its id, and picking Normal, the list's first entry, still applies.
+  expect(await hook<boolean>(page, 'caretAfter', 'Delta paragraph.')).toBe(true)
+  await expect(list).toHaveValue('Pasted')
+  await expect(list.locator('option[value="Pasted"]')).toBeDisabled()
+  await expect(list.locator('option[value="Pasted"]')).toHaveText('Pasted (not in this document)')
+  await list.selectOption('Normal')
+  await expect.poll(styles).toEqual(['Title', 'Title', null, null])
+
+  // With the keys: Paragraph style (Ctrl+K) puts the keyboard in the list, typing "He" picks Heading 1 and the keys
+  // stay in the list (the text is untouched), and Enter goes back to the text.
+  expect(await hook<boolean>(page, 'caretAfter', 'Charlie paragraph.')).toBe(true)
+  await page.evaluate(() => (globalThis as any).__press.runCommand('word.style'))
+  await expect(list).toBeFocused()
+  await page.keyboard.type('He')
+  await expect.poll(styles).toEqual(['Title', 'Title', 'Heading1', null])
+  await expect(list).toBeFocused()
+  expect(await hook<string>(page, 'text')).toContain('Charlie paragraph.')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => page.evaluate(() => !!(globalThis as any).document.activeElement?.isContentEditable)).toBe(true)
+
+  // The save writes them into the file.
+  await hook(page, 'saveTo', path)
+  await expect.poll(() => dirty(page)).toBe(false)
+  const xml = strFromU8(unzipSync(new Uint8Array(readFileSync(path)))['word/document.xml'])
+  expect(xml.match(/<w:pStyle w:val="Title"\/>/g)).toHaveLength(2)
+  expect(xml).toContain('<w:pStyle w:val="Heading1"/>')
+  expect(xml).not.toContain('Pasted')
 })

@@ -10,8 +10,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { ChevronDown, Baseline, Highlighter, ListChevronsUpDown, PencilLine, Ruler } from 'lucide-react'
 import type { Editor } from '@tiptap/core'
-import { styleLabel } from '../../word/docx'
-import { firstParagraph, inTable, markValue, setLineSpacing, setParagraphStyle, setWordMark } from '../../word/commands'
+import { paragraphStyleChoices, styleLabel } from '../../word/docx'
+import { firstParagraph, inTable, markValue, selectedParagraphStyles, setLineSpacing, setParagraphStyle, setWordMark } from '../../word/commands'
 import { HIGHLIGHTS } from '../../word/schema'
 import { hasTrackedChanges } from '../../word/changes'
 import { selectedPicture } from '../../word/pictureSize'
@@ -56,7 +56,8 @@ function useBarKey(s: WordSession | undefined): number {
       const k = JSON.stringify([
         state.selection.from,
         state.selection.to,
-        p?.attrs.style,
+        // Every selected paragraph's style, so the list shows Mixed, or stops showing it, as they change.
+        selectedParagraphStyles(state),
         p?.attrs.align,
         p?.attrs.numId,
         p?.attrs.spacingLine,
@@ -89,6 +90,9 @@ export function WordBar(): JSX.Element | null {
   const [pageOpen, setPageOpen] = useState(false)
   const [styleOpen, setStyleOpen] = useState<string | null>(null)
   const anchors = useRef(new Map<string, HTMLElement>())
+  // A style picked in the list with the keys (arrows, typing its name) leaves the keyboard in the list, so the next keys
+  // keep choosing instead of landing in the page; Enter goes back to the text.
+  const keyPick = useRef(false)
 
   useEffect(() => {
     const open = (e: Event): void => {
@@ -172,9 +176,14 @@ export function WordBar(): JSX.Element | null {
   }
 
   // ---- the style, font and size fields
-  const quick = [...s.styles.byId.values()].filter((d) => d.type === 'paragraph' && (d.quick || d.isDefault)).sort((a, b) => a.priority - b.priority || styleLabel(a).localeCompare(styleLabel(b)))
-  const styleId = (para?.attrs.style as string | null) ?? s.styles.defaultPara ?? ''
-  if (styleId && !quick.some((d) => d.id === styleId) && s.styles.byId.get(styleId)) quick.push(s.styles.byId.get(styleId)!)
+  // Paragraphs in different styles show the list as Mixed, so picking any style, even the first one's, applies to all.
+  const mixed = new Set(selectedParagraphStyles(state).map((id) => id ?? s.styles.defaultPara)).size > 1
+  const styleId = mixed ? '' : ((para?.attrs.style as string | null) ?? s.styles.defaultPara ?? '')
+  const choices = paragraphStyleChoices(s.styles, styleId || null)
+  // A style the list doesn't offer (one the file doesn't define, as on a paragraph pasted from another document, or one
+  // that isn't a paragraph style) shows by its id, not as the first entry.
+  const offered = [...choices.quick, ...choices.more].some((d) => d.id === styleId)
+  const unlisted = styleId && !offered ? `${styleId} (${s.styles.byId.has(styleId) ? 'not a paragraph style' : 'not in this document'})` : null
   const fontMark = markValue(state, 'fontFamily', 'font') as string | null
   const font = fontMark ?? drawn.font
   const fonts = [...new Set([...FONTS, ...s.styles.fonts, ...(s.styles.minorFont ? [s.styles.minorFont] : []), ...(s.styles.majorFont ? [s.styles.majorFont] : []), ...(font ? [font] : [])])].sort((a, b) => a.localeCompare(b))
@@ -249,18 +258,44 @@ export function WordBar(): JSX.Element | null {
           data-command="word.style"
           data-word-field="style"
           aria-label="Paragraph style"
-          data-what="The paragraph's style from the document: Normal, Title, headings, Quote and the others it defines."
+          data-what="The paragraph's style. The document's quick styles come first, then every other style it defines."
           value={styleId}
+          onMouseDown={() => (keyPick.current = false)}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') return refocus()
+            const browse = ['ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown'].includes(e.key)
+            if (browse || (e.key.length === 1 && !e.ctrlKey && !e.altKey && !e.metaKey)) keyPick.current = true
+          }}
           onChange={(e) => {
             const v = e.target.value
-            setParagraphStyle(editor, v === s.styles.defaultPara ? null : v)
+            if (v) setParagraphStyle(editor, v === s.styles.defaultPara ? null : v, !keyPick.current)
+            keyPick.current = false
           }}
         >
-          {quick.map((d) => (
+          {!styleId && (
+            <option value="" disabled hidden>
+              {mixed ? 'Mixed' : 'No style'}
+            </option>
+          )}
+          {unlisted && (
+            <option value={styleId} disabled>
+              {unlisted}
+            </option>
+          )}
+          {choices.quick.map((d) => (
             <option key={d.id} value={d.id}>
               {styleLabel(d)}
             </option>
           ))}
+          {choices.more.length > 0 && (
+            <optgroup label="More styles">
+              {choices.more.map((d) => (
+                <option key={d.id} value={d.id}>
+                  {styleLabel(d)}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         {menuButton('word.modifyStyle', <PencilLine />)}
       </span>
