@@ -319,8 +319,10 @@ export const WordTrack = Extension.create<TrackOptions>({
       return true
     }
 
+    /** Typed words: inside words marked deleted they take the deletion's mark from the text around them, which they don't keep. */
     const putText = (text: string) => (tr: Transaction, at: number): number => {
       tr.insertText(text, at)
+      tr.removeMark(at, at + text.length, tr.doc.type.schema.marks.wDel)
       return at + text.length
     }
 
@@ -368,10 +370,7 @@ export const WordTrack = Extension.create<TrackOptions>({
         props: {
           handleTextInput(view, from, to, text) {
             if (!isTracking(view.state)) return false
-            return insert(view, from, to, (tr, at) => {
-              tr.insertText(text, at)
-              return at + text.length
-            })
+            return insert(view, from, to, putText(text))
           },
           handlePaste(view, _event, slice: Slice) {
             if (!isTracking(view.state)) return false

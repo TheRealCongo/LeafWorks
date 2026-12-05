@@ -418,6 +418,13 @@ describe('B39: moving words that hold a tracked deletion', () => {
     expect(decidedAfterReopen(s, false)).toEqual(['The quick brown fox'])
     disposeWordSession(s)
   })
+  it('words typed inside a deleted word are inserted, and the deleted word stays deleted', () => {
+    const s = openTracking(`<w:p><w:r><w:t xml:space="preserve">The </w:t></w:r><w:del w:id="3" w:author="Alice" ${D}><w:r><w:delText>quick</w:delText></w:r></w:del></w:p>`)
+    select(s, range(s, 'quick')[0] + 2)
+    type(s, 'X')
+    expect(inline(s)).toEqual(['The ', 'wDel:qu', 'wIns:X', 'wDel:ick'])
+    disposeWordSession(s)
+  })
 })
 
 describe('B40: Enter over a selection', () => {
