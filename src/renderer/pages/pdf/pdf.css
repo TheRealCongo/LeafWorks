@@ -214,6 +214,11 @@ textarea.field { width: 100%; box-sizing: border-box; }
 .preview-box canvas { max-width: 100%; box-shadow: 0 1px 6px rgba(0,0,0,0.45); }
 .checklist { display: grid; gap: 4px; }
 .perm-list { margin: 4px 0 0; padding-left: 18px; font-size: 12.5px; color: var(--muted); }
+.pdfa-head { margin: 10px 0 4px; font-size: 12.5px; font-weight: 600; }
+.pdfa-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 3px; max-height: 30vh; overflow: auto; font-size: 12.5px; }
+.pdfa-list li { background: var(--card); padding: 4px 8px; border-left: 4px solid #3c9a5f; border-radius: 4px; }
+.pdfa-list.blocker li { border-left-color: #d64545; }
+.pdfa-warn { margin: 8px 0 0; padding: 6px 8px; font-size: 12.5px; background: rgba(var(--accent-rgb), 0.16); border-radius: 4px; }
 
 /* ---- Focus mode (F11): only the Viewer; Esc brings the rest back ---- */
 html[data-pdf-focus] .spine, html[data-pdf-focus] .topbar, html[data-pdf-focus] .toolbar, html[data-pdf-focus] .statusbar { display: none; }

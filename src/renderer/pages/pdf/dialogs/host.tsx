@@ -10,6 +10,7 @@ import { SearchFilesDialog } from './SearchFiles'
 import { ActionsDialog } from './Actions'
 import { AccessibilityDialog } from './Accessibility'
 import { OcrDialog } from './Ocr'
+import { ArchiveDialog } from './Archive'
 import { useDialog } from './dialogStore'
 
 export { openDialog, closeDialog } from './dialogStore'
@@ -48,6 +49,8 @@ export function PdfDialogs(): JSX.Element | null {
       return <SignaturesDialog d={d} />
     case 'links':
       return <LinksDialog d={d} />
+    case 'pdfa':
+      return <ArchiveDialog d={d} />
     case 'field':
       return <FieldPropsDialog key={open.name} d={d} name={open.name} />
     case 'taborder':

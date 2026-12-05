@@ -18,6 +18,7 @@ import {
   Printer,
   Shrink,
   FileType,
+  Archive,
   LockKeyhole,
   LockKeyholeOpen,
   FileKey,
@@ -253,6 +254,7 @@ export const TOOLS: PdfTool[] = [
 
   { id: 'convert', band: 'Convert', label: 'Convert to a document', icon: FileText, run: (d) => void (d && convertToDocument(d)) },
   { id: 'convert-word', band: 'Convert', label: 'Convert to a Word document', icon: FileType, run: (d) => void (d && convertToWord(d)) },
+  { id: 'pdfa', band: 'Convert', label: 'Save as PDF/A (archive)', icon: Archive, run: (d) => d && openDialog({ kind: 'pdfa', docId: d.id }) },
   { id: 'export', band: 'Convert', label: 'Export pages as pictures or text', icon: FileDown, run: (d) => d && openDialog({ kind: 'export', docId: d.id }) },
   { id: 'print', band: 'Convert', label: 'Print', icon: Printer, run: (d) => d && openDialog({ kind: 'print', docId: d.id }) },
   { id: 'reduce-size', band: 'Convert', label: 'Reduce file size', icon: Shrink, edits: true, run: (d) => void (d && reduceSize(d)) },
