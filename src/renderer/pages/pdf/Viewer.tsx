@@ -18,6 +18,7 @@ import {
   Stamp,
   StickyNote,
   Type,
+  TextCursor,
   X,
   ZoomIn,
   ZoomOut,
@@ -42,7 +43,7 @@ import { Chip } from '../../ui/Chip'
 import { promptText } from '../../ui/dialogs'
 import { notify } from '../../store/notices'
 import { useSettings } from '../../store/settings'
-import { addMark, archiveLocked, closePdf, enableEditing, focusPdf, patchPdf, pdfDoc, setPdfPage, usePdfs, type PdfDoc } from '../../store/pdfs'
+import { addMark, archiveLocked, closePdf, enableEditing, focusPdf, patchPdf, pdfDoc, redoPdf, setPdfPage, undoPdf, usePdfs, type PdfDoc } from '../../store/pdfs'
 import { MARK_COLORS, setTool, setUi, usePdfUi, type Tool } from '../../store/pdfUi'
 import { CST_LEGEND, cstEntry } from '@shared/pdf/cst'
 import { mergeLineRects, pxRectToPdf, type PxRect } from './geometry'
@@ -55,13 +56,15 @@ import { openSignaturePad } from './SignaturePad'
 import { pickStamp } from './StampMenu'
 import { bumpLayout, setBridge, useBridge, type Bridge } from './viewerBridge'
 
-const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', D: 'ink', S: 'signature', R: 'redact' }
+const TOOL_KEYS: Record<string, Tool> = { H: 'highlight', N: 'note', T: 'text', E: 'edittext', D: 'ink', S: 'signature', R: 'redact' }
 const ZOOMS = ['page-width', 'page-fit', '0.5', '0.75', '1', '1.25', '1.5', '2', '3', '4']
 const zoomLabel = (v: string): string => (v === 'page-width' ? 'Fit width' : v === 'page-fit' ? 'Fit page' : `${Math.round(parseFloat(v) * 100)}%`)
 
 /** The scale each PDF was last shown at, so switching tabs and reloading after a change keeps it. */
 const scales = new Map<string, string>()
 const scrolls = new Map<string, number>()
+
+const focusedPdfLocked = (): boolean => !!pdfDoc(usePdfs.getState().focused)?.locked
 
 function isTyping(t: EventTarget | null): boolean {
   return t instanceof HTMLElement && (t.isContentEditable || t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement)
@@ -296,6 +299,13 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
   }, [layout, coverAlone, id, version])
 
   const onKey = useCallback((e: ReactKeyboardEvent<HTMLDivElement>) => {
+    // Ctrl+Z and Ctrl+Y (or Ctrl+Shift+Z) take back and redo the last change to the PDF, as the Undo command does.
+    if (e.ctrlKey && !e.altKey && !e.metaKey && !isTyping(e.target) && /^[zy]$/i.test(e.key)) {
+      e.preventDefault()
+      if (e.key.toLowerCase() === 'z' && !e.shiftKey) undoPdf()
+      else redoPdf()
+      return
+    }
     if (isTyping(e.target) || e.ctrlKey || e.altKey || e.metaKey) return
     if (e.key === 'Escape') {
       if (usePdfUi.getState().focusMode) setUi({ focusMode: false })
@@ -312,7 +322,7 @@ function ViewerBody({ d, tool }: { d: PdfDoc | undefined; tool: Tool }): JSX.Ele
     }
     if (e.shiftKey) return
     const t = TOOL_KEYS[key]
-    if (!t) return
+    if (!t || focusedPdfLocked()) return // the tool buttons are off on a file that can't be changed; so are their keys
     e.preventDefault()
     if (t === 'signature') void chooseSignature()
     else setTool(t)
@@ -347,6 +357,7 @@ const TOOLS: { tool: Tool; label: string; key?: string; icon: JSX.Element }[] = 
   { tool: 'highlight', label: 'Highlight', key: 'H', icon: <Highlighter /> },
   { tool: 'note', label: 'Note', key: 'N', icon: <StickyNote /> },
   { tool: 'text', label: 'Free text', key: 'T', icon: <Type /> },
+  { tool: 'edittext', label: 'Edit text', key: 'E', icon: <TextCursor /> },
   { tool: 'ink', label: 'Ink', key: 'D', icon: <Pencil /> },
   { tool: 'shape', label: 'Shapes', icon: <Shapes /> },
   { tool: 'stamp', label: 'Stamp', icon: <Stamp /> },

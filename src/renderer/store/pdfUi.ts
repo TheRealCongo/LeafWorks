@@ -3,7 +3,7 @@ import { create } from 'zustand'
 import type { ShapeKind } from '@shared/pdf/annotate'
 import type { PageWay } from '@shared/pdf/redact'
 
-export type Tool = 'select' | 'highlight' | 'note' | 'text' | 'ink' | 'stamp' | 'signature' | 'redact' | 'fill' | 'field' | 'shape' | 'link'
+export type Tool = 'select' | 'highlight' | 'note' | 'text' | 'ink' | 'stamp' | 'signature' | 'redact' | 'fill' | 'field' | 'shape' | 'link' | 'edittext'
 /** The kind of form field the Field tool adds (Forms tab, Add a field). */
 export type FieldKind = 'text' | 'checkbox' | 'dropdown'
 export type MarkVariant = 'highlight' | 'underline' | 'strike'

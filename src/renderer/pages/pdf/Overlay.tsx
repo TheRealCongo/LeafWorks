@@ -14,6 +14,8 @@ import { notify } from '../../store/notices'
 import { curvePath, pdfRectToPx, pxPointToPdf, pxRectToPdf, rectFromCorners, shapePath, smoothStroke, textBoxSize, type PxRect, type ViewportLike } from './geometry'
 import { useBridge, type Bridge } from './viewerBridge'
 import { addLinkAt } from './dialogs/Links'
+import { TextEdit, lineAt } from './TextEdit'
+import type { TextLine } from '@shared/pdf/editText'
 
 // Highlight colours as the page shows them (the file gets the named colour, see src/shared/pdf/annotate.ts).
 const SHOWN: Record<string, string> = { yellow: '255,235,59', green: '140,230,115', blue: '128,191,255', pink: '255,153,204', orange: '255,179,77', red: '229,51,51', black: '0,0,0' }
@@ -88,6 +90,7 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
   const [band, setBand] = useState<PxRect | null>(null)
   const [drag, setDrag] = useState<{ from: { x: number; y: number }; to: { x: number; y: number } } | null>(null)
   const start = useRef<{ x: number; y: number } | null>(null)
+  const [editing, setEditing] = useState<TextLine | null>(null)
   if (!vp) return null
 
   const local = (e: ReactPointerEvent<HTMLElement>): { x: number; y: number } => {
@@ -109,6 +112,11 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
     } else if (tool === 'shape') {
       e.currentTarget.setPointerCapture(e.pointerId)
       setDrag({ from: p, to: p })
+    } else if (tool === 'edittext') {
+      void lineAt(docId, page, pxPointToPdf(vp, p.x, p.y)).then((l) => {
+        if (l) setEditing(l)
+        else notify('info', 'There is no text to edit there. Click a line of text.')
+      })
     } else {
       void place(tool, docId, page, vp, p)
     }
@@ -162,6 +170,7 @@ function PageLayer({ docId, page, bridge, marks }: { docId: string; page: number
       )}
       {band && <div className={tool === 'link' ? 'press-band link' : 'press-band'} style={{ left: band.left, top: band.top, width: band.width, height: band.height }} />}
       {capturing && <div className={`press-capture tool-${tool}`} data-capture={page} onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp} />}
+      {editing && tool === 'edittext' && <TextEdit key={editing.id} docId={docId} line={editing} vp={vp} scale={pxPerPoint(vp)} onDone={() => setEditing(null)} />}
     </>
   )
 }

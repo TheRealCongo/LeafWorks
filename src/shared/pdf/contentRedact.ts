@@ -102,7 +102,7 @@ const OPERANDS: Record<string, string> = {
   TD: 'nn', Tm: 'nnnnnn', 'T*': '', Tj: 's', "'": 's', '"': 'nns', TJ: 'a', Do: 'N', gs: 'N', sh: 'N', BMC: 'N', BDC: 'Np', EMC: ''
 }
 
-function operandsFit(op: Op): boolean {
+export function operandsFit(op: Op): boolean {
   const want = OPERANDS[op.op]
   if (want === undefined) return true
   if (op.args.length !== want.length) return false
@@ -117,7 +117,7 @@ function operandsFit(op: Op): boolean {
 }
 
 /** True when a simple font gives no /Widths and isn't one of the 14 standard fonts, whose widths every reader knows. */
-function guessedWidths(font: PDFDict): boolean {
+export function guessedWidths(font: PDFDict): boolean {
   const sub = font.lookup(N('Subtype'))
   if (!(sub instanceof PDFName) || !['Type1', 'MMType1', 'TrueType'].includes(sub.decodeText())) return false
   if (font.lookup(N('Widths')) instanceof PDFArray) return false
@@ -130,7 +130,7 @@ function guessedWidths(font: PDFDict): boolean {
   return embedded || standardFont(name) !== name
 }
 
-function dictIn(res: PDFDict | undefined, kind: string, name: string): PDFDict | undefined {
+export function dictIn(res: PDFDict | undefined, kind: string, name: string): PDFDict | undefined {
   const cat = res?.lookup(N(kind))
   const v = cat instanceof PDFDict ? cat.lookup(N(name)) : undefined
   return v instanceof PDFDict ? v : v instanceof PDFStream ? v.dict : undefined
