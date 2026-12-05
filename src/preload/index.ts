@@ -100,7 +100,8 @@ const api: PressApi = {
   },
   spelling: {
     onHit: (cb) => listen('press:spelling.hit', cb),
-    add: inv('press:spelling.add')
+    add: inv('press:spelling.add'),
+    paste: inv('press:spelling.paste')
   },
   pdf: {
     read: inv('press:pdf.read'),

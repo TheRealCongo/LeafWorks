@@ -105,13 +105,14 @@ export function configureSpelling(ses: Session, test: boolean): void {
   ses.on('spellcheck-dictionary-initialized', (_e, lang) => probe.events.push(`initialized ${lang}`))
 }
 
-/** Add to dictionary from the editor's own menu. */
-export function registerSpellingIpc(ipc: { handle(ch: string, fn: (e: { sender: { session: Session } }, ...a: unknown[]) => unknown): void }): void {
+/** Add to dictionary and Paste from the editor's own menu. */
+export function registerSpellingIpc(ipc: { handle(ch: string, fn: (e: { sender: { session: Session; paste(): void } }, ...a: unknown[]) => unknown): void }): void {
   ipc.handle('press:spelling.add', (e, word) => {
     if (typeof word !== 'string' || !word.trim()) return
     e.sender.session.addWordToSpellCheckerDictionary(word)
     probe.added.push(word)
   })
+  ipc.handle('press:spelling.paste', (e) => e.sender.paste())
 }
 
 /**

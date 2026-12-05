@@ -573,6 +573,8 @@ export interface PressApi {
     onHit(cb: (hit: SpellingHit) => void): () => void
     /** Adds `word` to the user's dictionary. */
     add(word: string): Promise<void>
+    /** Pastes the clipboard into the focused editor, as Ctrl+V does (the editor's own menu: a page may not read the clipboard). */
+    paste(): Promise<void>
   }
   pdf: {
     /** A PDF or a picture's bytes. Errors say what happened in plain words. */
