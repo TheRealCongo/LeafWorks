@@ -4,7 +4,7 @@
 import { existsSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { expect, test, type Page } from '@playwright/test'
-import { PDFDocument, PDFName, StandardFonts } from 'pdf-lib'
+import { PDFDocument, PDFName, PDFRawStream, StandardFonts, decodePDFRawStream } from 'pdf-lib'
 import { launch, type Launched } from './helpers'
 import { pdfPagesText, pdfState, queuePick, readBytes, reopenWithPdfJs, showPdfPage, signedPdf, viewerReady, writeBytes } from './pdfs'
 // The functions given to page.evaluate run in the window; these names are its globals.
@@ -254,7 +254,7 @@ test('Chrome shows what LeafWorks saved, with the highlight', async () => {
   expect(again.annotations[0]).toEqual(['Highlight'])
 })
 
-test('a signed PDF is flagged, and a change can only be saved as a copy; a PDF/A claim warns first', async () => {
+test('a signed PDF is flagged, and a change can only be saved as a copy; its PDF/A claim is kept', async () => {
   launched = await launch()
   const { page } = launched
   const src = writeBytes('Signed.pdf', await signedPdf(true))
@@ -273,26 +273,24 @@ test('a signed PDF is flagged, and a change can only be saved as a copy; a PDF/A
   const dialog = page.locator('.popup[role="dialog"]')
   await expect(dialog).toContainText('This PDF is signed')
   await expect(dialog.getByRole('button', { name: 'Save over the original' })).toHaveCount(0)
-  await dialog.getByRole('button', { name: 'Save a copy' }).click()
-
-  // The PDF/A claim warns, and Cancel keeps everything as it was.
-  await expect(dialog).toContainText('PDF/A-1')
+  // Cancel keeps everything as it was.
   await dialog.getByRole('button', { name: 'Cancel' }).click()
   await expect(dialog).toHaveCount(0)
   expect((await pdfState(page))!.dirty).toBe(true)
 
-  // Again, this time through: the copy is written under the name picked and the original is untouched.
+  // Again, this time through: the copy is written under the name picked, saved as PDF/A again (the PDF/A-1b claim
+  // becomes 2b), and the original is untouched.
   const out = join(src.replace(/[^\\/]+$/, ''), 'Signed (copy).pdf')
   await queuePick(page, 'save', out)
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.save'))
   await dialog.getByRole('button', { name: 'Save a copy' }).click()
-  await dialog.getByRole('button', { name: 'Save anyway' }).click()
-  await expect(page.locator('.notices .toast').last()).toContainText('Saved Signed (copy).pdf')
+  await expect(page.locator('.notices .toast').last()).toContainText('Saved Signed (copy).pdf as PDF/A-2b.', { timeout: 30_000 })
   await expect.poll(() => existsSync(out)).toBe(true)
   expect(readBytes(src)).toEqual(original)
   const saved = await PDFDocument.load(readBytes(out))
   expect(saved.getPageCount()).toBe(1)
   expect(saved.getPage(0).node.Annots()?.size() ?? 0).toBeGreaterThan(0)
+  expect(new TextDecoder().decode(decodePDFRawStream(saved.catalog.lookup(PDFName.of('Metadata')) as PDFRawStream).decode())).toMatch(/pdfaid:part(="|>)2/)
   expect((await pdfState(page))!.dirty).toBe(false)
 })
 

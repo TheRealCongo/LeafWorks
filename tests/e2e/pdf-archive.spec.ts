@@ -1,7 +1,8 @@
 // PDF/A files open view-only, as Acrobat opens them: a banner says so and Enable editing turns the tools on. A file
 // LeafWorks may not change (PDF/A before Enable editing, or limited by its owner) takes no typing in its form fields,
-// and Save refuses values that got in anyway.
-import { existsSync } from 'fs'
+// and Save refuses values that got in anyway. Saving an edited PDF/A file makes it PDF/A again, or takes the claim
+// out and says why.
+import { existsSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { expect, test, type Page } from '@playwright/test'
 import { PDFDocument, PDFName } from 'pdf-lib'
@@ -89,7 +90,7 @@ test('a PDF/A file opens view-only; Enable editing turns the tools on and runs t
   await expect(page.locator('.viewer-bar [data-tool="highlight"]')).toBeEnabled()
   await expect(page.locator('[data-tool-id="rotate-right"]')).toBeEnabled()
   await expect(page.locator('[data-pdf-flag="notext"]')).toContainText('no text', { timeout: 15_000 })
-  // The claim is remembered, so saving still says the copy may no longer be PDF/A.
+  // The claim is remembered, so saving makes the file PDF/A again.
   expect(await page.evaluate((i) => (globalThis as any).__press.pdf.store.getState().docs.find((d: any) => d.id === i).archive, id)).toBe('PDF/A-2b')
   expect((await pdfState(page))!.dirty).toBe(false)
 })
