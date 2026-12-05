@@ -701,7 +701,7 @@ describe('picture size', () => {
     const box = editor.view.dom.querySelector('.lw-wimg-box')!
     expect(box.querySelectorAll('[data-handle]')).toHaveLength(8)
     const again = new Editor({ extensions: wordExtensions(), content: html })
-    expect(again.getJSON().content![0].content![0].attrs).toMatchObject({ width: 192, height: 48, cx: 1828800, cy: 457200 })
+    expect((again.getJSON() as JSONContent).content![0].content![0].attrs).toMatchObject({ width: 192, height: 48, cx: 1828800, cy: 457200 })
     editor.destroy()
     again.destroy()
   })
