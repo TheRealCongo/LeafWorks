@@ -1,6 +1,6 @@
 /**
- * Opening files: .md, .pdf and .press given at start, handed over by a second start (the single-instance rule), and
- * leafworks:// links with a label. A .pdf opens on the PDF page with its first page drawn; a .press is imported (the dialog
+ * Opening files: .md, .pdf, .docx and .press given at start, handed over by a second start (the single-instance rule),
+ * and leafworks:// links with a label. A .docx (Open with, build/installer.nsh) opens as a Word tab on the Write page. A .pdf opens on the PDF page with its first page drawn; a .press is imported (the dialog
  * names the folder inside the work folder, never the real Documents folder) and its document opens in Write.
  */
 import { spawn } from 'child_process'
@@ -236,6 +236,37 @@ test('a second start hands its .md and .pdf to the running LeafWorks, which keep
   const md2 = copyFixture(join(TG, 'bom.md'))
   expect(await secondStart(userData, [md2])).toBe(0)
   await expect.poll(() => docNames(page)).toEqual(['crlf.md', 'bom.md'])
+})
+
+const wordNames = (page: Page): Promise<string[]> => page.evaluate(() => (globalThis as any).__press.word.store.getState().docs.map((d: { name: string }) => d.name))
+
+/** A Word document in its own temp folder, named with an upper-case extension as Explorer may hand it over. */
+function copyDocx(name = 'Briefing.DOCX'): string {
+  const to = join(tmpDir('press-e2e-docx-'), name)
+  copyFileSync(join(ROOT, 'tests/fixtures/word/briefing-libreoffice.docx'), to)
+  return to
+}
+
+test('a .docx given at start (Open with) opens as a Word tab on the Write page', async () => {
+  const docx = copyDocx()
+  launched = await launch(undefined, { args: [docx] })
+  const { page } = launched
+  await expect.poll(() => wordNames(page)).toEqual(['Briefing.DOCX'])
+  await expect(page.locator('[data-word-bar]')).toBeVisible()
+  await expect(page.locator('.pagetabs [data-page-tab="write"]')).toHaveClass(/lit/)
+  expect(await opened(page)).toEqual([{ path: docx, route: 'word' }])
+  expect(await docNames(page)).toEqual([])
+})
+
+test('a second start hands its .docx to the running LeafWorks, which keeps its one window', async () => {
+  launched = await launch()
+  const { page, app, userData } = launched
+  const docx = copyDocx('Plan.docx')
+  expect(await secondStart(userData, [docx])).toBe(0)
+  await expect.poll(() => wordNames(page)).toEqual(['Plan.docx'])
+  await expect(page.locator('[data-word-bar]')).toBeVisible()
+  expect(await opened(page)).toEqual([{ path: docx, route: 'word' }])
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
 })
 
 const visible = (app: Launched['app']): Promise<boolean> => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((w) => w.isVisible()))

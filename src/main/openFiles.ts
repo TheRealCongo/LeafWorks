@@ -1,5 +1,5 @@
 // What Press is asked to open when it starts or when a second start hands over its command line: files (.md, .pdf,
-// .leafworks, .press) and leafworks:// links. No Electron here, so tests load it; the IPC call that gives the window what it was asked
+// .docx, .leafworks, .press; "Open with" in Explorer starts it this way, build/installer.nsh) and leafworks:// links. No Electron here, so tests load it; the IPC call that gives the window what it was asked
 // for is in general.ts.
 import path from 'path'
 import { parsePressLink, type OpenRequest } from '@shared/openRequest'

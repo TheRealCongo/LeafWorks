@@ -1,9 +1,9 @@
 import path from 'path'
 
-const OPENABLE = /\.(md|pdf|leafworks|press)$/i
+const OPENABLE = /\.(md|pdf|docx|leafworks|press)$/i
 
 /**
- * The files named on a command line: arguments ending in .md, .pdf, .leafworks or .press that aren't switches, made absolute
+ * The files named on a command line: arguments ending in .md, .pdf, .docx, .leafworks or .press that aren't switches, made absolute
  * against `cwd`. argv[0] is the program. `p` is the path flavour; tests pass path.win32 to check Windows paths on
  * any OS.
  */

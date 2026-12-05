@@ -41,6 +41,11 @@ describe('fileArgs', () => {
     ])
   })
 
+  it('takes .docx files in any case, in the order given', () => {
+    const argv = ['C:\\Program Files\\LeafWorks\\LeafWorks.exe', 'Report.DOCX', '--flag', 'Guide.md', 'E:\\Letters\\Dear.docx', 'Draft.doc']
+    expect(fileArgs(argv, 'C:\\Users\\Sam\\Documents', path.win32)).toEqual(['C:\\Users\\Sam\\Documents\\Report.DOCX', 'C:\\Users\\Sam\\Documents\\Guide.md', 'E:\\Letters\\Dear.docx'])
+  })
+
   it('resolves relative and forward-slash paths on Windows', () => {
     expect(fileArgs(['LeafWorks.exe', '..\\Shared\\SOP.md', 'sub/Brief.md'], 'C:\\Users\\Sam\\Documents', path.win32)).toEqual([
       'C:\\Users\\Sam\\Shared\\SOP.md',

@@ -14,6 +14,17 @@ describe('launchRequests', () => {
     ])
   })
 
+  it('takes Word documents (.docx in any case) from Open with, made absolute and kept in order', () => {
+    expect(launchRequests(['C:\\Apps\\LeafWorks.exe', 'Brief.docx', 'D:\\Docs\\Plan.DOCX', 'notes.md', '..\\Old\\Letter.Docx'], 'C:\\Work\\Now', win)).toEqual([
+      { path: 'C:\\Work\\Now\\Brief.docx' },
+      { path: 'D:\\Docs\\Plan.DOCX' },
+      { path: 'C:\\Work\\Now\\notes.md' },
+      { path: 'C:\\Work\\Old\\Letter.Docx' }
+    ])
+    // Older Word files and lookalikes are still left out.
+    expect(launchRequests(['x.exe', 'old.doc', 'macro.docm', 'brief.docx.exe'], 'C:\\W', win)).toEqual([])
+  })
+
   it('skips the program itself, switches and other files', () => {
     expect(launchRequests(['C:\\Apps\\LeafWorks.exe', '--user-data-dir=C:\\ud', '--inspect=0', 'notes.txt', 'run.md.exe'], 'C:\\Work', win)).toEqual([])
     // argv[0] is the program even when it is named like a document.

@@ -41,6 +41,33 @@ describe('electron-builder.yml', () => {
     expect([...block.matchAll(/^ {2}- ext: (\S+)/gm)].map((m) => m[1])).toEqual(['leafworks', 'press'])
   })
 
+  it('adds LeafWorks to Open with for exactly .docx, .pdf and .md, removes it on uninstall, and never takes the default program', () => {
+    expect(builder).toMatch(/^nsis:\n(?: {2}.*\n)*? {2}include: build\/installer\.nsh$/m)
+    const nsh = read('build/installer.nsh')
+    const code = nsh.replace(/^\s*;.*$/gm, '')
+    const macro = (name: string): string => new RegExp(`!macro ${name}\\b[^\\n]*\\n([\\s\\S]*?)!macroend`).exec(code)?.[1] ?? ''
+    const install = macro('customInstall')
+    const uninstall = macro('customUnInstall')
+    const exts = (body: string, m: string): string[] => [...body.matchAll(new RegExp(`!insertmacro ${m} "(\\w+)"`, 'g'))].map((x) => x[1])
+    expect(exts(install, 'LeafWorksOpenWith')).toEqual(['docx', 'pdf', 'md'])
+    expect(exts(uninstall, 'LeafWorksNoOpenWith')).toEqual(['docx', 'pdf', 'md'])
+    // Per type: a ProgID that opens the file in LeafWorks, a REG_NONE entry under OpenWithProgids, a supported type.
+    const add = macro('LeafWorksOpenWith')
+    expect(add).toContain('WriteRegStr HKCU "${LEAFWORKS_CLASSES}\\LeafWorks.${EXT}\\shell\\open\\command" "" \'"$INSTDIR\\LeafWorks.exe" "%1"\'')
+    expect(add).toContain('WriteRegNone HKCU "${LEAFWORKS_CLASSES}\\.${EXT}\\OpenWithProgids" "LeafWorks.${EXT}"')
+    expect(add).toContain('WriteRegStr HKCU "${LEAFWORKS_APP}\\SupportedTypes" ".${EXT}" ""')
+    expect(code).toContain('!define LEAFWORKS_APP "Software\\Classes\\Applications\\LeafWorks.exe"')
+    expect(install).toContain('shell32::SHChangeNotify')
+    // Uninstall takes back exactly what install wrote.
+    const remove = macro('LeafWorksNoOpenWith')
+    expect(remove).toContain('DeleteRegValue HKCU "${LEAFWORKS_CLASSES}\\.${EXT}\\OpenWithProgids" "LeafWorks.${EXT}"')
+    expect(remove).toContain('DeleteRegKey HKCU "${LEAFWORKS_CLASSES}\\LeafWorks.${EXT}"')
+    expect(uninstall).toContain('DeleteRegKey HKCU "${LEAFWORKS_APP}"')
+    // Per user only, and never an extension's default value, its whole key or the user's choice.
+    expect(code).not.toMatch(/HKLM|SHELL_CONTEXT|UserChoice/)
+    for (const line of code.split('\n').filter((l) => /\\\.\$\{EXT\}|\\\.(docx|pdf|md)\b/.test(l))) expect(line).toMatch(/OpenWithProgids" "LeafWorks\.\$\{EXT\}"$/)
+  })
+
   it('has no updater and no publishing', () => {
     expect(builder).toMatch(/^publish: null$/m)
     expect(builder.replace(/^\s*#.*$/gm, '')).not.toMatch(/electron-updater|generic|github:|provider:/i)
