@@ -9,6 +9,7 @@ import { FieldPropsDialog, TabOrderDialog } from './FormFields'
 import { SearchFilesDialog } from './SearchFiles'
 import { ActionsDialog } from './Actions'
 import { AccessibilityDialog } from './Accessibility'
+import { OcrDialog } from './Ocr'
 import { useDialog } from './dialogStore'
 
 export { openDialog, closeDialog } from './dialogStore'
@@ -53,5 +54,7 @@ export function PdfDialogs(): JSX.Element | null {
       return <TabOrderDialog d={d} />
     case 'access':
       return <AccessibilityDialog d={d} />
+    case 'ocr':
+      return <OcrDialog d={d} />
   }
 }

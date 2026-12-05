@@ -84,6 +84,7 @@
 .link-list .go { flex: 1; min-width: 0; }
 .link-list [data-link-target] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pdf-empty { padding-top: 60px; }
+.pdf-flags [data-ocr-open] { flex: none; white-space: nowrap; }
 
 /* ---- Find ---- */
 .findbar { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--rule); background: var(--surface); display: grid; gap: 6px; }

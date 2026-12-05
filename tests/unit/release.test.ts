@@ -66,6 +66,8 @@ describe('electron-builder.yml', () => {
     expect(builder).toContain('from: resources/sample\n    to: resources/sample')
     // All of pdf.js's data (character maps, standard fonts, decoders, colour profiles, note icons), not just the fonts.
     expect(builder).toContain('from: resources/pdfjs\n    to: resources/pdfjs')
+    // The text recognition engine, its English model and their notices.
+    expect(builder).toContain('from: resources/tesseract\n    to: resources/tesseract')
   })
 
   it('has a script for the installer and zip and one for the folder alone', () => {

@@ -131,6 +131,11 @@ function Flags({ d }: { d: PdfDoc }): JSX.Element | null {
               Signatures
             </button>
           )}
+          {i.key === 'notext' && !d.locked && (
+            <button type="button" className="btn sm" data-ocr-open onClick={() => openDialog({ kind: 'ocr', docId: d.id })}>
+              Recognize text
+            </button>
+          )}
         </div>
       ))}
     </div>

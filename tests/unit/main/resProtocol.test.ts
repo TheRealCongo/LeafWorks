@@ -21,6 +21,20 @@ describe('press-res', () => {
     expect(resolveResRequest('press-res://styles/act-paper/print.css', RES)).toEqual({ file: path.join(RES, 'styles', 'act-paper', 'print.css'), mime: 'text/css' })
   })
 
+  it('serves the text recognition engine and model from resources/tesseract', () => {
+    expect(resolveResRequest('press-res://tesseract/eng.traineddata.gz', RES, path, USER)).toEqual({ file: path.join(RES, 'tesseract', 'eng.traineddata.gz'), mime: 'application/gzip' })
+    expect(resolveResRequest('press-res://tesseract/tesseract-core-simd-lstm.wasm.js', RES, path, USER)).toEqual({ file: path.join(RES, 'tesseract', 'tesseract-core-simd-lstm.wasm.js'), mime: 'text/javascript' })
+    expect(resolveResRequest('press-res://tesseract/..%2Fpdfjs%2Fx.js', RES, path, USER)).toEqual({ status: 403 })
+    expect(resolveResRequest('press-res://tesseract/run.exe', RES, path, USER)).toEqual({ status: 403 })
+  })
+
+  it('serves scripts only from the folders LeafWorks ships, never from a style or font folder', () => {
+    expect(resolveResRequest('press-res://pdfjs/wasm/openjpeg_nowasm_fallback.js', RES, path, USER)).toEqual({ file: path.join(RES, 'pdfjs', 'wasm', 'openjpeg_nowasm_fallback.js'), mime: 'text/javascript' })
+    expect(resolveResRequest('press-res://styles/act-paper/run.js', RES, path, USER)).toEqual({ status: 403 })
+    expect(resolveResRequest('press-res://styles/paper/run.JS', RES, path, USER)).toEqual({ status: 403 })
+    expect(resolveResRequest('press-res://fonts/run.js', RES, path, USER)).toEqual({ status: 403 })
+  })
+
   it('still refuses climbing out, other folders and other file types', () => {
     expect(resolveResRequest('press-res://styles/act-paper/..%2F..%2Fsecrets.json', RES, path, USER)).toEqual({ status: 403 })
     expect(resolveResRequest('press-res://styles/act-paper/run.exe', RES, path, USER)).toEqual({ status: 403 })

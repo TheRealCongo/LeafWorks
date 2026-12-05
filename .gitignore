@@ -8,5 +8,7 @@ test-results/
 playwright-report/
 # pdf.js data files, copied from node_modules at build time (electron.vite.config.ts)
 resources/pdfjs/
+# The text recognition engine, model and their notices, copied at build time (electron.vite.config.ts ocrData)
+resources/tesseract/
 resources/mcp/
 /release/

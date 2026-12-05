@@ -91,7 +91,7 @@ type Matrix = [number, number, number, number, number, number]
 const turn = (page: PDFPage): number => ((Math.round(page.getRotation().angle / 90) * 90) % 360 + 360) % 360
 
 /** Runs `draw` with the page's reader-facing coordinates: origin at the bottom-left of what a reader sees. */
-function inDisplaySpace(page: PDFPage, draw: (width: number, height: number) => void): void {
+export function inDisplaySpace(page: PDFPage, draw: (width: number, height: number) => void): void {
   const box = page.getCropBox()
   const { width: w, height: h } = box
   const rot = turn(page)
