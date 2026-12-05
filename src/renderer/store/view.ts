@@ -1,7 +1,8 @@
 /**
  * How the window shows the document: Focus (F11 hides the Outline, the Inspector and both bars; Esc leaves it) and the
  * zoom (Ctrl+=, Ctrl+-, Ctrl+0 and Ctrl+wheel, 50 to 200 %). Zoom scales the document only, through the --doc-zoom
- * variable that the document surface reads, and is kept in settings as view.zoom. Neither is ever written to a file.
+ * variable that the document surface reads, and is kept in settings as view.zoom. Word documents are shown in Print
+ * Layout or one continuous page (view.wordLayout). None of these is ever written to a file.
  */
 import { create } from 'zustand'
 import { ZOOM_DEFAULT, clampZoom, nextZoom } from '@shared/settings'
@@ -23,7 +24,20 @@ export const zoomPercent = (): number => useSettings.getState().settings.view.zo
 
 export function setZoom(percent: number): void {
   const zoom = clampZoom(percent)
-  if (zoom !== zoomPercent()) updateSettings({ view: { zoom } })
+  // The whole view object, so the Word layout choice beside the zoom is kept.
+  if (zoom !== zoomPercent()) updateSettings({ view: { ...useSettings.getState().settings.view, zoom } })
+}
+
+/** How Word documents are shown: Print Layout (each page a sheet, the default) or one continuous page. */
+export type WordLayout = 'print' | 'continuous'
+
+export const wordLayout = (): WordLayout => (useSettings.getState().settings.view.wordLayout === 'continuous' ? 'continuous' : 'print')
+
+/** Switches every Word document to Print Layout or the continuous view; kept in settings, never in a .docx. */
+export function setWordLayout(layout: WordLayout): void {
+  if (layout === wordLayout()) return
+  const { zoom } = useSettings.getState().settings.view
+  updateSettings({ view: layout === 'continuous' ? { zoom, wordLayout: 'continuous' } : { zoom } })
 }
 
 export function zoomBy(dir: 1 | -1): void {

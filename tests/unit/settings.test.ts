@@ -93,6 +93,12 @@ describe('normalizeSettings', () => {
     expect(normalizeSettings({ reopenLastSession: 'yes' }).reopenLastSession).toBe(false)
   })
 
+  it('shows Word documents in Print Layout unless the continuous view was chosen', () => {
+    expect(DEFAULT_SETTINGS.view.wordLayout).toBeUndefined()
+    expect(normalizeSettings({ view: { zoom: 100, wordLayout: 'continuous' } }).view).toEqual({ zoom: 100, wordLayout: 'continuous' })
+    for (const bad of ['print', 'Continuous', true, 1, null, {}]) expect(normalizeSettings({ view: { zoom: 100, wordLayout: bad } }).view).toEqual({ zoom: 100 })
+  })
+
   it('steps the zoom by 10 on the grid, and from between two steps goes to the next one that way', () => {
     expect(nextZoom(100, 1)).toBe(110)
     expect(nextZoom(100, -1)).toBe(90)

@@ -21,6 +21,8 @@ import { WordBar } from './WordBar'
 import { WordComments } from './WordComments'
 import { installWordCommands } from './wordCommands'
 import { runCommand } from '../../ui/registry'
+import { usePages } from '../../store/pages'
+import { layoutSheets } from '../../word/printLayout'
 
 export { openFind, useFindBar } from './FindReplace'
 
@@ -43,9 +45,10 @@ function WriteTabs(): JSX.Element | null {
   )
 }
 
-/** Adopts a Word document's page (its editor) into the pane. */
+/** Adopts a Word document's page (its editor) into the pane, and lays its sheets out now that it can be measured. */
 function WordHost({ id }: { id: string }): JSX.Element {
   const box = useRef<HTMLDivElement>(null)
+  const shown = usePages((s) => s.page === 'write')
   useLayoutEffect(() => {
     const s = wordSession(id)
     const el = box.current
@@ -55,6 +58,10 @@ function WordHost({ id }: { id: string }): JSX.Element {
       if (s.host.parentElement === el) el.removeChild(s.host)
     }
   }, [id])
+  useLayoutEffect(() => {
+    const s = wordSession(id)
+    if (s && shown) layoutSheets(s)
+  }, [id, shown])
   return <div ref={box} className="lw-word-host" data-word-host={id} />
 }
 

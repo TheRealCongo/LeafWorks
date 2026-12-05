@@ -146,11 +146,14 @@ test('a numbered list and a bulleted list print with their numbers and bullets',
   expect(text).toMatch(/•\s*A point/)
 })
 
-test('the editor shows where each page starts, the same place the Pages pane starts it, and the page count', async () => {
+test('the continuous view shows where each page starts, the same place the Pages pane starts it, and the page count', async () => {
   launched = await launch()
   const { page } = launched
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.newWord'))
   await page.locator('[data-word-bar]').waitFor()
+  // Page lines belong to the continuous view; Print Layout (the default) draws sheets instead (word-print-layout.spec).
+  await page.evaluate(() => (globalThis as any).__press.runCommand('word.continuousView'))
+  await expect(page.locator('.lw-word-scroll')).toHaveAttribute('data-layout', 'continuous')
   await page.locator('.lw-word-page').click()
   for (let i = 1; i <= 110; i++) {
     await page.keyboard.insertText(`Line ${i} of the long document.`)

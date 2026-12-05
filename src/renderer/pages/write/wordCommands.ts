@@ -18,7 +18,9 @@ import {
 import { focusedWord, isListKind, keepPicture, listFor, newWordDocument, pictureProblem, pictureUrl, tableOfContents, toggleTracking, type WordSession } from '../../store/words'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
-import { registerCommand, type CommandGroup } from '../../ui/registry'
+import { registerBottomItem, registerCommand, type CommandGroup } from '../../ui/registry'
+import { setWordLayout } from '../../store/view'
+import { WordViewToggle } from './WordView'
 import { useBlockUi } from './blockCommands'
 
 export interface WordCommand {
@@ -200,6 +202,10 @@ export function installWordCommands(): void {
     registerCommand({ id: f.id, label: f.label, group: 'Write', when: inFront, why, run: () => (document.querySelector<HTMLElement>(`[data-word-field="${f.hook}"]`))?.focus() })
   }
   for (const m of MENUS) registerCommand({ id: m.id, label: m.label, group: 'Write', when: inFront, why, run: () => openWordMenu(m.id) })
+  // Print Layout or the continuous view, for every Word document (settings, never the file).
+  registerCommand({ id: 'word.printLayout', label: 'Print layout', group: 'View', when: inFront, why, run: () => setWordLayout('print') })
+  registerCommand({ id: 'word.continuousView', label: 'Continuous view', group: 'View', when: inFront, why, run: () => setWordLayout('continuous') })
+  registerBottomItem({ id: 'wordView', side: 'left', order: 45, Component: WordViewToggle })
   registerCommand({
     id: 'file.newWord',
     label: 'New Word document',

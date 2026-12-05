@@ -137,7 +137,7 @@ export function normalizeSettings(raw: unknown): Settings {
     welcomeSeen: str(r.welcomeSeen, d.welcomeSeen),
     window: normalizeWindow(r.window),
     ui: { page: typeof ui.page === 'string' && ui.page ? ui.page : d.ui.page, panes },
-    view: { zoom: clampZoom(view.zoom) },
+    view: { zoom: clampZoom(view.zoom), ...(view.wordLayout === 'continuous' ? { wordLayout: 'continuous' as const } : {}) },
     reopenLastSession: r.reopenLastSession === true,
     lastSession: (Array.isArray(r.lastSession) ? r.lastSession : []).filter((p): p is string => typeof p === 'string' && p !== '').slice(0, MAX_RECENT)
   }
