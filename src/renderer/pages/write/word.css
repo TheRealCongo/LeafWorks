@@ -95,6 +95,29 @@
 .lw-word-scroll[data-layout="print"] .lw-word-page .lw-wbreak { margin: 0; border-top: 0; }
 .lw-word-scroll[data-layout="print"] .lw-word-page .lw-wbreak::after { content: none; }
 .lw-word-page .lw-wsheet-gap { display: block; height: 0; user-select: none; pointer-events: none; }
+/* A sheet's header and footer: the document's own styles (its CSS covers .lw-wsheet-story too), faint and read-only
+   as Word shows them while the body is edited; the header hangs from its distance, the footer stands on its own. */
+.lw-word-scroll[data-layout="print"] .lw-wsheet-story {
+  position: absolute; width: auto !important; min-height: 0 !important; padding: 0 !important; margin: 0;
+  color: #000; opacity: 0.5; white-space: pre-wrap; word-wrap: break-word; tab-size: 0.5in; user-select: none;
+}
+.lw-wsheet-story .lw-wp { margin-top: 0; }
+.lw-wsheet-story .lw-wtab { display: inline-block; min-width: 0.5in; white-space: pre; }
+.lw-wsheet-story table.lw-wt { border-collapse: collapse; width: 100%; }
+.lw-wsheet-story table.lw-wt td { vertical-align: top; padding: 0 5.4pt; }
+.lw-wsheet-story table.lw-wt[data-borders] td { border: 0.75pt solid #000; }
+.lw-wsheet-story .lw-wimg { max-width: 100%; height: auto; }
+/* A table row that starts a sheet: the cover over its spacer hides the lines running through the gap and draws the
+   table's line at the bottom of the sheet before and at the top margin of the next (printLayout.ts sizes it). */
+.lw-word-scroll[data-layout="print"] .lw-word-page tr.lw-wsheet-start > td { position: relative; }
+.lw-word-scroll[data-layout="print"] .lw-word-page tr.lw-wsheet-start > td::before {
+  content: ''; position: absolute; left: -1px; right: -1px; top: -1px; box-sizing: border-box; pointer-events: none;
+  border-top: 1px dashed #cfd6dd; border-bottom: 1px dashed #cfd6dd;
+}
+.lw-word-scroll[data-layout="print"] .lw-word-page table.lw-wt[data-borders] tr.lw-wsheet-start > td::before { border-top: 0.75pt solid #000; border-bottom: 0.75pt solid #000; }
+/* Pending: the text ran past a page start since the last layout; the next one (a moment after typing stops) puts the
+   pages right. The sheets' edges show it meanwhile. */
+.lw-word-scroll[data-layout="print"] .lw-wsheets[data-pending] .lw-wsheet { box-shadow: 0 0 0 1px rgba(0,0,0,0.06); outline: 1px dashed #9aa5b1; outline-offset: 2px; }
 .lw-word-view .iconbtn[aria-pressed='true'] { background: var(--selected); color: var(--lift); }
 .lw-word-page .find-hit { background: #ffe58f; }
 .lw-word-page .find-hit.current { background: #ffb340; box-shadow: 0 0 0 1px #e08a00; }

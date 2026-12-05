@@ -266,7 +266,8 @@ test('a second start hands its .docx to the running LeafWorks, which keeps its o
   await expect.poll(() => wordNames(page)).toEqual(['Plan.docx'])
   await expect(page.locator('[data-word-bar]')).toBeVisible()
   expect(await opened(page)).toEqual([{ path: docx, route: 'word' }])
-  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length)).toBe(1)
+  // The app's windows: a Word document's hidden layout window (offscreen, never shown) is not one.
+  expect(await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.webContents.isOffscreen()).length)).toBe(1)
 })
 
 const visible = (app: Launched['app']): Promise<boolean> => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().every((w) => w.isVisible()))

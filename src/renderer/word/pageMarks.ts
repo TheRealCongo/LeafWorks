@@ -9,6 +9,7 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet, type EditorView } from '@tiptap/pm/view'
+import type { WordPageStart } from '@shared/api'
 
 const key = new PluginKey<DecorationSet>('wordPageMarks')
 
@@ -78,17 +79,33 @@ function sheetStart(view: EditorView, para: HTMLElement, offset: number, page: n
   )
 }
 
+/** The table row `index` of the document (rows counted in document order, nested tables' rows too) as a node decoration. */
+function rowStart(view: EditorView, index: number, page: number): Decoration | null {
+  let k = 0
+  let found = null as Decoration | null
+  view.state.doc.descendants((n, pos) => {
+    if (found) return false
+    if (n.type.name === 'wRow' && k++ === index) {
+      found = Decoration.node(pos, pos + n.nodeSize, { class: 'lw-wsheet-start', 'data-sheet': String(page) })
+      return false
+    }
+    return true
+  })
+  return found
+}
+
 /**
- * Puts the page starts where the layout says the pages start (`wpi`: the paragraph's index among `.lw-wp`): page
- * lines in the continuous view, the starts of sheets in Print Layout.
+ * Puts the page starts where the layout says the pages start (`wpi`: the paragraph's index among `.lw-wp`; `row`:
+ * the table row's index, when the page starts with a whole row): page lines in the continuous view, the starts of
+ * sheets in Print Layout.
  */
-export function setPageMarks(view: EditorView, starts: { page: number; wpi: number; offset: number }[], layout: 'print' | 'continuous'): void {
+export function setPageMarks(view: EditorView, starts: WordPageStart[], layout: 'print' | 'continuous'): void {
   const paras = Array.from(view.dom.querySelectorAll<HTMLElement>('.lw-wp'))
   const decos: Decoration[] = []
   for (const s of starts) {
     const para = paras[s.wpi]
     if (layout === 'print') {
-      const d = para ? sheetStart(view, para, s.offset, s.page) : null
+      const d = s.row !== undefined ? rowStart(view, s.row, s.page) : para ? sheetStart(view, para, s.offset, s.page) : null
       if (d) decos.push(d)
       continue
     }

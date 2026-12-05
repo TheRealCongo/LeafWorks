@@ -1,8 +1,10 @@
 // Print Layout for Word documents (word/printLayout.ts): the default view, one sheet per page with the Pages readout
 // counting the same pages, sheets the size Page setup gives, each page's text starting at its sheet's top margin
 // (after a page break too), the toggle to the continuous view kept in settings across a restart, and Export PDF
-// printing the text with none of the layout's own markup.
-import { readFileSync } from 'fs'
+// printing the text with none of the layout's own markup. Then each sheet's faint header and footer with its page
+// numbers, a table split by rows, a selection across two sheets, the pending state while text runs past the last
+// sheet, the budgets for a document of more than 60 pages, and the hidden layout window going when LeafWorks closes.
+import { copyFileSync, readFileSync } from 'fs'
 import { join } from 'path'
 import { expect, test, type Page } from '@playwright/test'
 import { ROOT } from './docs'
@@ -14,20 +16,41 @@ test.afterEach(async () => {
   launched = null
 })
 
+interface Story {
+  text: string
+  opacity: number
+}
+
 interface Layout {
   layout: string | null
   pages: number | null
+  pending: boolean
   margin: { top: number; bottom: number }
-  sheets: { top: number; height: number; width: number }[]
+  sheets: { top: number; height: number; width: number; header: Story | null; footer: Story | null }[]
   wordsTop: number | null
 }
 
 const layoutOf = (page: Page, words?: string): Promise<Layout> => page.evaluate((w) => (globalThis as any).__press.word.layout(w), words)
 const pagesReadout = (page: Page) => page.locator('.readout[data-readout="pages"] .val')
+const hook = (page: Page, fn: string, arg?: unknown) => page.evaluate(([f, a]) => (globalThis as any).__press.word[f as string](a), [fn, arg] as const)
 
 async function newWord(page: Page): Promise<void> {
   await page.evaluate(() => (globalThis as any).__press.runCommand('file.newWord'))
   await page.locator('[data-word-bar]').waitFor()
+}
+
+const para = (text: string) => ({ type: 'wParagraph', content: [{ type: 'text', text }] })
+const lines = (n: number, from = 1) => Array.from({ length: n }, (_, i) => para(`Line ${from + i} of the long document.`))
+
+/** Waits until the last layout has drawn one sheet per page and nothing is pending. */
+async function settled(page: Page, timeout = 30_000): Promise<Layout> {
+  await expect
+    .poll(async () => {
+      const l = await layoutOf(page)
+      return !!l.pages && l.sheets.length === l.pages && !l.pending
+    }, { timeout })
+    .toBe(true)
+  return layoutOf(page)
 }
 
 /** Each page's text, read with pdf.js as a reader would. */
@@ -185,4 +208,164 @@ test('the toggle switches to the continuous view and back, and the choice is kep
   await expect.poll(async () => (await layoutOf(page)).sheets.length).toBe(1)
   await settingsSaved(page)
   expect(JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8')).view).toEqual({ zoom: 100 })
+})
+
+test('each sheet shows its header and footer faint, with the page numbers worked out', async () => {
+  launched = await launch()
+  const { page } = launched
+  const path = join(tmpDir('press-e2e-wsheet-hf-'), 'Headers.docx')
+  copyFileSync(join(ROOT, 'tests/fixtures/word/header-footer-word.docx'), path)
+  await page.evaluate((p) => (globalThis as any).__press.open(p), path)
+  await page.locator('[data-word-bar]').waitFor()
+  const l = await settled(page)
+  expect(l.sheets).toHaveLength(2)
+  // A different first page: its own header, and its footer is empty.
+  expect(l.sheets[0].header).toMatchObject({ text: 'First page header', opacity: 0.5 })
+  expect(l.sheets[0].footer?.text ?? '').toBe('')
+  expect(l.sheets[1].header?.text).toBe('Default header')
+  expect(l.sheets[1].footer).toMatchObject({ text: expect.stringMatching(/Page 2 of 2/), opacity: 0.5 })
+  // Read-only: nothing on the sheets takes a click or the caret, and the text in the editor is only the body.
+  const select = await page.locator('.lw-wsheet-story').evaluateAll((els) => els.map((e) => (globalThis as any).getComputedStyle(e).userSelect))
+  expect(select.length).toBeGreaterThanOrEqual(3)
+  expect(new Set(select)).toEqual(new Set(['none']))
+  expect(await hook(page, 'text')).not.toContain('header')
+})
+
+test('a table split across sheets starts its next row at the next sheet top margin, its lines kept off the gap', async () => {
+  launched = await launch()
+  const { page } = launched
+  await newWord(page)
+  const rows = Array.from({ length: 60 }, (_, i) => ({ type: 'wRow', attrs: { lead: [] }, content: [`Row ${i + 1}`, `Value ${i + 1}`].map((t) => ({ type: 'wCell', content: [para(t)] })) }))
+  await hook(page, 'load', { type: 'doc', content: [...lines(30), { type: 'wTable', attrs: { lead: [], borders: true }, content: rows }, para('After the table.')] })
+  const l = await settled(page)
+  expect(l.sheets.length).toBeGreaterThanOrEqual(2)
+  const starts = await page.evaluate(() => {
+    const g = globalThis as any
+    const box = g.document.querySelector('.lw-wsheets').getBoundingClientRect()
+    return Array.from(g.document.querySelectorAll('.lw-word-page tr[data-sheet]')).map((tr: any) => ({
+      page: Number(tr.dataset.sheet),
+      textTop: tr.querySelector('.lw-wp').getBoundingClientRect().top - box.top,
+      prevBottom: tr.previousElementSibling.getBoundingClientRect().bottom - box.top,
+      cover: g.getComputedStyle(tr.firstElementChild, '::before').backgroundImage
+    }))
+  })
+  // The table runs onto page 2 by whole rows: the row that starts the sheet is moved there whole.
+  expect(starts.length).toBeGreaterThanOrEqual(1)
+  for (const s of starts) {
+    const sheet = l.sheets[s.page - 1]
+    expect(Math.abs(s.textTop - (sheet.top + l.margin.top)), `row on page ${s.page} starts at its top margin`).toBeLessThanOrEqual(3)
+    expect(s.prevBottom).toBeLessThanOrEqual(l.sheets[s.page - 2].top + l.sheets[s.page - 2].height)
+    expect(s.cover).toContain('linear-gradient')
+  }
+})
+
+test('selecting across two sheets and pressing Backspace joins the text', async () => {
+  launched = await launch()
+  const { page } = launched
+  await newWord(page)
+  await hook(page, 'load', { type: 'doc', content: lines(110) })
+  await settled(page)
+  // The last line on sheet 1 and the first on sheet 2.
+  const [last, first] = await page.evaluate(() => {
+    const start = (globalThis as any).document.querySelector('.lw-word-page [data-sheet="2"]')
+    return [start.previousElementSibling.textContent, start.textContent]
+  })
+  await page.locator('.lw-word-page').click()
+  await hook(page, 'caretAfter', last)
+  await page.waitForTimeout(100)
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('Shift+ArrowRight')
+  await page.keyboard.press('Backspace')
+  const text = (await hook(page, 'text')) as string
+  expect(text).toContain(`${last}${first.slice(1)}`)
+  expect(text).not.toContain(first)
+})
+
+test('typing past the end of the last sheet adds a sheet, pending until the next layout', async () => {
+  launched = await launch()
+  const { page } = launched
+  await newWord(page)
+  await hook(page, 'load', { type: 'doc', content: lines(20) })
+  let l = await settled(page)
+  expect(l.sheets).toHaveLength(1)
+  await page.locator('.lw-word-page').click()
+  await hook(page, 'caretAfter', 'Line 20 of')
+  await page.waitForTimeout(100)
+  // Lines until the text runs past the first sheet's foot: a second sheet shows at once, marked pending.
+  let n = 21
+  for (; n < 200 && !(await layoutOf(page)).pending; n++) {
+    await page.keyboard.press('Enter')
+    await page.keyboard.insertText(`Line ${n} of the long document.`)
+  }
+  l = await layoutOf(page)
+  expect(l.pending).toBe(true)
+  expect(l.sheets).toHaveLength(2)
+  // The next layout puts the page start right: the first line on sheet 2 sits at its top margin.
+  l = await settled(page)
+  expect(l.pages).toBe(2)
+  const firstOnTwo = await page.evaluate(() => (globalThis as any).document.querySelector('.lw-word-page [data-sheet="2"]')?.textContent ?? null)
+  expect(firstOnTwo).toMatch(/^Line \d+ of/)
+  const at = await layoutOf(page, firstOnTwo!)
+  expect(Math.abs(at.wordsTop! - (at.sheets[1].top + at.margin.top))).toBeLessThanOrEqual(3)
+})
+
+/** Layout time (from the change to the sheets drawn for every page, less the pause the page map waits for typing). */
+const LAYOUT_BUDGET_MS = 8_000
+/** Key to paint at a person's pace, 95th percentile. */
+const TYPING_P95_BUDGET_MS = 50
+
+test('a document of more than 60 pages lays out within its budget and typing in it stays responsive', async () => {
+  // Chromium's own software compositor, as the press-e2e-feel-tests skill measures typing (swiftshader adds 48-64 ms).
+  launched = await launch(undefined, { args: ['--disable-gpu'] })
+  const { page } = launched
+  await newWord(page)
+  const t0 = Date.now()
+  await hook(page, 'load', { type: 'doc', content: lines(3000) })
+  const l = await settled(page, 120_000)
+  const layoutMs = Date.now() - t0 - 1200
+  expect(l.pages!).toBeGreaterThan(60)
+  await page.locator('.lw-word-page').click()
+  await hook(page, 'caretAfter', 'Line 1500 of')
+  await page.waitForTimeout(300)
+  await page.keyboard.type(' warm-up..', { delay: 40 })
+  await page.evaluate(() => {
+    const g = globalThis as any
+    g.__keyDurations = []
+    g.__keyObserver = new g.PerformanceObserver((list: any) => {
+      for (const e of list.getEntries()) if (e.name === 'keydown') g.__keyDurations.push(e.duration)
+    })
+    g.__keyObserver.observe({ type: 'event', durationThreshold: 16 })
+  })
+  const typed = ' and a sentence typed in the middle of a long document'
+  await page.keyboard.type(typed, { delay: 40 })
+  await page.waitForTimeout(300)
+  const reported = (await page.evaluate(() => {
+    const g = globalThis as any
+    g.__keyObserver.disconnect()
+    return g.__keyDurations
+  })) as number[]
+  // Presses under 16 ms are not reported: they count as 0.
+  const all = [...reported, ...Array(Math.max(0, typed.length - reported.length)).fill(0)].sort((a, b) => a - b)
+  const p95 = all[Math.ceil(all.length * 0.95) - 1]
+  console.log(`Print Layout, ${l.pages} pages: layout ${layoutMs} ms; typing p95 ${p95} ms (${reported.length} of ${typed.length} presses reported)`)
+  expect(layoutMs).toBeLessThanOrEqual(LAYOUT_BUDGET_MS)
+  expect(p95).toBeLessThanOrEqual(TYPING_P95_BUDGET_MS)
+})
+
+test('the hidden layout window is kept between layouts and goes when LeafWorks closes', async () => {
+  launched = await launch()
+  const { page, app } = launched
+  const path = join(tmpDir('press-e2e-wsheet-close-'), 'Headers.docx')
+  copyFileSync(join(ROOT, 'tests/fixtures/word/header-footer-word.docx'), path)
+  await page.evaluate((p) => (globalThis as any).__press.open(p), path)
+  await page.locator('[data-word-bar]').waitFor()
+  await settled(page)
+  const hidden = () => app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => w.webContents.isOffscreen()).length)
+  expect(await hidden()).toBe(1)
+  // Closing the one window the user sees ends LeafWorks: the hidden one doesn't keep it running.
+  const exited = new Promise<'exited'>((resolve) => app.once('close', () => resolve('exited')))
+  await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter((w) => !w.webContents.isOffscreen()).forEach((w) => w.close())).catch(() => {})
+  const timeout = new Promise<'timeout'>((r) => setTimeout(() => r('timeout'), 10_000))
+  expect(await Promise.race([exited, timeout])).toBe('exited')
+  launched = null
 })

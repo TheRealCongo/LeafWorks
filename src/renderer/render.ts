@@ -1,6 +1,7 @@
 // The render page. Two users: the hidden render window that prints a PDF (src/main/render/renderWindow.ts) and the
 // Proof page's Pages pane, which shows it in a frame. Both lay out pages with the same paginate().
 import type { Sheet } from '@shared/styles/sheets'
+import type { WordPageStart } from '@shared/api'
 import { paginate } from './paged/paginate'
 import { layoutChecks, pagesOf, type LayoutIssue } from './paged/layoutChecks'
 import * as pdfjs from 'pdfjs-dist'
@@ -70,18 +71,12 @@ async function render(html: string, sheets: Sheet[], ids: string[] = []): Promis
 
 window.__pressRender = render
 
-/** Where a page of a Word document starts: the paragraph (its index in the document) and the character in it. */
-export interface WordPageStart {
-  page: number
-  wpi: number
-  offset: number
-}
-
 /**
  * Lays out a Word document (store/words.ts pagedWord with `map`) and says where each page after the first starts.
  * Paragraphs carry `data-wpi` (their index), `data-wpo` (where their text starts in the document's paragraph, for one
  * split at a page break) and `data-wlen` (their text's length): a paragraph Paged.js split across pages continues with
- * the rest of its text, so the page starts that many characters in.
+ * the rest of its text, so the page starts that many characters in. Table rows carry `data-wri` (their index): a page
+ * that starts with a whole row names it, so the editor moves the row, not the paragraph in its first cell.
  */
 async function wordMap(html: string, sheets: Sheet[]): Promise<{ pages: number; starts: WordPageStart[] }> {
   const r = await render(html, sheets, [])
@@ -92,8 +87,14 @@ async function wordMap(html: string, sheets: Sheet[]): Promise<{ pages: number; 
     if (!el) return
     const len = Number(el.dataset.wlen) || 0
     const cont = el.hasAttribute('data-split-from') ? Math.max(0, len - (el.textContent ?? '').length) : 0
-    starts.push({ page: i + 1, wpi: Number(el.dataset.wpi), offset: (Number(el.dataset.wpo) || 0) + cont })
+    const start: WordPageStart = { page: i + 1, wpi: Number(el.dataset.wpi), offset: (Number(el.dataset.wpo) || 0) + cont }
+    // A row Paged.js split (taller than a page) continues here: the page starts inside it, at the paragraph.
+    const row = el.closest<HTMLElement>('tr[data-wri]')
+    if (row && !row.hasAttribute('data-split-from')) start.row = Number(row.dataset.wri)
+    starts.push(start)
   })
+  // The pages are not shown in this window: let them go now rather than hold them until the next layout.
+  document.getElementById('pages')?.replaceChildren()
   return { pages: r.pages, starts }
 }
 

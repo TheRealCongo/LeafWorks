@@ -1,9 +1,11 @@
 // The hidden render window: lays out a document's HTML in pages with the same paginate() the Pages view uses, then
 // prints it with Chromium. Offscreen, so it is never drawn on the desktop and lays out at full speed (spike S1:
-// a show:false window was ten times slower). One window per job; it is destroyed when the job ends.
-import { BrowserWindow } from 'electron'
+// a show:false window was ten times slower). One window per job, destroyed when the job ends; a Word document's page
+// maps share one window kept warm between them (wordPageMap).
+import { app, BrowserWindow } from 'electron'
 import { join } from 'path'
 import type { Sheet } from '@shared/styles/sheets'
+import type { WordPageStart } from '@shared/api'
 
 /** What the render page reports (src/renderer/render.ts). */
 export interface LaidOut {
@@ -94,23 +96,72 @@ export async function renderPdf(html: string, sheets: Sheet[], ids: string[] = [
   }
 }
 
+/** How long the page-map window stays open after its last layout. */
+const WARM_IDLE_MS = 60_000
+
 /**
- * Lays a Word document out in pages and returns where each page starts (render.ts wordMap), for the page lines in the
- * editor. Nothing is printed.
+ * The page maps' window, kept open between layouts (a Word document is laid out again a moment after each pause in
+ * typing, and loading the render page each time cost more than the layout of a short document). One window serves
+ * every document: the render page lays out one job at a time. It goes when idle, after a job that timed out, when it
+ * is the only window left (the app quits when its last window closes), and when the app quits.
  */
-export async function wordPageMap(html: string, sheets: Sheet[]): Promise<{ pages: number; starts: { page: number; wpi: number; offset: number }[] }> {
+let warm: { win: BrowserWindow; ready: Promise<void>; idle: NodeJS.Timeout | null } | null = null
+let watching = false
+
+function dropWarm(): void {
+  const w = warm
+  warm = null
+  if (w?.idle) clearTimeout(w.idle)
+  if (w && !w.win.isDestroyed()) w.win.destroy()
+}
+
+function warmWindow(): NonNullable<typeof warm> {
+  if (warm && !warm.win.isDestroyed()) {
+    if (warm.idle) clearTimeout(warm.idle)
+    warm.idle = null
+    return warm
+  }
+  if (!watching) {
+    watching = true
+    const onlyWarmLeft = (): void => {
+      if (warm && BrowserWindow.getAllWindows().every((w) => w === warm!.win)) dropWarm()
+    }
+    for (const w of BrowserWindow.getAllWindows()) w.once('closed', onlyWarmLeft)
+    app.on('browser-window-created', (_, w) => w.once('closed', onlyWarmLeft))
+    app.once('will-quit', dropWarm)
+  }
   const win = openRenderWindow()
+  const w = { win, ready: loadRenderPage(win), idle: null }
+  w.ready.catch(() => {
+    if (warm === w) dropWarm()
+  })
+  warm = w
+  return w
+}
+
+/**
+ * Lays a Word document out in pages and returns where each page starts (render.ts wordMap), for the page starts in
+ * the editor. Nothing is printed.
+ */
+export async function wordPageMap(html: string, sheets: Sheet[]): Promise<{ pages: number; starts: WordPageStart[] }> {
+  const w = warmWindow()
   let timer: NodeJS.Timeout | undefined
+  let ok = false
   try {
-    await loadRenderPage(win)
-    const job = win.webContents.executeJavaScript(`window.__pressWordMap(${JSON.stringify(html)}, ${JSON.stringify(sheets)})`, true)
+    await w.ready
+    const job = w.win.webContents.executeJavaScript(`window.__pressWordMap(${JSON.stringify(html)}, ${JSON.stringify(sheets)})`, true)
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(new Error('Laying out the pages took longer than two minutes.')), TIMEOUT_MS)
     })
-    return await Promise.race([job, timeout])
+    const r = await Promise.race([job, timeout])
+    ok = true
+    return r
   } finally {
     if (timer) clearTimeout(timer)
-    if (!win.isDestroyed()) win.destroy()
+    if (warm === w) {
+      if (!ok) dropWarm()
+      else w.idle = setTimeout(dropWarm, WARM_IDLE_MS)
+    }
   }
 }
 

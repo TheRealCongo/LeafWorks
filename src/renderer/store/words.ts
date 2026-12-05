@@ -9,7 +9,7 @@ import { create } from 'zustand'
 import { Editor, generateHTML, type JSONContent } from '@tiptap/core'
 import type { Node as PmNode } from '@tiptap/pm/model'
 import { EditorState } from '@tiptap/pm/state'
-import type { HistoryEntry } from '@shared/api'
+import type { HistoryEntry, WordPageStart } from '@shared/api'
 import { DocxError, FIELD_MARK, IMAGE_CT, applyCommentOps, ensureList, keepXml, listKind, newParaId, nextCommentId, pageNumberText, readBody, readNumbering, readPackage, readStyles, setTracksRevisions, tracksRevisions, wordDate, writeDocx, writePackage, type PageSetup, type CommentOp, type StoryKind, type WordComment, type WordNotes, type WordNumbering, type WordPackage, type WordStories, type WordStyles } from '../word/docx'
 import { documentCss } from '../word/css'
 import { WordKeys } from '../word/commands'
@@ -79,7 +79,9 @@ export interface WordSession {
   /** Comments added, answered or resolved here: written into the comment parts each time the file is written. */
   commentOps: CommentOp[]
   /** Where each page after the first starts, from the last page layout (store/words.ts page map). */
-  pageStarts?: { page: number; wpi: number; offset: number }[]
+  pageStarts?: WordPageStart[]
+  /** A header or footer as HTML for Print Layout's sheets (word/printLayout.ts). */
+  running: (part: 'header' | 'footer', kind: StoryKind) => string | null
   /** The page count from the last page layout. */
   pages?: number
   /** The next w:id for a tracked change, above every id the file has (agent edits in Suggest mode use it too). */
@@ -124,8 +126,26 @@ const countWords = (doc: PmNode): number => doc.textBetween(0, doc.content.size,
 /** Writes the page CSS again (after a list definition was added, for one). */
 export function restyleWord(s: WordSession): void {
   s.numbering = readNumbering(s.pkg)
-  s.css.textContent = documentCss(`.lw-word-page[data-word="${s.id}"]`, s.styles, s.numbering, s.page)
+  // The page and Print Layout's headers and footers on the sheets share the document's styles.
+  s.css.textContent = documentCss(`:is(.lw-word-page, .lw-wsheet-story)[data-word="${s.id}"]`, s.styles, s.numbering, s.page)
   layoutSheets(s)
+}
+
+/** Each document's headers and footers as HTML for Print Layout's sheets, made once per set of stories read. */
+const runningCache = new WeakMap<WordStories, Map<string, string | null>>()
+
+/** A header or footer of the document as HTML (page-number fields as empty `[data-wfield]` spans), or null. */
+function runningHtml(s: WordSession, part: 'header' | 'footer', kind: StoryKind): string | null {
+  const st = s.stories
+  let cache = runningCache.get(st)
+  if (!cache) runningCache.set(st, (cache = new Map()))
+  const key = `${part}:${kind}`
+  if (!cache.has(key)) {
+    const json = (part === 'header' ? st.headers : st.footers)[kind]
+    storyExtensions ??= wordExtensions()
+    cache.set(key, json ? generateHTML(json, storyExtensions).replace(FIELD_MARK, '<span data-wfield="$1"></span>') : null)
+  }
+  return cache.get(key)!
 }
 
 /** A .docx read for the editor: its package, styles, lists, body and the object URLs of its pictures. */
@@ -185,7 +205,7 @@ function createSession(bytes: Uint8Array, path: string | null, detached = false)
   const sheetCss = document.createElement('style')
   sheetCss.dataset.wordSheets = id
   if (!detached) document.head.append(css, sheetCss)
-  const s: WordSession = { id, path, editor, host, sheets, sheetCss, pkg, styles, numbering, page: body.page, sectPr: body.sectPr, saved: editor.state.doc, css, newMedia: new Map(), mediaRels: new Map(), urls, blobs, pageChanged: false, stories: body.stories, notes: body.notes, comments: body.comments, commentOps: [], nextChangeId: () => String(changeId++), ...(detached ? { detached: true } : {}) }
+  const s: WordSession = { id, path, editor, host, sheets, sheetCss, pkg, styles, numbering, page: body.page, sectPr: body.sectPr, saved: editor.state.doc, css, newMedia: new Map(), mediaRels: new Map(), urls, blobs, pageChanged: false, stories: body.stories, notes: body.notes, comments: body.comments, commentOps: [], nextChangeId: () => String(changeId++), running: (part, kind) => runningHtml(s, part, kind), ...(detached ? { detached: true } : {}) }
   restyleWord(s)
   if (detached) {
     if (tracksRevisions(pkg)) setTracking(editor.view, true)
@@ -733,6 +753,8 @@ export function pagedWord(s: WordSession, opts: { map?: boolean } = {}): { html:
       p.dataset.wpi = String(i)
       p.dataset.wlen = String(p.textContent?.length ?? 0)
     })
+    // Table rows by their index, for a page that starts with a whole row (render.ts wordMap).
+    page.querySelectorAll<HTMLElement>('tr').forEach((r, i) => (r.dataset.wri = String(i)))
   }
   // A page break is a run inside a paragraph; Paged.js breaks only between blocks. As in Word, what follows the break
   // (the paragraph mark included) starts the next page: the paragraph is split there and its first half breaks after.
@@ -1044,16 +1066,28 @@ export const wordForTests = {
           wordsTop = range.getBoundingClientRect().top - box.top
         }
       }
+      const story = (el: Element, part: string): { text: string; opacity: number } | null => {
+        const b = el.querySelector(`.lw-wsheet-${part}`)
+        return b ? { text: (b.textContent ?? '').replace(/\s+/g, ' ').trim(), opacity: Number(getComputedStyle(b).opacity) } : null
+      }
       return {
         layout: s.host.dataset.layout ?? null,
         pages: s.pages ?? null,
+        pending: s.sheets.hasAttribute('data-pending'),
         margin: { top: s.page.top / 15, bottom: s.page.bottom / 15 },
         sheets: Array.from(s.sheets.children, (el) => {
           const r = el.getBoundingClientRect()
-          return { top: r.top - box.top, height: r.height, width: r.width }
+          return { top: r.top - box.top, height: r.height, width: r.width, header: story(el, 'header'), footer: story(el, 'footer') }
         }),
         wordsTop
       }
+    },
+    /** Replaces the document in front's content (editor JSON), as typing would: a long document or a table to test with. */
+    load: (json: JSONContent): boolean => {
+      const s = focusedWord()
+      if (!s) return false
+      s.editor.commands.setContent(json, { emitUpdate: true })
+      return true
     },
     saveTo: (path: string) => saveWordAs(useWords.getState().focused, path),
     exportTo: (path: string) => exportWordPdf(useWords.getState().focused, path)

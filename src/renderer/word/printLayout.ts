@@ -7,9 +7,11 @@
  *
  * One read pass (where each spacer sits now) and one write pass (a style element with the new sizes, and the sheets)
  * per layout. Between page maps the spacers follow the edits and are sized again after each change, so the text
- * after a page start stays on its sheet while the text above it grows or shrinks.
+ * after a page start stays on its sheet while the text above it grows or shrinks; when the text runs past a page
+ * start the sheets are marked pending until the next page map. Each sheet carries its header and footer, faint and
+ * read-only, with the page numbers filled in.
  */
-import type { PageSetup } from './docx'
+import { pageNumberText, type PageSetup, type StoryKind, type WordStories } from './docx'
 
 /** A sheet's size and margins and the gap between two sheets, in CSS pixels. */
 export interface SheetGeom {
@@ -83,6 +85,42 @@ export interface SheetHost {
   /** The page count from the last page map. */
   pages?: number
   detached?: boolean
+  /** The headers and footers' settings: a different first page, different even pages, their distances, numbering. */
+  stories?: WordStories
+  /** A header or footer as HTML, page-number fields as empty `[data-wfield]` spans; null when there is none. */
+  running?: (part: 'header' | 'footer', kind: StoryKind) => string | null
+}
+
+/**
+ * Which header or footer a page shows, as Word picks it (and as Export PDF's @page rules do): the first page's on
+ * page 1 of a section with a different first page, the even pages' on even pages when they differ, else the default.
+ * A kind the document has no story for leaves the page blank there (Word does the same for a different first page).
+ */
+export function storyKind(page: number, st: Pick<WordStories, 'titlePg' | 'evenOdd'>): StoryKind {
+  if (st.titlePg && page === 1) return 'first'
+  if (st.evenOdd && page % 2 === 0) return 'even'
+  return 'default'
+}
+
+/** A header or footer's HTML with its page-number fields filled in for sheet `page` of `pages`. */
+export function fillPageFields(html: string, page: number, pages: number, st: Pick<WordStories, 'pageStart' | 'pageFmt'>): string {
+  const fmt = st.pageFmt.replace(/"/g, '')
+  return html.replace(/<span data-wfield="(\w+)"><\/span>/g, (_, name: string) => `<span data-wfield="${name}">${name === 'PAGE' ? pageNumberText((st.pageStart ?? 1) + page - 1, fmt) : String(pages)}</span>`)
+}
+
+/** One sheet's faint header and footer (read-only, as Word draws them while the body is being edited). */
+function sheetStories(s: SheetHost, page: number, pages: number, g: SheetGeom): string {
+  const st = s.stories
+  if (!st || !s.running) return ''
+  const kind = storyKind(page, st)
+  let out = ''
+  for (const part of ['header', 'footer'] as const) {
+    const html = s.running(part, kind)
+    if (!html) continue
+    const place = part === 'header' ? `top: ${st.headerDist / 15}px` : `bottom: ${st.footerDist / 15}px`
+    out += `<div class="lw-wsheet-story lw-wsheet-${part}" data-word="${s.id}" style="${place}; left: ${g.left}px; right: ${g.right}px">${fillPageFields(html, page, pages, st)}</div>`
+  }
+  return out
 }
 
 const laid = new WeakMap<SheetHost, Laid>()
@@ -97,6 +135,7 @@ export function layoutSheets(s: SheetHost): void {
     if (before) {
       s.sheetCss.textContent = ''
       s.sheets.replaceChildren()
+      s.sheets.removeAttribute('data-pending')
       laid.delete(s)
     }
     return
@@ -122,23 +161,36 @@ export function layoutSheets(s: SheetHost): void {
   const last = dom.lastElementChild
   const lastBottom = last ? last.getBoundingClientRect().bottom - base : 0
   // Write: the spacers' sizes and the sheets.
-  const { heights } = spacerHeights(starts, g)
+  const { heights, over } = spacerHeights(starts, g)
   const next = new Map<string, number>()
   const scope = `.lw-word-scroll[data-layout="print"] .lw-word-page[data-word="${s.id}"]`
   const rules: string[] = []
+  let placed = 0
   starts.forEach((st, i) => {
     const h = Math.round(heights[i] * 100) / 100
     next.set(`${st.kind}:${st.page}`, h)
     if (st.kind === 'para') rules.push(`${scope} .lw-wsheet-start[data-sheet="${st.page}"]:not(tr) { margin-top: ${h}px; }`)
-    else if (st.kind === 'row') rules.push(`${scope} tr[data-sheet="${st.page}"] > td { padding-top: ${h}px; }`)
-    else rules.push(`${scope} .lw-wsheet-gap[data-sheet="${st.page}"] { height: ${h}px; }`)
+    else if (st.kind === 'row') {
+      // The row moves to its sheet whole; over the space above it a cover hides the table's lines, so the table ends
+      // with a line at the bottom of one sheet and goes on with a line at the top margin of the next (word.css).
+      const top = st.raw + placed
+      const edge = Math.max(0, sheetTop(st.page, g) - g.gap - top)
+      const resume = Math.max(edge, sheetTop(st.page, g) - top)
+      rules.push(`${scope} tr[data-sheet="${st.page}"] > td { padding-top: ${h}px; }`)
+      rules.push(`${scope} tr[data-sheet="${st.page}"] > td::before { height: ${h}px; background: linear-gradient(#fff ${edge}px, var(--bg) ${edge}px ${resume}px, #fff ${resume}px); }`)
+    } else rules.push(`${scope} .lw-wsheet-gap[data-sheet="${st.page}"] { height: ${h}px; }`)
+    placed += h
   })
   const total = [...next.values()].reduce((a, b) => a + b, 0)
   const n = sheetCount(s.pages ?? 1, lastBottom - above + total, g)
   rules.push(`${scope} { min-height: ${n * g.height + (n - 1) * g.gap}px; }`)
   const css = rules.join('\n')
   if (s.sheetCss.textContent !== css) s.sheetCss.textContent = css
-  const sheetsKey = `${n}|${g.height}`
+  // Between page maps: the text ran past a page start or the last sheet, so the sheets are out of date until the next
+  // layout (a moment after typing stops). They show it (word.css) and the next page map clears it.
+  s.sheets.toggleAttribute('data-pending', over || n > (s.pages ?? 1))
+  const stories = (k: number): string => sheetStories(s, k, n, g)
+  const sheetsKey = `${n}|${JSON.stringify(g)}|${stories(1)}|${n > 1 ? stories(2) : ''}|${n > 2 ? stories(3) : ''}`
   if (before?.sheets !== sheetsKey || s.sheets.childElementCount !== n) {
     const els: HTMLElement[] = []
     for (let k = 1; k <= n; k++) {
@@ -147,6 +199,7 @@ export function layoutSheets(s: SheetHost): void {
       el.dataset.sheetPage = String(k)
       el.style.top = `${sheetTop(k, g)}px`
       el.style.height = `${g.height}px`
+      el.innerHTML = stories(k)
       els.push(el)
     }
     s.sheets.replaceChildren(...els)

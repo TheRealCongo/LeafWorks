@@ -163,6 +163,17 @@ export interface FileChange {
   mtimeMs: number
 }
 
+/**
+ * Where a page of a Word document starts: the paragraph (its index among the document's paragraphs) and the character
+ * in it; `row` (the index among the document's table rows) when the page starts with a whole table row.
+ */
+export interface WordPageStart {
+  page: number
+  wpi: number
+  offset: number
+  row?: number
+}
+
 /** What Print did with a Word document. A test run (`dryRun`) lays the pages out and opens no dialog. */
 export interface WordPrintResult {
   dryRun: boolean
@@ -442,9 +453,10 @@ export interface PressApi {
     printWord(html: string, css: string, title: string): Promise<WordPrintResult>
     /**
      * Lays a Word document out (hidden, in its own process) and says where each page after the first starts: the
-     * paragraph's index (`data-wpi`) and the character in it. For the page lines in the editor.
+     * paragraph's index (`data-wpi`) and the character in it, and the table row when the page starts at one. For the
+     * page lines in the editor and the sheets of Print Layout.
      */
-    wordPageMap(html: string, css: string): Promise<{ pages: number; starts: { page: number; wpi: number; offset: number }[] }>
+    wordPageMap(html: string, css: string): Promise<{ pages: number; starts: WordPageStart[] }>
     /** Reads a file's bytes (a Word document, a picture to put in one). Errors say what happened in plain words. */
     readBytes(path: string): Promise<Uint8Array>
     /** Writes bytes atomically, as `save` writes text (a Word document). */

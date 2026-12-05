@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 // Print Layout (src/renderer/word/printLayout.ts and pageMarks.ts): sheet geometry for Letter and A4 landscape, the
 // spacer sizes that put each page's first line at its sheet's top margin (a paragraph that starts a page, a paragraph
-// split across two pages, text that has run past a page start), the sheet count, and which spacer each start gets.
+// split across two pages, text that has run past a page start), the sheet count, which spacer each start gets (a
+// whole table row when the layout names one), and which header or footer each sheet shows with its page number.
 import { afterEach, describe, expect, it } from 'vitest'
 import { Editor } from '@tiptap/core'
-import { SHEET_GAP, sheetCount, sheetGeom, sheetTop, spacerHeights } from '@renderer/word/printLayout'
+import { SHEET_GAP, fillPageFields, sheetCount, sheetGeom, sheetTop, spacerHeights, storyKind } from '@renderer/word/printLayout'
 import { WordPageMarks, setPageMarks } from '@renderer/word/pageMarks'
 import { wordExtensions } from '@renderer/word/schema'
 
@@ -76,6 +77,21 @@ describe('sheet count', () => {
   })
 })
 
+describe('headers and footers on the sheets', () => {
+  it('picks the first page story, the even pages story and the default as Word does', () => {
+    expect([1, 2, 3].map((p) => storyKind(p, { titlePg: false, evenOdd: false }))).toEqual(['default', 'default', 'default'])
+    expect([1, 2, 3].map((p) => storyKind(p, { titlePg: true, evenOdd: false }))).toEqual(['first', 'default', 'default'])
+    expect([1, 2, 3, 4].map((p) => storyKind(p, { titlePg: true, evenOdd: true }))).toEqual(['first', 'even', 'default', 'even'])
+  })
+
+  it('fills the page number and the page count, in the section number format and from its first number', () => {
+    const html = '<p>Page <span data-wfield="PAGE"></span> of <span data-wfield="NUMPAGES"></span></p>'
+    expect(fillPageFields(html, 2, 2, { pageStart: null, pageFmt: 'decimal' })).toBe('<p>Page <span data-wfield="PAGE">2</span> of <span data-wfield="NUMPAGES">2</span></p>')
+    expect(fillPageFields(html, 3, 5, { pageStart: 1, pageFmt: 'lowerRoman' })).toContain('>iii</span> of <span data-wfield="NUMPAGES">5<')
+    expect(fillPageFields(html, 1, 4, { pageStart: 7, pageFmt: 'decimal' })).toContain('>7</span>')
+  })
+})
+
 describe('page starts in the editor', () => {
   let editor: Editor | null = null
   afterEach(() => {
@@ -123,6 +139,14 @@ describe('page starts in the editor', () => {
     // No page lines in Print Layout, and the text is untouched.
     expect(dom.querySelectorAll('.lw-wpage-mark')).toHaveLength(0)
     expect(e.state.doc.textBetween(0, e.state.doc.content.size, '\n')).toBe('First page.\nSecond page starts here.\nSplit: one half and the other half.\nCell')
+  })
+
+  it('moves the whole row the layout names when a page starts with a table row', () => {
+    const e = open()
+    // The map names the row (index 0) and the paragraph in its cell: the row gets the start.
+    setPageMarks(e.view, [{ page: 2, wpi: 3, offset: 0, row: 0 }], 'print')
+    const starts = Array.from(e.view.dom.querySelectorAll<HTMLElement>('[data-sheet]'))
+    expect(starts.map((el) => [el.tagName, el.dataset.sheet])).toEqual([['TR', '2']])
   })
 
   it('draws page lines instead in the continuous view', () => {
