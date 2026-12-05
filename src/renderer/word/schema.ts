@@ -10,8 +10,10 @@
 import { Extension, Mark, Node, mergeAttributes, type Editor } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import { keptElement, readParaModel, type ParaModel } from './docx'
+import { pictureStyle, pictureView } from './pictureSize'
 
 const hidden = (dflt: unknown = null) => ({ default: dflt, rendered: false })
+const num = (v: string | null): number | null => (v && Number(v) > 0 ? Number(v) : null)
 
 /** A paragraph attribute that a paste reads back from the kept w:pPr the copy carried, so it matches the file's. */
 const fromPPr = (key: keyof ParaModel, dflt: unknown = null) => ({
@@ -219,8 +221,11 @@ export const WImage = Node.create({
     ref: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-ref'), renderHTML: () => ({}) },
     media: { default: null, parseHTML: (el: HTMLElement) => el.getAttribute('data-media'), renderHTML: () => ({}) },
     src: { default: '' },
-    width: { default: null },
-    height: { default: null },
+    width: { default: null, parseHTML: (el: HTMLElement) => num(el.getAttribute('width')) },
+    height: { default: null, parseHTML: (el: HTMLElement) => num(el.getAttribute('height')) },
+    // The size in the file, in EMU (pictureSize.ts): drawn as data attributes so a copy and paste keeps it exact.
+    cx: { default: null, parseHTML: (el: HTMLElement) => num(el.getAttribute('data-cx')), renderHTML: () => ({}) },
+    cy: { default: null, parseHTML: (el: HTMLElement) => num(el.getAttribute('data-cy')), renderHTML: () => ({}) },
     alt: { default: '' }
   }),
   parseHTML: () => [{ tag: 'img[data-wimg]' }],
@@ -231,9 +236,13 @@ export const WImage = Node.create({
       node.attrs.ref ? { 'data-ref': String(node.attrs.ref) } : {},
       node.attrs.media ? { 'data-media': String(node.attrs.media) } : {},
       node.attrs.width ? { width: String(node.attrs.width) } : {},
-      node.attrs.height ? { height: String(node.attrs.height) } : {}
+      node.attrs.height ? { height: String(node.attrs.height) } : {},
+      node.attrs.cx ? { 'data-cx': String(node.attrs.cx) } : {},
+      node.attrs.cy ? { 'data-cy': String(node.attrs.cy) } : {},
+      pictureStyle(node.attrs) ? { style: pictureStyle(node.attrs) } : {}
     )
-  ]
+  ],
+  addNodeView: () => (props) => pictureView(props)
 })
 
 // ---------------------------------------------------------------- marks

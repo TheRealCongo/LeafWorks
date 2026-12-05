@@ -14,6 +14,7 @@ import { styleLabel } from '../../word/docx'
 import { firstParagraph, inTable, markValue, setLineSpacing, setParagraphStyle, setWordMark } from '../../word/commands'
 import { HIGHLIGHTS } from '../../word/schema'
 import { hasTrackedChanges } from '../../word/changes'
+import { selectedPicture } from '../../word/pictureSize'
 import { setWordPage, useWords, wordSession, type WordSession } from '../../store/words'
 import { Modal } from '../../ui/dialogs'
 import { notify } from '../../store/notices'
@@ -216,6 +217,8 @@ export function WordBar(): JSX.Element | null {
     )
   }
   const tableTools = inTable(state)
+  // Picture size shows while a picture is selected, as the table tools do in a table.
+  const pictureTools = !!selectedPicture(state)
   // Accept and Reject show while the document has tracked changes.
   const changes = hasTrackedChanges(state.doc)
 
@@ -324,6 +327,12 @@ export function WordBar(): JSX.Element | null {
         <span className="lw-fmt-group lw-word-table-tools" aria-label="Table">
           <span className="cap">Table</span>
           {['word.rowAbove', 'word.rowBelow', 'word.colLeft', 'word.colRight', 'word.deleteRow', 'word.deleteColumn'].map(button)}
+        </span>
+      )}
+      {pictureTools && (
+        <span className="lw-fmt-group lw-word-table-tools" aria-label="Picture" data-word-picture-tools>
+          <span className="cap">Picture</span>
+          {button('word.pictureSize')}
         </span>
       )}
       <span className="lw-fmt-group">{button('word.trackChanges')}</span>

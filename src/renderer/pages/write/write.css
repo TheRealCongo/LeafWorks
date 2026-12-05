@@ -112,6 +112,10 @@
 .table-dialog .size-field .field { width: 150px; }
 .table-dialog .fine { margin: 10px 0 0; color: var(--muted); font-size: 12.5px; }
 .table-dialog .fine.err { color: var(--off); }
+/* Picture size (Word): width, height and unit in a row, the proportions box below. */
+.lw-picture-dialog .size-field .field { width: 110px; }
+.lw-picture-dialog .size-field select.field { width: 170px; }
+.lw-picture-dialog .lw-picture-lock { display: inline-flex; align-items: center; gap: 6px; margin-top: 12px; font-size: 12.5px; }
 .palette .item .ref-label { flex: none; min-width: 78px; color: var(--accent); font-size: 12px; }
 .palette .item .sym { flex: none; width: 26px; text-align: center; font-size: 17px; }
 .palette .item .hint { flex: none; font-size: 10px; color: var(--dim); }

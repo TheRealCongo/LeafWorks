@@ -327,3 +327,154 @@ test('a document saved unchanged keeps its text, paragraphs, tables and pictures
   expect(texts(after)).toEqual(texts(before))
   for (const tag of ['w:p', 'w:tbl', 'w:tc', 'w:drawing', 'w:numPr', 'w:hyperlink', 'w:sectPr']) expect(count(after, tag), tag).toBe(count(before, tag))
 })
+
+/** The picture's size in the document in front: pixels and EMU. */
+const pictureAttrs = (page: Page): Promise<{ width: number; height: number; cx: number; cy: number }> =>
+  page.evaluate(() => {
+    let found: any = null
+    const walk = (n: any): void => {
+      if (n.type === 'wImage' && !found) found = n.attrs
+      for (const c of n.content ?? []) walk(c)
+    }
+    walk((globalThis as any).__press.word.json())
+    return found
+  })
+
+/** The picture's width and height as LibreOffice reads them from the file, in centimetres (converted to .odt, hidden). */
+function libreOfficePictureCm(path: string): { w: number; h: number } | null {
+  if (!SOFFICE) return null
+  const out = tmpDir('press-e2e-lo-')
+  const profile = `file:///${tmpDir('press-e2e-lo-profile-').replace(/\\/g, '/')}`
+  execFileSync(SOFFICE, [`-env:UserInstallation=${profile}`, '--headless', '--norestore', '--nologo', '--convert-to', 'odt', '--outdir', out, path], { windowsHide: true, timeout: 120_000, stdio: 'ignore' })
+  const odt = join(out, path.split(/[\\/]/).pop()!.replace(/\.docx$/i, '.odt'))
+  const xml = strFromU8(unzipSync(new Uint8Array(readFileSync(odt)))['content.xml'])
+  const frame = /<draw:frame [^>]*>/.exec(xml)?.[0] ?? ''
+  const cm = (name: string): number => {
+    const m = new RegExp(`svg:${name}="([\\d.]+)(cm|in|mm)"`).exec(frame)
+    return m ? Number(m[1]) * (m[2] === 'in' ? 2.54 : m[2] === 'mm' ? 0.1 : 1) : NaN
+  }
+  return { w: cm('width'), h: cm('height') }
+}
+
+test('a picture resized by its handles and by Picture size is saved at that size, drawn whole on its sheet, and LibreOffice reads it', async () => {
+  launched = await launch()
+  const { page } = launched
+  const path = copyWord()
+  await openWord(page, path)
+  // The briefing's picture is 1 inch square.
+  expect(await pictureAttrs(page)).toMatchObject({ width: 96, height: 96, cx: 914400, cy: 914400 })
+  await expect(page.locator('[data-word-picture-tools]')).toHaveCount(0)
+  const img = page.locator('.lw-word-page .lw-wimg-box img')
+  await img.click()
+  await expect(page.locator('.lw-wimg-box.ProseMirror-selectednode')).toHaveCount(1)
+  await expect(page.locator('.lw-wimg-box [data-handle]')).toHaveCount(8)
+  await expect(page.locator('[data-word-picture-tools]')).toBeVisible()
+
+  // The bottom-right handle, dragged right: the picture grows and stays square, as one undo step.
+  const drag = async (handle: string, dx: number, dy: number, cancel = false): Promise<void> => {
+    const box = (await page.locator(`.lw-wimg-box [data-handle="${handle}"]`).boundingBox())!
+    const before = await img.evaluate((el: any) => el.offsetWidth as number)
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + box.width / 2 + dx, box.y + box.height / 2 + dy, { steps: 6 })
+    if (cancel) {
+      // The preview follows the pointer; Escape puts the picture back.
+      await expect.poll(() => img.evaluate((el: any) => el.offsetWidth)).not.toBe(before)
+      await page.keyboard.press('Escape')
+    }
+    await page.mouse.up()
+  }
+  await drag('se', 60, 8)
+  await expect.poll(async () => (await pictureAttrs(page)).width).toBeGreaterThan(130)
+  const grown = await pictureAttrs(page)
+  expect(grown.height).toBe(grown.width)
+  expect(grown.cx).toBe(grown.width * 9525)
+  await drag('e', 80, 0, true)
+  expect(await pictureAttrs(page)).toEqual(grown)
+  await expect.poll(() => img.evaluate((el: any) => el.offsetWidth)).toBe(grown.width)
+  // Shift frees the proportions: the right handle makes it wider only.
+  await page.keyboard.down('Shift')
+  await drag('e', 40, 0)
+  await page.keyboard.up('Shift')
+  await expect.poll(async () => (await pictureAttrs(page)).width).toBeGreaterThan(grown.width)
+  expect((await pictureAttrs(page)).height).toBe(grown.height)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => pictureAttrs(page)).toEqual(grown)
+  await page.keyboard.press('Control+z')
+  await expect.poll(() => pictureAttrs(page)).toMatchObject({ width: 96, height: 96, cx: 914400, cy: 914400 })
+
+  // Picture size from the right-click menu (a right-click selects the picture, as in Word): 6 by 7 inches,
+  // proportions unlocked. Wider than the text (6.5 in) it would shrink; 6 in fits.
+  await hook(page, 'caretAfter', 'Range Day Briefing')
+  await expect(page.locator('.lw-wimg-box.ProseMirror-selectednode')).toHaveCount(0)
+  await img.click({ button: 'right' })
+  const menu = page.locator('[role="menu"][aria-label="Word document commands"]')
+  await expect(menu.locator('[data-command="word.insertPicture"]')).toHaveCount(0)
+  await menu.locator('[data-command="word.pictureSize"]').click()
+  const dialog = page.locator('.lw-picture-dialog')
+  await expect(dialog.locator('[data-picture-size="width"]')).toHaveValue('1')
+  await dialog.locator('[data-picture-unit]').selectOption('cm')
+  await expect(dialog.locator('[data-picture-size="width"]')).toHaveValue('2.54')
+  await dialog.locator('[data-picture-unit]').selectOption('in')
+  await dialog.locator('[data-picture-lock]').uncheck()
+  await dialog.locator('[data-picture-size="width"]').fill('6')
+  await dialog.locator('[data-picture-size="height"]').fill('7')
+  await dialog.locator('[data-dialog-ok]').click()
+  await expect(dialog).toHaveCount(0)
+  await expect.poll(() => pictureAttrs(page)).toMatchObject({ width: 576, height: 672, cx: 5486400, cy: 6400800 })
+  // Drawn at that size: 6 by 7, not the square the picture file is.
+  const drawn = await img.evaluate((el: any) => el.getBoundingClientRect().height / el.getBoundingClientRect().width)
+  expect(drawn).toBeCloseTo(7 / 6, 2)
+
+  // Print Layout (the default): once the layout settles, the picture sits whole inside one sheet's margins, and its
+  // handles are on that sheet and take the pointer.
+  const settled = async (): Promise<boolean> => {
+    const l = await hook<{ layout: string; pages: number | null; pending: boolean; sheets: unknown[] }>(page, 'layout')
+    return l.layout === 'print' && !!l.pages && l.sheets.length === l.pages && !l.pending
+  }
+  await expect.poll(settled, { timeout: 30_000 }).toBe(true)
+  await img.click()
+  const fit = await page.evaluate(() => {
+    const g = globalThis as any
+    const s = g.__press.word.layout()
+    const sheets = g.document.querySelector('.lw-wsheets')
+    let box = sheets.getBoundingClientRect()
+    const pic = g.document.querySelector('.lw-word-page .lw-wimg-box img').getBoundingClientRect()
+    const top = pic.top - box.top
+    const sheet = s.sheets.find((sh: any) => top >= sh.top && top < sh.top + sh.height)
+    if (!sheet) return { sheet: false }
+    // Each handle brought on screen in turn: the picture is taller than the window.
+    const handles = [...g.document.querySelectorAll('.lw-wimg-box [data-handle]')].map((h: any) => {
+      h.scrollIntoView({ block: 'center', inline: 'center' })
+      box = sheets.getBoundingClientRect()
+      const r = h.getBoundingClientRect()
+      const x = r.left + r.width / 2
+      const y = r.top + r.height / 2
+      return r.left >= box.left && r.right <= box.left + sheet.width && r.top - box.top >= sheet.top && r.bottom - box.top <= sheet.top + sheet.height && g.document.elementFromPoint(x, y) === h
+    })
+    return {
+      sheet: true,
+      inMargins: top >= sheet.top + s.margin.top - 1 && pic.bottom - box.top <= sheet.top + sheet.height - s.margin.bottom + 1,
+      handles
+    }
+  })
+  expect(fit).toEqual({ sheet: true, inMargins: true, handles: [true, true, true, true, true, true, true, true] })
+
+  // Saved: the new size in the extent and in the picture's own a:ext; opened again at that size.
+  await page.keyboard.press('Control+s')
+  await expect.poll(() => dirty(page)).toBe(false)
+  const xml = documentXml(path)
+  expect(xml).toContain('<wp:extent cx="5486400" cy="6400800"/>')
+  expect(xml).toContain('<a:ext cx="5486400" cy="6400800"/>')
+  await page.keyboard.press('Control+w')
+  await expect(bar(page)).toHaveCount(0)
+  await openWord(page, path)
+  expect(await pictureAttrs(page)).toMatchObject({ width: 576, height: 672, cx: 5486400, cy: 6400800 })
+
+  const lo = libreOfficePictureCm(path)
+  if (lo === null) test.info().annotations.push({ type: 'LibreOffice', description: 'not installed: the file was not opened in it' })
+  else {
+    expect(lo.w).toBeCloseTo(6 * 2.54, 1)
+    expect(lo.h).toBeCloseTo(7 * 2.54, 1)
+  }
+})

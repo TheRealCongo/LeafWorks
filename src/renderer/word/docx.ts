@@ -581,7 +581,8 @@ function readRun(r: Element, href: string | null, ctx: ReadCtx, out: JSONContent
   }
 }
 
-const EMU_PER_PX = 9525
+/** English Metric Units in a CSS pixel (914,400 to the inch). */
+export const EMU_PER_PX = 9525
 
 function readDrawing(r: Element, drawing: Element, ctx: ReadCtx): JSONContent {
   const blip = drawing.getElementsByTagNameNS(NS.a, 'blip')[0]
@@ -596,7 +597,30 @@ function readDrawing(r: Element, drawing: Element, ctx: ReadCtx): JSONContent {
   if (!path || !ctx.pkg.files[path]) return { type: 'wRawInline', attrs: { ref, kind: 'drawing', text: '' } }
   return {
     type: 'wImage',
-    attrs: { ref, src: ctx.url(path), width: Math.round(cx / EMU_PER_PX) || null, height: Math.round(cy / EMU_PER_PX) || null, alt: docPr?.getAttribute('descr') || docPr?.getAttribute('name') || '' }
+    // cx and cy are the size in the file, exact: a picture whose size didn't change is written back as read.
+    attrs: { ref, src: ctx.url(path), width: Math.round(cx / EMU_PER_PX) || null, height: Math.round(cy / EMU_PER_PX) || null, cx: cx || null, cy: cy || null, alt: docPr?.getAttribute('descr') || docPr?.getAttribute('name') || '' }
+  }
+}
+
+/** A picture's size in EMU: as read while it hasn't changed, else from its width and height in pixels. */
+export function pictureEmu(attrs: Record<string, unknown> | undefined): { cx: number; cy: number } {
+  const emu = (exact: unknown, px: unknown): number => (Number(exact) > 0 ? Math.round(Number(exact)) : Math.round((Number(px) || 96) * EMU_PER_PX))
+  return { cx: emu(attrs?.cx, attrs?.width), cy: emu(attrs?.cy, attrs?.height) }
+}
+
+/** Puts a new size into a kept picture's run: its extent (inline or anchored) and the picture's own a:ext, nothing else. */
+function resizeDrawing(run: Element, size: { cx: number; cy: number }): void {
+  const extent = run.getElementsByTagNameNS(NS.wp, 'extent')[0]
+  if (!extent || (Number(extent.getAttribute('cx')) === size.cx && Number(extent.getAttribute('cy')) === size.cy)) return
+  extent.setAttribute('cx', String(size.cx))
+  extent.setAttribute('cy', String(size.cy))
+  // The picture's own a:ext: graphicData > pic:pic > pic:spPr > a:xfrm > a:ext (a picture inside a group is left alone).
+  const child = (el: Element | undefined, ns: string, local: string): Element | undefined => (el ? elementsOf(el).find((e) => e.namespaceURI === ns && e.localName === local) : undefined)
+  const data = run.getElementsByTagNameNS(NS.a, 'graphicData')[0]
+  const ext = child(child(child(child(data, NS.pic, 'pic'), NS.pic, 'spPr'), NS.a, 'xfrm'), NS.a, 'ext')
+  if (ext) {
+    ext.setAttribute('cx', String(size.cx))
+    ext.setAttribute('cy', String(size.cy))
   }
 }
 
@@ -1344,7 +1368,7 @@ function linkRel(ctx: WriteCtx, href: string): string {
   return id
 }
 
-function newDrawing(ctx: WriteCtx, token: string, width: number, height: number, alt: string): Element | null {
+function newDrawing(ctx: WriteCtx, token: string, { cx, cy }: { cx: number; cy: number }, alt: string): Element | null {
   const media = ctx.newMedia.get(token)
   if (!media) return null
   let rid = ctx.mediaRels.get(token)
@@ -1358,8 +1382,6 @@ function newDrawing(ctx: WriteCtx, token: string, width: number, height: number,
     ctx.mediaRels.set(token, rid)
   }
   const id = ++ctx.drawingId
-  const cx = Math.round(width * EMU_PER_PX)
-  const cy = Math.round(height * EMU_PER_PX)
   const xml =
     `<w:drawing xmlns:w="${NS.w}" xmlns:wp="${NS.wp}" xmlns:a="${NS.a}" xmlns:pic="${NS.pic}" xmlns:r="${NS.r}">` +
     `<wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
@@ -1380,9 +1402,11 @@ function inlineElements(ctx: WriteCtx, nodes: JSONContent[]): Element[] {
     else if (n.type === 'wPageBreak') out.push(run(ctx, [], make(ctx, 'br', { type: 'page' })))
     else if (n.type === 'wImage') {
       const kept = imported(ctx, n.attrs?.ref as string | null)
-      if (kept) out.push(kept)
-      else {
-        const d = newDrawing(ctx, String(n.attrs?.media ?? ''), Number(n.attrs?.width) || 96, Number(n.attrs?.height) || 96, String(n.attrs?.alt ?? ''))
+      if (kept) {
+        resizeDrawing(kept, pictureEmu(n.attrs))
+        out.push(kept)
+      } else {
+        const d = newDrawing(ctx, String(n.attrs?.media ?? ''), pictureEmu(n.attrs), String(n.attrs?.alt ?? ''))
         if (d) out.push(run(ctx, marks.filter((m) => m.type !== 'link'), d))
       }
     } else if (n.type === 'wRawInline') {

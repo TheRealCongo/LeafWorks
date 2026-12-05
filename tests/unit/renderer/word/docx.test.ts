@@ -18,6 +18,8 @@ import { Node as PmNode } from '@tiptap/pm/model'
 import { wordExtensions } from '@renderer/word/schema'
 import { commentQuote, commentRanges, commentThreads } from '@renderer/word/comments'
 import { documentCss } from '@renderer/word/css'
+import { dragSize, sizeAttrs } from '@renderer/word/pictureSize'
+import { pictureEmu } from '@renderer/word/docx'
 
 const url = (path: string): string => `blob:test/${path}`
 
@@ -626,5 +628,81 @@ describe('Modify style', () => {
     expect(o.json.content![0].attrs).toMatchObject({ spacingBefore: 0, spacingAfter: 120 })
     const json = { ...o.json, content: [{ ...o.json.content![0], attrs: { ...o.json.content![0].attrs, spacingBefore: 240, spacingAfter: null } }] }
     expect(bodyOf(save(o, json))).toContain('<w:spacing w:before="240"/>')
+  })
+})
+
+describe('picture size', () => {
+  // An inline and an anchored picture whose sizes don't fall on whole pixels, sharing one image part.
+  const graphic = (cx: number, cy: number): string =>
+    `<a:graphic><a:graphicData uri="${NS.pic}"><pic:pic><pic:nvPicPr><pic:cNvPr id="1" name="Logo"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    '<pic:blipFill><a:blip r:embed="rIdPic"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>' +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic>`
+  const BODY =
+    `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="1234567" cy="654321"/><wp:docPr id="1" name="Logo"/>${graphic(1234567, 654321)}</wp:inline></w:drawing></w:r></w:p>` +
+    '<w:p><w:r><w:drawing><wp:anchor distT="0" distB="0" distL="114300" distR="114300" simplePos="0" relativeHeight="2" behindDoc="0" locked="0" layoutInCell="1" allowOverlap="1">' +
+    '<wp:simplePos x="0" y="0"/><wp:positionH relativeFrom="column"><wp:posOffset>0</wp:posOffset></wp:positionH><wp:positionV relativeFrom="paragraph"><wp:posOffset>0</wp:posOffset></wp:positionV>' +
+    `<wp:extent cx="2000003" cy="1000001"/><wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapSquare wrapText="bothSides"/><wp:docPr id="2" name="Badge"/>${graphic(2000003, 1000001)}</wp:anchor></w:drawing></w:r></w:p>`
+
+  function withPicture(): Uint8Array {
+    const files = unzipSync(withBody(BODY))
+    files['word/media/logo.png'] = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
+    files['word/_rels/document.xml.rels'] = strToU8(strFromU8(files['word/_rels/document.xml.rels']).replace('</Relationships>', '<Relationship Id="rIdPic" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/></Relationships>'))
+    return zipSync(files)
+  }
+  const pictures = (json: JSONContent): JSONContent[] => json.content!.map((p) => p.content![0])
+  const sizes = (bytes: Uint8Array): string[] => [...bodyOf(bytes).matchAll(/<(?:wp:extent|a:ext) cx="(\d+)" cy="(\d+)"\/>/g)].map((m) => `${m[1]}x${m[2]}`)
+
+  it('reads the exact size in EMU beside the size in pixels', () => {
+    const o = open(withPicture())
+    expect(pictures(o.json).map((p) => [p.type, p.attrs?.width, p.attrs?.height, p.attrs?.cx, p.attrs?.cy])).toEqual([
+      ['wImage', 130, 69, 1234567, 654321],
+      ['wImage', 210, 105, 2000003, 1000001]
+    ])
+  })
+
+  it('writes an untouched picture back byte for byte, though its pixels are rounded', () => {
+    const o = open(withPicture())
+    expect(bodyOf(save(o))).toBe(bodyOf(withPicture()))
+  })
+
+  it('writes a new size into the extent and the picture own a:ext, inline and anchored, and nothing else', () => {
+    const o = open(withPicture())
+    const json: JSONContent = { ...o.json, content: o.json.content!.map((p) => ({ ...p, content: [{ ...p.content![0], attrs: { ...p.content![0].attrs, ...sizeAttrs(192, 96) } }] })) }
+    const bytes = save(o, json)
+    // 2 inches by 1 inch: 1,828,800 by 914,400 EMU in both places of both pictures.
+    expect(sizes(bytes)).toEqual(['1828800x914400', '1828800x914400', '1828800x914400', '1828800x914400'])
+    const sized = (b: Uint8Array): string => bodyOf(b).replace(/ cx="\d+" cy="\d+"/g, '')
+    expect(sized(bytes)).toBe(sized(withPicture()))
+    expect(pictures(open(bytes).json).map((p) => [p.attrs?.width, p.attrs?.height])).toEqual([[192, 96], [192, 96]])
+  })
+
+  it('writes a new picture at its exact size, and keeps pixels and EMU together when resized', () => {
+    expect(sizeAttrs(37.795275590551185, 75.59055118110237)).toEqual({ width: 38, height: 76, cx: 360000, cy: 720000 })
+    expect(pictureEmu({ width: 120, height: 60 })).toEqual({ cx: 1143000, cy: 571500 })
+    expect(pictureEmu({ width: 130, height: 69, cx: 1234567, cy: 654321 })).toEqual({ cx: 1234567, cy: 654321 })
+  })
+
+  it('keeps proportions on a drag unless Shift is held, within the text width', () => {
+    // A corner follows the side that moved most; a side handle carries the other along.
+    expect(dragSize('se', 200, 100, 100, 10, false, 1000)).toEqual({ w: 300, h: 150 })
+    expect(dragSize('e', 200, 100, -100, 0, false, 1000)).toEqual({ w: 100, h: 50 })
+    expect(dragSize('n', 200, 100, 0, -50, false, 1000)).toEqual({ w: 300, h: 150 })
+    expect(dragSize('w', 200, 100, -50, 0, true, 1000)).toEqual({ w: 250, h: 100 })
+    expect(dragSize('se', 200, 100, 30, 40, true, 1000)).toEqual({ w: 230, h: 140 })
+    expect(dragSize('se', 200, 100, 900, 0, false, 400)).toEqual({ w: 400, h: 200 })
+    expect(dragSize('nw', 200, 100, 500, 500, false, 400)).toEqual({ w: 16, h: 8 })
+  })
+
+  it('draws a sized picture at its saved proportions and keeps the size through a copy and paste', () => {
+    const editor = new Editor({ extensions: wordExtensions(), content: { type: 'doc', content: [para([{ type: 'wImage', attrs: { src: 'blob:x', ...sizeAttrs(192, 48) } }])] } })
+    const html = editor.getHTML()
+    expect(html).toContain('style="width: 192px; aspect-ratio: 192 / 48;"')
+    expect(html).toContain('data-cx="1828800" data-cy="457200"')
+    const box = editor.view.dom.querySelector('.lw-wimg-box')!
+    expect(box.querySelectorAll('[data-handle]')).toHaveLength(8)
+    const again = new Editor({ extensions: wordExtensions(), content: html })
+    expect((again.getJSON() as JSONContent).content![0].content![0].attrs).toMatchObject({ width: 192, height: 48, cx: 1828800, cy: 457200 })
+    editor.destroy()
+    again.destroy()
   })
 })
