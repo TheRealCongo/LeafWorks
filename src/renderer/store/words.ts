@@ -20,7 +20,7 @@ import { buildToc, findToc, tocHeadings, tocLevels } from '../word/toc'
 import { WordTrack, isTracking, setTracking } from '../word/track'
 import { patchProof } from './proof'
 import { wordExtensions } from '../word/schema'
-import { blankDocx } from '../word/template'
+import { WORD_TEMPLATES, blankDocx, templateDocx, type WordTemplateId } from '../word/template'
 import { chooseDialog } from '../ui/dialogs'
 import { focusDocument, useDocs } from './documents'
 import { notify } from './notices'
@@ -247,6 +247,19 @@ export async function openWordDocument(path: string): Promise<string | null> {
 export function newWordDocument(name?: string): string {
   const s = createSession(blankDocx(), null)
   addDoc(s, name)
+  return s.id
+}
+
+/**
+ * A new, unsaved Word document from a Word template ("Untitled Letter.docx" until it is saved), with the member's name
+ * (or the profile's) and today's date filled in.
+ */
+export async function newWordFromTemplate(id: WordTemplateId): Promise<string> {
+  const t = WORD_TEMPLATES.find((w) => w.id === id)!
+  const member = await window.press.suite.member().catch(() => null)
+  const author = member?.name ?? useSettings.getState().settings.profile.name
+  const s = createSession(templateDocx(id, { author, date: new Date() }), null)
+  addDoc(s, `Untitled ${t.name}.docx`)
   return s.id
 }
 

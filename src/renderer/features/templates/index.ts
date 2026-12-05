@@ -1,7 +1,8 @@
 /**
  * Templates in the interface: the list the Library shows, New from a template, File > Save as template, and the
  * figures of a user template following a document made from it when that is first saved. The files and the
- * thumbnails are main's (src/main/templates.ts); the placeholders are src/shared/templates.ts.
+ * thumbnails are main's (src/main/templates.ts); the placeholders are src/shared/templates.ts. The Word templates
+ * (letter, memo, report, essay) are built in the renderer (word/template.ts) and open as Word documents.
  */
 import { create } from 'zustand'
 import type { TemplateEntry } from '@shared/api'
@@ -9,6 +10,8 @@ import { fillTemplate, longDate } from '@shared/templates'
 import { getMeta } from '@shared/tg/model'
 import { parseTg } from '@shared/tg/parse'
 import { currentText, focusedSession, info, newDocumentFromText, onFirstSave, useDocs } from '../../store/documents'
+import { newWordFromTemplate } from '../../store/words'
+import { WORD_TEMPLATES, type WordTemplateId } from '../../word/template'
 import { notify } from '../../store/notices'
 import { setPage } from '../../store/pages'
 import { useSettings } from '../../store/settings'
@@ -113,8 +116,16 @@ function registerTemplateCommands(entries: TemplateEntry[]): void {
   )
 }
 
+/** Opens a new, unsaved Word document from a Word template on the Write page. */
+export async function newFromWordTemplate(id: WordTemplateId): Promise<string> {
+  const docId = await newWordFromTemplate(id)
+  setPage('write')
+  return docId
+}
+
 /** Registers the template commands and loads the list. Run once at start. */
 export function installTemplates(): void {
+  for (const t of WORD_TEMPLATES) registerCommand({ id: `template.word.${t.id}`, label: `New Word document: ${t.name}`, group: 'File', run: async () => void (await newFromWordTemplate(t.id)) })
   registerCommand({
     id: 'file.newFromTemplate',
     label: 'New from a template',

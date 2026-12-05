@@ -1,13 +1,14 @@
 /**
- * Library › Templates: the built-in templates and the user's own, each with the thumbnail of its first page. Click one
- * to start a new, unsaved document from it.
+ * Library › Templates: the built-in templates and the user's own, each with the thumbnail of its first page, and the
+ * Word templates with a plain icon. Click one to start a new, unsaved document from it.
  */
-import { LayoutTemplate } from 'lucide-react'
+import { FileText, LayoutTemplate } from 'lucide-react'
 import { useEffect } from 'react'
 import type { TemplateEntry } from '@shared/api'
 import { findType, openGuided, refreshKits, typesByGroup, useGuided } from '../../features/guided'
 import { GuidedForm } from '../../features/guided/GuidedForm'
-import { newFromTemplate, refreshTemplates, useTemplates } from '../../features/templates'
+import { newFromTemplate, newFromWordTemplate, refreshTemplates, useTemplates } from '../../features/templates'
+import { WORD_TEMPLATES } from '../../word/template'
 import { Pane } from '../../ui/Pane'
 import { usePages } from '../../store/pages'
 
@@ -32,6 +33,29 @@ function Group({ title, items }: { title: string; items: TemplateEntry[] }): JSX
       <ul className="template-grid">
         {items.map((t) => (
           <Card key={`${t.kind}:${t.id}`} t={t} />
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+/** The Word templates: each opens a new, unsaved .docx on the Write page. */
+function WordGroup(): JSX.Element {
+  return (
+    <section className="template-group" aria-label="Word documents">
+      <h3>Word documents</h3>
+      <ul className="template-grid">
+        {WORD_TEMPLATES.map((t) => (
+          <li key={t.id}>
+            <button type="button" className="template-card" data-word-template={t.id} title={`New Word document from ${t.name}`} onClick={() => void newFromWordTemplate(t.id)}>
+              <span className="thumb">
+                <FileText />
+              </span>
+              <span className="name">{t.name}</span>
+              <span className="what">{t.description}</span>
+              <span className="style">Word</span>
+            </button>
+          </li>
         ))}
       </ul>
     </section>
@@ -107,6 +131,7 @@ export function TemplatesPane(): JSX.Element {
         <div className="templates" data-templates>
           <GuidedGroup />
           <Group title="Built in" items={builtin} />
+          <WordGroup />
           <Group title="Yours" items={own} />
           {!own.length && <p className="templates-hint">Save a document as a template (Ctrl+K, then Save as template) and it appears here.</p>}
         </div>
