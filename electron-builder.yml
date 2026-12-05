@@ -52,8 +52,8 @@ extraResources:
 # Updates come only through BaseWorks, not electron-updater.
 publish: null
 # Packages only: .leafworks, and .press from before the rename so old packages still open with a double-click.
-# .docx, .pdf and .md are only added to "Open with" (build/installer.nsh, nsis.include below): LeafWorks never takes
-# over their default program.
+# .docx, .pdf and .md are only added to "Open with" (build/installer.nsh, nsis.include below, and the program itself
+# at start, src/main/openWith.ts): LeafWorks never takes over their default program.
 fileAssociations:
   - ext: leafworks
     name: LeafWorks package

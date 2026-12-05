@@ -16,6 +16,7 @@ import { registerFontIpc } from './fontIpc'
 import { nodeFontSource } from './systemFonts'
 import { setFontSource } from '@shared/pdf/fonts'
 import { registerPressProtocol } from './protocol'
+import { writeOpenWith } from './openWith'
 import { registerExportIpc, standardFonts } from './render/exportPdf'
 import { registerReviewIpc } from './reviewIpc'
 import { registerIpc } from './ipc'
@@ -159,6 +160,8 @@ if (isCliInvocation(process.argv, process.defaultApp)) {
     runtime.attach(win)
     guardClose(win)
     win.on('closed', () => (win = null))
+    // Open with for .docx, .pdf and .md, kept pointing at this program (installed program only; after the start).
+    setTimeout(() => writeOpenWith({ platform: process.platform, packaged: app.isPackaged, env: process.env, exe: process.execPath }, join(app.getPath('userData'), 'open-with.log')), 5000).unref()
     if (background) {
       setInterval(() => {
         if (win && !win.isDestroyed() && !win.isVisible() && Date.now() - runtime.lastCall() > IDLE_MS) app.quit()
