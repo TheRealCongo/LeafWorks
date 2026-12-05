@@ -2,11 +2,11 @@
 // running program; written only by the installed program's window start, on the first open and when the program has
 // moved; and a real import into a scratch key of the current user (never Software\Classes), read back and deleted.
 import { spawnSync } from 'child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, describe, expect, it } from 'vitest'
-import { CLASSES, importReg, LOG, openWithReg, OPEN_WITH_TYPES, RECORD, shouldWriteOpenWith, writeOpenWith } from '../../../src/main/openWith'
+import { CLASSES, importReg, LOG, openWithReg, OPEN_WITH_TYPES, RECORD, regExe, shouldWriteOpenWith, writeOpenWith } from '../../../src/main/openWith'
 
 const EXE = 'C:\\Users\\Sam\\Works AppData\\LeafWorks\\LeafWorks.exe'
 const NSIS = readFileSync(join(__dirname, '../../../build/installer.nsh'), 'utf8')
@@ -138,5 +138,35 @@ describe.runIf(process.platform === 'win32')('importReg', () => {
 
   it('says what went wrong when reg.exe refuses the file', async () => {
     expect(await importReg('not a registry file')).toMatch(/reg import exited with 1/)
+  })
+})
+
+describe('reg.exe by its full path, and a start that fails (B46)', () => {
+  const temps = (): string[] => readdirSync(tmpdir()).filter((n) => n.startsWith('leafworks-openwith-') && !n.startsWith('leafworks-openwith-test-'))
+
+  it('starts System32\'s reg.exe, never one found in the working folder', () => {
+    expect(regExe({ SystemRoot: 'C:\\WINDOWS' })).toBe('C:\\WINDOWS\\System32\\reg.exe')
+    expect(regExe({})).toBe('C:\\Windows\\System32\\reg.exe')
+  })
+
+  it.runIf(process.platform === 'win32')('a program that can\'t start is an error to log, with no throw and no temp folder left', async () => {
+    const before = temps()
+    const decoy = join(mkdtempSync(join(tmpdir(), 'leafworks-openwith-test-')), 'reg.exe')
+    writeFileSync(decoy, 'not a program')
+    await expect(importReg('Windows Registry Editor Version 5.00\r\n', decoy)).resolves.toEqual(expect.any(String))
+    await expect(importReg('Windows Registry Editor Version 5.00\r\n', join(tmpdir(), 'no-such-folder', 'reg.exe'))).resolves.toEqual(expect.any(String))
+    expect(temps()).toEqual(before)
+    rmSync(join(decoy, '..'), { recursive: true, force: true })
+  })
+
+  it('writeOpenWith never rejects: a run that throws or a record it can\'t read is written to the log', async () => {
+    const start = { platform: 'win32', packaged: true, env: {}, exe: EXE }
+    const dir = mkdtempSync(join(tmpdir(), 'leafworks-openwith-test-'))
+    await expect(writeOpenWith(start, dir, () => Promise.reject(new Error('spawn UNKNOWN')))).resolves.toBe('failed')
+    expect(readFileSync(join(dir, LOG), 'utf8')).toContain('spawn UNKNOWN')
+    // The record is a folder: reading it fails.
+    mkdirSync(join(dir, RECORD))
+    await expect(writeOpenWith(start, dir, async () => null)).resolves.toBe('failed')
+    rmSync(dir, { recursive: true, force: true })
   })
 })

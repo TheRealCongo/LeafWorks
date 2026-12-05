@@ -161,7 +161,8 @@ if (isCliInvocation(process.argv, process.defaultApp)) {
     guardClose(win)
     win.on('closed', () => (win = null))
     // Open with for .docx, .pdf and .md: on the first open, and again if this program has moved (installed program only; after the start).
-    setTimeout(() => void writeOpenWith({ platform: process.platform, packaged: app.isPackaged, env: process.env, exe: process.execPath }, app.getPath('userData')), 5000).unref()
+    // writeOpenWith logs its own failures and never rejects; the catch keeps any surprise from becoming an error box.
+    setTimeout(() => void writeOpenWith({ platform: process.platform, packaged: app.isPackaged, env: process.env, exe: process.execPath }, app.getPath('userData')).catch(() => {}), 5000).unref()
     if (background) {
       setInterval(() => {
         if (win && !win.isDestroyed() && !win.isVisible() && Date.now() - runtime.lastCall() > IDLE_MS) app.quit()
