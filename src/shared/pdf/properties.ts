@@ -94,10 +94,11 @@ function xmpText(doc: PDFDocument): string {
   }
 }
 
-/** "PDF/A" or "PDF/X" when the XMP says so, with the part when it gives one ("PDF/A-1"). */
+/** "PDF/A" or "PDF/X" when the XMP says so, with the part when it gives one, and the PDF/A level when it gives one ("PDF/A-2b", "PDF/A-1"). */
 function standardOf(xmp: string): string | null {
   const a = /pdfaid:part(?:>|=["'])\s*(\d)/i.exec(xmp)
-  if (a) return `PDF/A-${a[1]}`
+  const level = /pdfaid:conformance(?:>|=["'])\s*([ABU])/i.exec(xmp)
+  if (a) return `PDF/A-${a[1]}${level ? level[1].toLowerCase() : ''}`
   if (/pdfaid:part/i.test(xmp)) return 'PDF/A'
   const x = /pdfx(?:id)?:GTS_PDFXVersion(?:>|=["'])\s*([^<"']+)/i.exec(xmp)
   if (x) return x[1].trim().startsWith('PDF/X') ? x[1].trim() : `PDF/X (${x[1].trim()})`

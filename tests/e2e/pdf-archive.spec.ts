@@ -90,7 +90,7 @@ test('a PDF/A file opens view-only; Enable editing turns the tools on and runs t
   await expect(page.locator('[data-tool-id="rotate-right"]')).toBeEnabled()
   await expect(page.locator('[data-pdf-flag="notext"]')).toContainText('no text', { timeout: 15_000 })
   // The claim is remembered, so saving still says the copy may no longer be PDF/A.
-  expect(await page.evaluate((i) => (globalThis as any).__press.pdf.store.getState().docs.find((d: any) => d.id === i).archive, id)).toBe('PDF/A-2')
+  expect(await page.evaluate((i) => (globalThis as any).__press.pdf.store.getState().docs.find((d: any) => d.id === i).archive, id)).toBe('PDF/A-2b')
   expect((await pdfState(page))!.dirty).toBe(false)
 })
 

@@ -8,6 +8,7 @@
 
 import { PDFDict, PDFDocument, PDFName, PDFNumber } from 'pdf-lib'
 import { PdfError } from './errors'
+import { dropPdfAClaim } from './pdfaConvert'
 
 /** The permission bits of /P that mean "may do everything" (print, change, copy, annotate, fill, extract, assemble, print well). */
 const ALL_BITS = [3, 4, 5, 6, 9, 10, 11, 12]
@@ -49,11 +50,13 @@ export async function unlockPdf(bytes: Uint8Array, password: string): Promise<Ui
 
 /**
  * The PDF encrypted with AES-256: `password` opens it and gives full rights (it is both the open and the permissions
- * password). The input must not be encrypted.
+ * password). The input must not be encrypted. PDF/A files can't be encrypted, so a file that claims PDF/A loses the
+ * claim: the password wins.
  */
 export async function protectPdf(bytes: Uint8Array, password: string): Promise<Uint8Array> {
   if (!password) throw new PdfError('input', 'Type a password to protect the PDF with.')
   const doc = await PDFDocument.load(bytes, { updateMetadata: false })
+  dropPdfAClaim(doc)
   // Every permission, said outright (the library grants fewer by default): the one password gives every right.
   doc.encrypt({
     userPassword: password,

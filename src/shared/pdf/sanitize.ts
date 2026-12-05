@@ -56,7 +56,7 @@ function dictOf(obj: unknown): PDFDict | null {
 }
 
 /** The names in a name tree (embedded files, JavaScript), counting pairs through every level. */
-function countNames(node: PDFDict | undefined, depth = 0): number {
+export function countNames(node: PDFDict | undefined, depth = 0): number {
   if (!node || depth > 20) return 0
   let n = 0
   const names = node.lookupMaybe(N('Names'), PDFArray)
@@ -66,12 +66,12 @@ function countNames(node: PDFDict | undefined, depth = 0): number {
   return n
 }
 
-function actionName(action: PDFDict): string {
+export function actionName(action: PDFDict): string {
   return action.lookupMaybe(N('S'), PDFName)?.decodeText() ?? ''
 }
 
 /** Whether an action, or any action chained after it, runs code, launches a program or sends data. */
-function isRisky(action: PDFDict | undefined, depth = 0): boolean {
+export function isRisky(action: PDFDict | undefined, depth = 0): boolean {
   if (!action || depth > 10) return false
   if (RISKY.has(actionName(action))) return true
   const next = action.lookup(N('Next'))
@@ -83,7 +83,7 @@ function isRisky(action: PDFDict | undefined, depth = 0): boolean {
 }
 
 /** Every dictionary in the file, indirect or inside a stream. */
-function* dictionaries(doc: PDFDocument): Generator<PDFDict> {
+export function* dictionaries(doc: PDFDocument): Generator<PDFDict> {
   for (const [, obj] of doc.context.enumerateIndirectObjects()) {
     const d = dictOf(obj)
     if (d) yield d
