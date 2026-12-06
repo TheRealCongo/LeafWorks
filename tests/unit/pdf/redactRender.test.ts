@@ -86,9 +86,11 @@ describe.skipIf(!canvasModule)('redaction with pdf.js rendering', () => {
     expect(before[1]).toMatch(/Jane Q\. Public/)
     expect(await darkness(out, 2, name)).toBeGreaterThan(0.95)
     expect(await darkness(out, 2, code)).toBeGreaterThan(0.95)
-    // The unmarked address line is drawn as text was: dark strokes on white, not a black box.
+    // The unmarked address line is drawn as text was: dark strokes on white, not a black box. How much ink a line has depends
+    // on the font the machine draws the fixture's unembedded font with (0.014 on the Linux runner), so the floor only says
+    // "some strokes"; the check against the input just below is the exact one.
     const seen = await darkness(out, 2, address)
-    expect(seen).toBeGreaterThan(0.02)
+    expect(seen).toBeGreaterThan(0.005)
     expect(seen).toBeLessThan(0.5)
     expect(Math.abs(seen - (await darkness(input, 2, address)))).toBeLessThan(0.01)
     // And the original page 2 had the name there as ordinary text, not as a black box.
