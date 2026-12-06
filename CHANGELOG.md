@@ -8,6 +8,30 @@ branches). Each section starts with "## <version>".
 
 What changed in each version of LeafWorks, in plain language.
 
+## 0.6.0
+
+### Styles and the cover
+
+- **Pick a style when you start.** New TG document asks which style to use first: Guide, Paper, OPORD, Training
+  Guide, Memorandum or one of your own.
+- **Change it any time.** Click Style in the top bar to choose another, or use Use for this document on a style in
+  Library > Styles.
+- **Type the cover on the page.** The cover is drawn at the top of the Write page as it prints: click a line and type.
+  What doesn't print on the cover, such as the distribution lines and the signature, is in the Inspector, and the
+  Outline starts with a Cover row.
+- **Help with what's missing.** Guided documents show their unanswered questions as empty fields, and Issues and F8
+  take you to a detail the style still needs.
+- **Styles from elsewhere.** A document that names a style LeafWorks doesn't have says it prints as Paper and offers
+  Training Guide or Memorandum instead.
+
+### Fixes
+
+- Changing a document's style or cover details undoes with Ctrl+Z, marks the document unsaved, and shows in the Style
+  readout at once.
+- A change an AI app makes to those details is no longer lost when the document is closed without saving: LeafWorks
+  asks first.
+- A style name LeafWorks doesn't know gets a warning in Issues instead of quietly printing as Paper.
+
 ## 0.5.0
 
 ### Word documents
